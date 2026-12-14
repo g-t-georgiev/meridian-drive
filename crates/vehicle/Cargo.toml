@@ -1,0 +1,12 @@
+[package]
+name = "vehicle"
+description = "Meridian Drive vehicle model: driver input, tyres, suspension, drivetrain and aero. Engine-agnostic."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libm.workspace = true
+serde.workspace = true
+serde_json.workspace = true

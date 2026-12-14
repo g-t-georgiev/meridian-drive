@@ -17,6 +17,15 @@ importers:
         specifier: ^5.9.0
         version: 5.9.3
 
+  packages/physics:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.8
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+
   packages/world-import:
     dependencies:
       pngjs:

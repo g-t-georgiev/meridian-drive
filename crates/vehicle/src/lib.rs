@@ -1,0 +1,396 @@
+//! The Meridian Drive vehicle model.
+//!
+//! Engine-agnostic: it knows nothing about Rapier. Each substep the physics layer hands it
+//! the chassis state and a [`ChassisQuery`] for suspension ray casts, and gets back forces
+//! to apply at world points. Players, AI racers, traffic and replays all drive it through
+//! [`DriverInput`], so every car in the world behaves by the same rules.
+//!
+//! Frames: world is Y up. Car local is Y up, +Z forward, +X left (glTF); the chassis
+//! position passed in is the centre of mass.
+
+pub mod input;
+pub mod math;
+pub mod spec;
+pub mod surface;
+
+pub use input::DriverInput;
+pub use math::{Quat, Vec3};
+pub use spec::CarSpec;
+pub use surface::{Surface, Weather};
+
+use spec::MagicFormula;
+
+/// Rigid-body state of the chassis, in world space.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ChassisState {
+    /// Centre of mass.
+    pub position: Vec3,
+    pub rotation: Quat,
+    pub linvel: Vec3,
+    pub angvel: Vec3,
+}
+
+/// What a suspension ray hit.
+#[derive(Clone, Copy, Debug)]
+pub struct GroundHit {
+    pub distance: f32,
+    pub normal: Vec3,
+    pub surface: Surface,
+    /// Velocity of the ground at the hit point (moving platforms, other cars). Zero for the world.
+    pub ground_velocity: Vec3,
+}
+
+/// The physics engine's side of the contract: cast a ray for a wheel's suspension,
+/// ignoring the car's own body.
+pub trait ChassisQuery {
+    fn cast_suspension(&self, origin: Vec3, dir: Vec3, max_distance: f32) -> Option<GroundHit>;
+}
+
+/// A force to apply to the chassis at a world-space point.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AppliedForce {
+    pub force: Vec3,
+    pub point: Vec3,
+}
+
+/// Per-wheel state, also what the renderer, audio and HUD read.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WheelState {
+    pub in_contact: bool,
+    /// m, 0 = fully extended
+    pub compression: f32,
+    /// rad, positive = left
+    pub steer_angle: f32,
+    /// rad/s
+    pub spin_rate: f32,
+    /// rad, wrapped, for drawing
+    pub spin_angle: f32,
+    pub slip_ratio: f32,
+    /// rad
+    pub slip_angle: f32,
+    /// N
+    pub load: f32,
+    pub surface: u8,
+    /// World-space wheel centre.
+    pub center: Vec3,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DrivetrainState {
+    pub rpm: f32,
+    /// -1 reverse, 0 neutral, 1.. forward
+    pub gear: i8,
+    /// m/s along the car's forward axis
+    pub speed: f32,
+    shift_timer: f32,
+    reverse_timer: f32,
+    last_shift: i8,
+}
+
+/// Low-speed floor for slip denominators: keeps the explicit integration stable at 360 Hz.
+const SLIP_SPEED_FLOOR: f32 = 3.0;
+/// Wheel-spin sub-iterations per substep (see `step`).
+const WHEEL_ITERATIONS: u32 = 8;
+const TAU: f32 = core::f32::consts::TAU;
+
+pub struct Vehicle {
+    pub spec: CarSpec,
+    pub wheels: Vec<WheelState>,
+    pub drivetrain: DrivetrainState,
+    pub weather: Weather,
+    forces: Vec<AppliedForce>,
+    /// Mean radius of the driven wheels, for road-speed rpm.
+    road_radius: f32,
+}
+
+impl Vehicle {
+    pub fn new(spec: CarSpec) -> Self {
+        let wheels = vec![WheelState::default(); spec.wheels.len()];
+        let driven: Vec<f32> = spec.wheels.iter().filter(|w| w.drive).map(|w| w.radius).collect();
+        let road_radius = driven.iter().sum::<f32>() / driven.len().max(1) as f32;
+        Self {
+            road_radius,
+            spec,
+            wheels,
+            drivetrain: DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() },
+            weather: Weather::default(),
+            forces: Vec::with_capacity(8),
+        }
+    }
+
+    /// Advances the model by `dt` and returns the forces to apply to the chassis.
+    pub fn step(
+        &mut self,
+        dt: f32,
+        input: &DriverInput,
+        chassis: &ChassisState,
+        query: &dyn ChassisQuery,
+    ) -> &[AppliedForce] {
+        let input = input.quantized();
+        self.forces.clear();
+        let rot = chassis.rotation;
+        let up = rot.rotate(Vec3::Y);
+        let forward = rot.rotate(Vec3::Z);
+        let speed = chassis.linvel.dot(forward);
+        self.drivetrain.speed = speed;
+
+        // Arcade convention: in reverse the brake pedal drives and the throttle brakes.
+        let reversing = self.drivetrain.gear < 0;
+        let (throttle, brake) = if reversing { (input.brake, input.throttle) } else { (input.throttle, input.brake) };
+
+        self.update_gearbox(dt, &input, speed);
+        let wheel_torque = self.engine_torque(throttle, dt);
+
+        // Steering, rate-limited.
+        let max_steer = self.spec.steering.max_angle_deg.to_radians();
+        let target = input.steer.clamp(-1.0, 1.0) * max_steer;
+        let rate = self.spec.steering.rate_deg_s.to_radians() * dt;
+
+        let air = if self.weather.air_density > 0.0 { self.weather.air_density } else { 1.225 };
+        let n = self.spec.wheels.len();
+        let mut compressions = [0.0f32; 8];
+
+        for i in 0..n {
+            let ws = &self.spec.wheels[i];
+            let state = &mut self.wheels[i];
+            if ws.steer {
+                state.steer_angle += (target - state.steer_angle).clamp(-rate, rate);
+            }
+
+            let local = Vec3::new(ws.position[0], ws.position[1], ws.position[2]);
+            let mount = chassis.position + rot.rotate(local + Vec3::Y * ws.suspension.rest_length);
+            let reach = ws.suspension.rest_length + ws.radius;
+            let hit = query.cast_suspension(mount, -up, reach);
+
+            let prev_compression = state.compression;
+            let Some(hit) = hit else {
+                state.in_contact = false;
+                state.compression = 0.0;
+                state.load = 0.0;
+                state.center = mount - up * ws.suspension.rest_length;
+                // Free wheel: drive and brakes act on spin only.
+                let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share
+                    + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 };
+                let drive_t = if ws.drive { wheel_torque } else { 0.0 };
+                state.spin_rate += drive_t / ws.inertia * dt;
+                apply_brake(&mut state.spin_rate, brake_t / ws.inertia * dt);
+                state.spin_angle = wrap(state.spin_angle + state.spin_rate * dt);
+                continue;
+            };
+
+            let compression = (reach - hit.distance).clamp(0.0, ws.suspension.rest_length * 2.0);
+            compressions[i.min(7)] = compression;
+            let contact = mount - up * hit.distance;
+            state.in_contact = true;
+            state.compression = compression;
+            state.surface = hit.surface as u8;
+            state.center = contact + up * ws.radius;
+
+            let spring = ws.suspension.stiffness * compression;
+            let damper = ws.suspension.damping * (compression - prev_compression) / dt;
+            let load = (spring + damper).max(0.0);
+            state.load = load;
+
+            // Tyre frame on the contact plane.
+            let steer_rot = Quat::from_axis_angle(Vec3::Y, state.steer_angle);
+            let heading = rot.rotate(steer_rot.rotate(Vec3::Z));
+            let n_ = hit.normal;
+            let fwd = (heading - n_ * heading.dot(n_)).normalize_or(forward);
+            let side = n_.cross(fwd);
+
+            let r = contact - chassis.position;
+            let v = chassis.linvel + chassis.angvel.cross(r) - hit.ground_velocity;
+            let v_long = v.dot(fwd);
+            let v_lat = v.dot(side);
+
+            let sp = hit.surface.params();
+            let mu = self.spec.tyre.mu * sp.grip * (1.0 - sp.wet_loss * self.weather.wetness.clamp(0.0, 1.0));
+            let denom = v_long.abs().max(SLIP_SPEED_FLOOR);
+            let slip_angle = libm::atanf(v_lat / denom);
+            state.slip_angle = slip_angle;
+
+            let peak = mu * load;
+            let fy_raw = -peak * magic(&self.spec.tyre.lateral, slip_angle, sp.stiffness);
+            let drive_t = if ws.drive { wheel_torque } else { 0.0 };
+            let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share
+                + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 };
+
+            // Wheel spin against the longitudinal tyre force. The tyre is far stiffer than
+            // the wheel's inertia, so this runs in WHEEL_ITERATIONS smaller steps and the
+            // chassis gets the average force.
+            let h = dt / WHEEL_ITERATIONS as f32;
+            let mut fx_sum = 0.0;
+            let mut slip_ratio = 0.0;
+            for _ in 0..WHEEL_ITERATIONS {
+                slip_ratio = (state.spin_rate * ws.radius - v_long) / denom;
+                let fx_long = peak * magic(&self.spec.tyre.longitudinal, slip_ratio, sp.stiffness);
+                // Friction circle: the tyre can't give full grip both ways at once.
+                let total = (fx_long * fx_long + fy_raw * fy_raw).sqrt();
+                let fx = if total > peak && total > 0.0 { fx_long * peak / total } else { fx_long };
+                state.spin_rate += (drive_t - fx * ws.radius) / ws.inertia * h;
+                apply_brake(&mut state.spin_rate, brake_t / ws.inertia * h);
+                fx_sum += fx;
+            }
+            let fx = fx_sum / WHEEL_ITERATIONS as f32;
+            state.slip_ratio = slip_ratio;
+            let total = (fx * fx + fy_raw * fy_raw).sqrt();
+            let fy = if total > peak && total > 0.0 { fy_raw * peak / total } else { fy_raw };
+            state.spin_angle = wrap(state.spin_angle + state.spin_rate * dt);
+            // Rolling resistance, faded in so a parked car doesn't jitter.
+            let roll = -sp.rolling * load * (v_long / 0.5).clamp(-1.0, 1.0);
+
+            let suspension_force = up * load;
+            let tyre_force = fwd * (fx + roll) + side * fy;
+            self.forces.push(AppliedForce { force: suspension_force + tyre_force, point: contact });
+        }
+
+        // Anti-roll bars: pair wheels on each axle as (left, right) by their x sign.
+        for axle in 0..2u8 {
+            let k = self.spec.anti_roll[axle as usize];
+            if k == 0.0 {
+                continue;
+            }
+            let mut left = None;
+            let mut right = None;
+            for (i, ws) in self.spec.wheels.iter().enumerate() {
+                if ws.axle == axle {
+                    if ws.position[0] >= 0.0 { left = Some(i) } else { right = Some(i) }
+                }
+            }
+            if let (Some(l), Some(rr)) = (left, right) {
+                let f = (compressions[l.min(7)] - compressions[rr.min(7)]) * k;
+                for (i, sign) in [(l, 1.0f32), (rr, -1.0)] {
+                    if self.wheels[i].in_contact {
+                        let p = self.wheels[i].center - up * self.spec.wheels[i].radius;
+                        self.forces.push(AppliedForce { force: up * (f * sign), point: p });
+                    }
+                }
+            }
+        }
+
+        // Aero at the centre of mass.
+        let v = chassis.linvel;
+        let speed_abs = v.length();
+        let aero = &self.spec.aero;
+        let drag = v * (-0.5 * air * aero.drag_area * speed_abs);
+        let downforce = up * (-0.5 * air * aero.downforce_area * speed * speed);
+        self.forces.push(AppliedForce { force: drag + downforce, point: chassis.position });
+
+        &self.forces
+    }
+
+    fn total_ratio(&self) -> f32 {
+        let g = &self.spec.gearbox;
+        match self.drivetrain.gear {
+            0 => 0.0,
+            x if x < 0 => -g.reverse * g.final_drive,
+            x => g.ratios[(x as usize - 1).min(g.ratios.len() - 1)] * g.final_drive,
+        }
+    }
+
+    /// Engine speed from the driven wheels, and the torque each driven wheel receives.
+    fn engine_torque(&mut self, throttle: f32, dt: f32) -> f32 {
+        let ratio = self.total_ratio();
+        let e = &self.spec.engine;
+        let driven: Vec<usize> = (0..self.spec.wheels.len()).filter(|&i| self.spec.wheels[i].drive).collect();
+        let avg_spin = driven.iter().map(|&i| self.wheels[i].spin_rate).sum::<f32>() / driven.len() as f32;
+        let rpm = (avg_spin * ratio).abs() * 60.0 / TAU;
+        self.drivetrain.rpm = rpm.max(e.idle_rpm);
+        let _ = dt;
+        if ratio == 0.0 || self.drivetrain.shift_timer > 0.0 {
+            return 0.0;
+        }
+        let drive = if self.drivetrain.rpm >= e.redline_rpm {
+            0.0
+        } else {
+            throttle * curve(&e.torque_curve, self.drivetrain.rpm)
+        };
+        // Engine braking grows with rpm above idle and always opposes the engine's rotation.
+        let above_idle = ((self.drivetrain.rpm - e.idle_rpm) / (e.redline_rpm - e.idle_rpm)).clamp(0.0, 1.0);
+        let engine_spin = avg_spin * ratio;
+        let braking = (1.0 - throttle) * e.engine_brake * above_idle * if engine_spin > 0.0 { 1.0 } else { -1.0 };
+        let engine = drive - braking;
+        engine * ratio * self.spec.gearbox.efficiency / driven.len() as f32
+    }
+
+    fn update_gearbox(&mut self, dt: f32, input: &DriverInput, speed: f32) {
+        let g = &self.spec.gearbox;
+        let top = g.ratios.len() as i8;
+        let d = &mut self.drivetrain;
+        d.shift_timer = (d.shift_timer - dt).max(0.0);
+        if !g.automatic {
+            if input.shift != 0 && d.last_shift == 0 && d.shift_timer == 0.0 {
+                d.gear = (d.gear + input.shift).clamp(-1, top);
+                d.shift_timer = g.shift_time;
+            }
+            d.last_shift = input.shift;
+            return;
+        }
+        // Automatic: reverse after holding the brake at a standstill, forward again on throttle.
+        let stopped = speed.abs() < 1.0;
+        if d.gear >= 1 && stopped && input.brake > 0.1 && input.throttle < 0.05 {
+            d.reverse_timer += dt;
+            if d.reverse_timer > 0.3 {
+                d.gear = -1;
+                d.reverse_timer = 0.0;
+            }
+        } else if d.gear < 0 && stopped && input.throttle > 0.1 && input.brake < 0.05 {
+            d.reverse_timer += dt;
+            if d.reverse_timer > 0.1 {
+                d.gear = 1;
+                d.reverse_timer = 0.0;
+            }
+        } else {
+            d.reverse_timer = 0.0;
+        }
+        // Shift on road speed, not wheel speed, so wheelspin doesn't make the box hunt.
+        if d.gear >= 1 && d.shift_timer == 0.0 {
+            let rpm_at =
+                |gear: i8| speed.abs() / self.road_radius * g.ratios[gear as usize - 1] * g.final_drive * 60.0 / TAU;
+            let rpm = rpm_at(d.gear);
+            if rpm > g.upshift_rpm && d.gear < top {
+                d.gear += 1;
+                d.shift_timer = g.shift_time;
+            } else if d.gear > 1 && rpm < g.downshift_rpm && rpm_at(d.gear - 1) < g.upshift_rpm * 0.9 {
+                d.gear -= 1;
+                d.shift_timer = g.shift_time;
+            }
+        }
+    }
+}
+
+/// Pacejka magic formula, normalised to a peak of `d`. `stiffness` scales B per surface.
+fn magic(m: &MagicFormula, x: f32, stiffness: f32) -> f32 {
+    let bx = m.b * stiffness * x;
+    m.d * libm::sinf(m.c * libm::atanf(bx - m.e * (bx - libm::atanf(bx))))
+}
+
+fn curve(points: &[[f32; 2]], x: f32) -> f32 {
+    if x <= points[0][0] {
+        return points[0][1];
+    }
+    for w in points.windows(2) {
+        if x <= w[1][0] {
+            let t = (x - w[0][0]) / (w[1][0] - w[0][0]);
+            return w[0][1] + (w[1][1] - w[0][1]) * t;
+        }
+    }
+    points[points.len() - 1][1]
+}
+
+/// Slows a wheel toward zero by `amount` rad/s without reversing it.
+fn apply_brake(spin: &mut f32, amount: f32) {
+    if spin.abs() <= amount {
+        *spin = 0.0;
+    } else {
+        *spin -= amount * spin.signum();
+    }
+}
+
+fn wrap(a: f32) -> f32 {
+    let w = a % TAU;
+    if w < 0.0 { w + TAU } else { w }
+}
+
+#[cfg(test)]
+mod tests;

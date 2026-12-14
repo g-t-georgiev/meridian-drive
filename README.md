@@ -18,13 +18,16 @@ Status: pre-alpha. The first region is Los Angeles.
 | Path | What it is |
 | --- | --- |
 | `packages/ecs` | ECS core: typed-array components, queries, services, fixed-step scheduler |
+| `packages/physics` | Loader for the physics WASM module (game client and server) |
+| `crates/` | Rust: `vehicle` model, `physics-core` (Rapier world), `physics-wasm` bindings, see [crates/README.md](crates/README.md) |
 | `packages/world-import` | OpenStreetMap + elevation importer: world tiles, road graph, Unreal export |
 | `packages/` | Engine and tool packages (TypeScript, Rust crates later) |
 | `apps/` | Game client, level editor, server (to come) |
 
 ## Development
 
-Requires Node 22.18+ and pnpm 10.
+Requires Node 22.18+ and pnpm 10. The physics crates need Rust (stable), the
+`wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130.
 
 ```
 pnpm install

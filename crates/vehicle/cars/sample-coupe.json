@@ -1,0 +1,40 @@
+{
+  "id": "sample-coupe",
+  "name": "Sample coupe (placeholder numbers, RWD sports coupe class)",
+  "mass": 1450,
+  "chassis": { "half_extents": [0.9, 0.4, 2.2], "offset": [0, 0.15, 0] },
+  "wheels": [
+    { "name": "wheel_FL", "position": [0.78, -0.2, 1.32], "axle": 0, "radius": 0.33, "steer": true, "drive": false, "brake_share": 0.32,
+      "suspension": { "rest_length": 0.12, "stiffness": 42000, "damping": 3800 } },
+    { "name": "wheel_FR", "position": [-0.78, -0.2, 1.32], "axle": 0, "radius": 0.33, "steer": true, "drive": false, "brake_share": 0.32,
+      "suspension": { "rest_length": 0.12, "stiffness": 42000, "damping": 3800 } },
+    { "name": "wheel_RL", "position": [0.8, -0.2, -1.38], "axle": 1, "radius": 0.34, "steer": false, "drive": true, "handbrake": true, "brake_share": 0.18,
+      "suspension": { "rest_length": 0.12, "stiffness": 46000, "damping": 4000 } },
+    { "name": "wheel_RR", "position": [-0.8, -0.2, -1.38], "axle": 1, "radius": 0.34, "steer": false, "drive": true, "handbrake": true, "brake_share": 0.18,
+      "suspension": { "rest_length": 0.12, "stiffness": 46000, "damping": 4000 } }
+  ],
+  "anti_roll": [18000, 9000],
+  "steering": { "max_angle_deg": 34, "rate_deg_s": 300 },
+  "engine": {
+    "idle_rpm": 900,
+    "redline_rpm": 7200,
+    "torque_curve": [[900, 250], [2500, 370], [4500, 420], [6000, 400], [7200, 340]],
+    "engine_brake": 70
+  },
+  "gearbox": {
+    "ratios": [3.6, 2.2, 1.55, 1.2, 0.98, 0.8],
+    "reverse": 3.4,
+    "final_drive": 3.6,
+    "automatic": true,
+    "upshift_rpm": 6700,
+    "downshift_rpm": 3000
+  },
+  "brakes": { "max_torque": 6000, "handbrake_torque": 2600 },
+  "tyre": {
+    "mu": 1.15,
+    "longitudinal": { "b": 11.0, "c": 1.65, "d": 1.0, "e": 0.3 },
+    "lateral": { "b": 9.0, "c": 1.4, "d": 1.0, "e": -0.6 }
+  },
+  "aero": { "drag_area": 0.68, "downforce_area": 0.2 },
+  "overrides": {}
+}

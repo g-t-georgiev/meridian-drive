@@ -1,0 +1,15 @@
+[package]
+name = "physics-wasm"
+description = "WebAssembly bindings for the Meridian Drive physics world."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+physics-core.workspace = true
+vehicle.workspace = true
+wasm-bindgen.workspace = true
