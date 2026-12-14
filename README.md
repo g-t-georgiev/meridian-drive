@@ -17,6 +17,7 @@ Status: pre-alpha. The first region is Los Angeles.
 
 | Path | What it is |
 | --- | --- |
+| `packages/world-import` | OpenStreetMap + elevation importer: world tiles, road graph, Unreal export |
 | `packages/` | Engine and tool packages (TypeScript, Rust crates later) |
 | `apps/` | Game client, level editor, server (to come) |
 
