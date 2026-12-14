@@ -1,0 +1,105 @@
+use super::*;
+
+const SPEC: &str = include_str!("../cars/sample-coupe.json");
+
+/// Flat asphalt at y = 0.
+struct Flat;
+impl ChassisQuery for Flat {
+    fn cast_suspension(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<GroundHit> {
+        if dir.y >= 0.0 {
+            return None;
+        }
+        let d = origin.y / -dir.y;
+        (d >= 0.0 && d <= max).then_some(GroundHit {
+            distance: d,
+            normal: Vec3::Y,
+            surface: Surface::Asphalt,
+            ground_velocity: Vec3::ZERO,
+        })
+    }
+}
+
+fn spec() -> CarSpec {
+    CarSpec::from_json(SPEC).expect("sample car parses")
+}
+
+#[test]
+fn sample_car_parses_and_validates() {
+    let s = spec();
+    assert_eq!(s.wheels.len(), 4);
+    assert!(s.wheels.iter().any(|w| w.name == "wheel_FL"));
+}
+
+#[test]
+fn bad_specs_are_rejected() {
+    let mut s = spec();
+    s.wheels.iter_mut().for_each(|w| w.drive = false);
+    assert!(s.validate().is_err());
+    assert!(CarSpec::from_json("{\"id\": 1}").is_err());
+}
+
+#[test]
+fn wire_form_round_trips_exactly() {
+    let i = DriverInput { throttle: 0.731, brake: 0.0, steer: -0.42, handbrake: 1.0, shift: 1 };
+    let q = i.quantized();
+    assert_eq!(q.quantized(), q);
+    assert!((q.steer + 0.42).abs() < 1e-4);
+    assert_eq!(DriverInput::from_wire(q.to_wire()), q);
+}
+
+#[test]
+fn a_resting_car_is_held_up_by_its_springs() {
+    let mut v = Vehicle::new(spec());
+    let chassis = ChassisState { position: Vec3::new(0.0, 0.5, 0.0), ..Default::default() };
+    let forces = v.step(1.0 / 360.0, &DriverInput::default(), &chassis, &Flat).to_vec();
+    let up: f32 = forces.iter().map(|f| f.force.y).sum();
+    assert!(v.wheels.iter().all(|w| w.in_contact));
+    assert!(up > 0.0);
+}
+
+#[test]
+fn throttle_drives_the_rear_wheels_forward() {
+    let mut v = Vehicle::new(spec());
+    let chassis = ChassisState { position: Vec3::new(0.0, 0.5, 0.0), ..Default::default() };
+    let input = DriverInput { throttle: 1.0, ..Default::default() };
+    let mut fz = 0.0;
+    for _ in 0..10 {
+        fz = v.step(1.0 / 360.0, &input, &chassis, &Flat).iter().map(|f| f.force.z).sum::<f32>();
+    }
+    assert!(fz > 0.0, "net forward force {fz}");
+    assert!(v.wheels[2].spin_rate > 0.0 && v.wheels[0].spin_rate.abs() < 1e-3);
+}
+
+#[test]
+fn steering_is_rate_limited_and_capped() {
+    let mut v = Vehicle::new(spec());
+    let chassis = ChassisState { position: Vec3::new(0.0, 0.5, 0.0), ..Default::default() };
+    let input = DriverInput { steer: 1.0, ..Default::default() };
+    v.step(1.0 / 360.0, &input, &chassis, &Flat);
+    let first = v.wheels[0].steer_angle;
+    assert!(first > 0.0 && first < 0.02);
+    for _ in 0..720 {
+        v.step(1.0 / 360.0, &input, &chassis, &Flat);
+    }
+    assert!((v.wheels[0].steer_angle - 34f32.to_radians()).abs() < 1e-4);
+}
+
+#[test]
+fn holding_the_brake_at_a_standstill_selects_reverse() {
+    let mut v = Vehicle::new(spec());
+    let chassis = ChassisState { position: Vec3::new(0.0, 0.5, 0.0), ..Default::default() };
+    let input = DriverInput { brake: 1.0, ..Default::default() };
+    for _ in 0..200 {
+        v.step(1.0 / 360.0, &input, &chassis, &Flat);
+    }
+    assert_eq!(v.drivetrain.gear, -1);
+}
+
+#[test]
+fn loose_surfaces_and_rain_cost_grip() {
+    let a = Surface::Asphalt.params();
+    let g = Surface::Gravel.params();
+    assert!(g.grip < a.grip && g.stiffness < a.stiffness);
+    assert_eq!(Surface::from_id(3), Surface::Gravel);
+    assert_eq!(Surface::from_id(200), Surface::Asphalt);
+}

@@ -1,0 +1,11 @@
+[package]
+name = "physics-core"
+description = "Meridian Drive physics world: Rapier rigid bodies plus the vehicle model, deterministic fixed steps."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vehicle.workspace = true
+rapier3d.workspace = true
