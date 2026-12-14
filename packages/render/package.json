@@ -1,0 +1,19 @@
+{
+  "name": "@meridian/render",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Custom WebGPU renderer: device setup, glTF loading, PBR shading with clearcoat car paint, analytic sky.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@webgpu/types": "^0.1.74",
+    "typescript": "^5.9.0"
+  }
+}

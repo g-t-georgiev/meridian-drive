@@ -54,3 +54,25 @@ jobs:
       - run: pnpm --filter @meridian/physics build:wasm
       - name: WASM tests (incl. bit-for-bit match with native)
         run: pnpm --filter @meridian/physics test:wasm
+
+  render-smoke:
+    name: Render smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @meridian/sandbox exec playwright install --with-deps chromium
+      - name: Render the placeholder car in headless Chromium (WebGPU on SwiftShader)
+        run: pnpm --filter @meridian/sandbox smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sandbox-render
+          path: apps/sandbox/test-output/
+          if-no-files-found: ignore

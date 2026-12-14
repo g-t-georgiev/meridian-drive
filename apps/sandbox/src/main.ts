@@ -1,0 +1,152 @@
+/**
+ * Renderer sandbox. Shows the placeholder car on a ground plane; drag to orbit, scroll to
+ * zoom. `?model=<url>` loads any .glb instead; `?still` stops the animation; `?offscreen`
+ * renders only on request through `window.__capture` (headless smoke test).
+ * The wheels spin and steer through their named nodes, as the game will drive them.
+ */
+import {
+  findNode,
+  initWebGpu,
+  loadGltf,
+  mat4,
+  OrbitCamera,
+  placeholderCarGlb,
+  plane,
+  quatFromAxisAngle,
+  quatMultiply,
+  Renderer,
+  worldMatrices,
+  writeGlb,
+  type DrawItem,
+  type Quat,
+} from '@meridian/render';
+
+declare global {
+  interface Window {
+    __frames: number;
+    __error?: string;
+    /** Renders one frame offscreen and returns its RGBA pixels (smoke tests). */
+    __capture?: (width: number, height: number) => Promise<Uint8Array>;
+  }
+}
+window.__frames = 0;
+
+const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
+const hud = document.querySelector<HTMLDivElement>('#hud')!;
+const params = new URLSearchParams(location.search);
+
+async function main(): Promise<void> {
+  const gpu = await initWebGpu(canvas);
+  const sampleCount = Number(params.get('msaa') ?? 4);
+  const renderer = new Renderer(gpu.device, gpu.format, { sampleCount });
+
+  const modelUrl = params.get('model');
+  const carBytes = modelUrl ? new Uint8Array(await (await fetch(modelUrl)).arrayBuffer()) : placeholderCarGlb();
+  const car = await loadGltf(carBytes);
+  const ground = await loadGltf(
+    writeGlb({ name: 'ground', mesh: { name: 'ground', primitives: [plane(200, -0.53, 0)] } }, [
+      { name: 'asphalt', baseColor: [0.08, 0.08, 0.085, 1], metallic: 0, roughness: 0.92, emissive: [0, 0, 0], clearcoat: 0, clearcoatRoughness: 0 },
+    ]),
+  );
+  const carModel = renderer.createModel(car);
+  const groundItem: DrawItem = { model: renderer.createModel(ground), matrices: worldMatrices(ground) };
+  const carItem: DrawItem = { model: carModel, matrices: [] };
+
+  const wheels = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'].map((name) => findNode(car, name)).filter((i) => i >= 0);
+  const rest = wheels.map((i) => [...car.nodes[i].rotation] as Quat);
+
+  const camera = new OrbitCamera();
+  camera.distance = 6.5;
+  camera.pitch = 0.2;
+  let dragging = false;
+  canvas.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointerup', () => (dragging = false));
+  canvas.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    camera.yaw -= e.movementX * 0.005;
+    camera.pitch = Math.min(1.4, Math.max(-0.05, camera.pitch + e.movementY * 0.005));
+  });
+  canvas.addEventListener('wheel', (e) => {
+    camera.distance = Math.min(60, Math.max(2.5, camera.distance * Math.exp(e.deltaY * 0.001)));
+    e.preventDefault();
+  }, { passive: false });
+
+  const still = params.has('still');
+  let last = performance.now();
+  let fps = 0;
+  let spin = 0;
+  const frame = (now: number) => {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    fps = fps * 0.95 + (dt > 0 ? 1 / dt : 0) * 0.05;
+    const t = still ? 1.2 : now / 1000;
+    if (!still) camera.yaw += dt * 0.15;
+    spin += dt * 8;
+    const steer = Math.sin(t * 0.8) * 0.45;
+    wheels.forEach((node, k) => {
+      const roll = quatFromAxisAngle([1, 0, 0], still ? 0 : spin);
+      const yaw = quatFromAxisAngle([0, 1, 0], k < 2 ? steer : 0);
+      car.nodes[node].rotation = quatMultiply(quatMultiply(yaw, roll), rest[k]);
+    });
+    worldMatrices(car, mat4(), carItem.matrices);
+
+    gpu.resize();
+    camera.update(canvas.width / canvas.height);
+    renderer.render(gpu.context.getCurrentTexture(), camera, [groundItem, carItem]);
+    window.__frames++;
+    hud.textContent = `Meridian Drive renderer sandbox · ${canvas.width}x${canvas.height} · ${fps.toFixed(0)} fps · drag to orbit, scroll to zoom`;
+    requestAnimationFrame(frame);
+  };
+  // `?offscreen` skips the canvas loop: headless test browsers can't present WebGPU canvases.
+  if (params.has('offscreen')) window.__frames = 1;
+  else requestAnimationFrame(frame);
+
+  window.__capture = async (width, height) => {
+    const device = gpu.device;
+    const target = device.createTexture({ size: [width, height], format: gpu.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    const capture = new Renderer(device, gpu.format, { sampleCount });
+    const items: DrawItem[] = [
+      { model: capture.createModel(ground), matrices: groundItem.matrices },
+      { model: capture.createModel(car), matrices: carItem.matrices },
+    ];
+    worldMatrices(car, mat4(), carItem.matrices);
+    camera.update(width / height);
+    capture.render(target, camera, items);
+    const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
+    const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    const src = new Uint8Array(buffer.getMappedRange());
+    const out = new Uint8Array(width * height * 4);
+    const bgra = gpu.format === 'bgra8unorm';
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * bytesPerRow + x * 4;
+        const o = (y * width + x) * 4;
+        out[o] = src[i + (bgra ? 2 : 0)];
+        out[o + 1] = src[i + 1];
+        out[o + 2] = src[i + (bgra ? 0 : 2)];
+        out[o + 3] = 255;
+      }
+    }
+    buffer.unmap();
+    items.forEach((it) => it.model.destroy());
+    capture.destroy();
+    target.destroy();
+    return out;
+  };
+}
+
+main().catch((e: unknown) => {
+  const message = e instanceof Error ? e.message : String(e);
+  window.__error = message;
+  const box = document.querySelector<HTMLDivElement>('#error')!;
+  box.style.display = 'grid';
+  box.textContent = `Can't start the renderer: ${message}`;
+  console.error(e);
+});
