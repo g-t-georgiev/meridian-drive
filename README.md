@@ -1,0 +1,42 @@
+# Meridian Drive
+
+An open-world racing game for browser, desktop and mobile: one continuous world built from
+real map data, with city streets, open roads, circuits, off-road and rally.
+
+- **Engine:** custom TypeScript engine with an ECS core and services as classes
+- **Rendering:** custom WebGPU renderer (frame graph, clustered lighting, PBR car paint)
+- **Physics:** Rust compiled to WebAssembly: Rapier for collisions plus our own vehicle and tyre model, deterministic so the server runs the same simulation
+- **World:** imported from OpenStreetMap and public elevation data, streamed in 256 m tiles, finished in a built-in level editor (OpenDRIVE import planned)
+- **Assets:** glTF from Blender, cooked to meshopt + KTX2
+- **Multiplayer:** authoritative Node server over WebSocket, WebRTC for low-latency extras
+- **Platforms:** PWA first, then Electron (desktop) and Capacitor (app stores)
+
+Status: pre-alpha. The first region is Los Angeles.
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `packages/` | Engine and tool packages (TypeScript, Rust crates later) |
+| `apps/` | Game client, level editor, server (to come) |
+
+## Development
+
+Requires Node 22.18+ and pnpm 10.
+
+```
+pnpm install
+pnpm test
+pnpm typecheck
+```
+
+## Contributing
+
+Feature branches (`type/short-desc`, e.g. `feat/world-import`) open pull requests into `dev`
+(squash merge); `dev` is released to `main` with a merge commit. Commits and PR titles follow
+Conventional Commits; reviews use Conventional Comments.
+
+## Licence and data
+
+Code: MIT, see [LICENSE](LICENSE). Map data © OpenStreetMap contributors, available under the
+Open Database License (ODbL). Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM and others).
