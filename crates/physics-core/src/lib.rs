@@ -95,8 +95,8 @@ impl Simulation {
 
     /// Static triangle mesh (terrain tiles, road surfaces, bridges) with one surface type.
     pub fn add_trimesh(&mut self, vertices: &[f32], indices: &[u32], surface: Surface) -> Result<(), String> {
-        let verts = vertices.chunks_exact(3).map(|c| Vector::new(c[0], c[1], c[2])).collect();
-        let tris = indices.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+        let verts = vertices.as_chunks::<3>().0.iter().map(|c| Vector::new(c[0], c[1], c[2])).collect();
+        let tris = indices.as_chunks::<3>().0.to_vec();
         let collider = ColliderBuilder::trimesh(verts, tris)
             .map_err(|e| format!("{e:?}"))?
             .friction(0.8)
