@@ -18,8 +18,8 @@
 ```
 cargo test                                   # native tests
 cargo run --release -p physics-core --example reference > target/native-reference.txt
-pnpm --filter @meridian/physics build:wasm   # needs the wasm32 target and wasm-bindgen-cli 0.2.130
-pnpm --filter @meridian/physics test:wasm
+bun run --filter @meridian/physics build:wasm   # needs the wasm32 target and wasm-bindgen-cli 0.2.130
+bun run --filter @meridian/physics test:wasm
 ```
 
 ## Known gaps (next steps)

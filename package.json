@@ -2,10 +2,11 @@
   "name": "meridian-drive",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@10.24.0",
+  "packageManager": "bun@1.4.5",
+  "workspaces": ["packages/*", "apps/*"],
   "scripts": {
-    "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "test": "bun run --filter '*' test",
+    "typecheck": "bun run --filter '*' typecheck"
   },
   "engines": { "node": ">=22.18" }
 }

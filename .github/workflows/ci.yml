@@ -17,14 +17,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2.2.0
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm -r --if-present typecheck
-      - run: pnpm -r --if-present test
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
 
   rust:
     name: Rust and WASM
@@ -45,15 +44,14 @@ jobs:
       - run: cargo test --locked
       - name: Native reference hash
         run: cargo run --release --locked -p physics-core --example reference > target/native-reference.txt
-      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2.2.0
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @meridian/physics build:wasm
+      - run: bun install --frozen-lockfile
+      - run: bun run --filter @meridian/physics build:wasm
       - name: WASM tests (incl. bit-for-bit match with native)
-        run: pnpm --filter @meridian/physics test:wasm
+        run: bun run --filter @meridian/physics test:wasm
 
   render-smoke:
     name: Render smoke test
@@ -61,15 +59,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2.2.0
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @meridian/sandbox exec playwright install --with-deps chromium
+      - run: bun install --frozen-lockfile
+      - run: cd apps/sandbox && bunx playwright install --with-deps chromium
       - name: Render the placeholder car in headless Chromium (WebGPU on SwiftShader)
-        run: pnpm --filter @meridian/sandbox smoke
+        run: bun run --filter @meridian/sandbox smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -35,4 +35,4 @@ const scheduler = new Scheduler(world, new Services()).add(new Move());
 requestAnimationFrame(function loop(t) { scheduler.frame(dt(t)); requestAnimationFrame(loop); });
 ```
 
-`pnpm bench` steps 50,000 moving entities: about 0.5 ms per tick in CI-class hardware.
+`bun run bench` steps 50,000 moving entities: about 0.5 ms per tick in CI-class hardware.

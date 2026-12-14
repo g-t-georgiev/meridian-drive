@@ -1,6 +1,6 @@
 /**
  * Typed loader for the physics WASM module built from `crates/physics-wasm`
- * (`pnpm --filter @meridian/physics build:wasm`, output in `pkg/`, not committed).
+ * (`bun run --filter @meridian/physics build:wasm`, output in `pkg/`, not committed).
  * The browser passes nothing (the module fetches its `.wasm` next to the JS); Node passes
  * the bytes.
  */

@@ -1,4 +1,4 @@
-// Runs against the built module: pnpm --filter @meridian/physics build:wasm first (CI does).
+// Runs against the built module: bun run --filter @meridian/physics build:wasm first (CI does).
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
