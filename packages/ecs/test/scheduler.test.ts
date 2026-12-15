@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { defineComponent, EventBus, Phase, Scheduler, Services, System, token, World, type SystemContext } from '../src/index.ts';
+import { test } from 'vite-plus/test';
+import {
+  defineComponent,
+  EventBus,
+  Phase,
+  Scheduler,
+  Services,
+  System,
+  token,
+  World,
+  type SystemContext,
+} from '../src/index.ts';
 
 const Position = defineComponent('Position', { x: 'f64' });
 const Velocity = defineComponent('Velocity', { x: 'f64' });

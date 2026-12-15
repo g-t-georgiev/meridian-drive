@@ -2,13 +2,17 @@
   "name": "@meridian/ecs",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "description": "Entity-component-system core: typed-array components, sparse-set queries, services and a fixed-step scheduler.",
-  "exports": { ".": "./src/index.ts" },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
-    "test": "node --test test/*.test.ts",
     "typecheck": "tsc -p .",
     "bench": "node bench/iterate.bench.ts"
   },
-  "devDependencies": { "@types/node": "^22.10.0", "typescript": "^5.9.0" }
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0"
+  }
 }

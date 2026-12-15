@@ -2,13 +2,18 @@
   "name": "@meridian/physics",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "description": "Loads the Rust/WASM physics world (crates/physics-wasm) for the game client and the server.",
-  "exports": { ".": "./src/index.ts" },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "build:wasm": "cargo build -p physics-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir pkg ../../target/wasm32-unknown-unknown/release/physics_wasm.wasm",
     "test:wasm": "node --test test/*.test.ts",
     "typecheck": "tsc -p ."
   },
-  "devDependencies": { "@types/node": "^22.10.0", "typescript": "^5.9.0" }
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0"
+  }
 }

@@ -11,12 +11,15 @@ export interface GpuContext {
 
 export class WebGpuUnavailableError extends Error {}
 
-export async function initWebGpu(canvas: HTMLCanvasElement, options: { maxPixelRatio?: number } = {}): Promise<GpuContext> {
+export async function initWebGpu(
+  canvas: HTMLCanvasElement,
+  options: { maxPixelRatio?: number } = {},
+): Promise<GpuContext> {
   if (!('gpu' in navigator)) throw new WebGpuUnavailableError('This browser has no WebGPU.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new WebGpuUnavailableError('No WebGPU adapter is available.');
   const device = await adapter.requestDevice();
-  device.lost.then((info) => console.error(`WebGPU device lost (${info.reason}): ${info.message}`));
+  void device.lost.then((info) => console.error(`WebGPU device lost (${info.reason}): ${info.message}`));
   const context = canvas.getContext('webgpu');
   if (!context) throw new WebGpuUnavailableError('Could not create a WebGPU canvas context.');
   const format = navigator.gpu.getPreferredCanvasFormat();

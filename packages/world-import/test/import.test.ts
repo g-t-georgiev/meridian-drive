@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vite-plus/test';
 import { FlatElevation } from '../src/elevation.ts';
 import { signedArea } from '../src/features.ts';
 import { buildRoadGraph, connectedComponents } from '../src/graph.ts';
@@ -45,9 +45,35 @@ test('lane defaults and one-way roads', () => {
 test('ways are split into edges at shared nodes', () => {
   // A cross: one east-west street through node 2, one north-south street through node 2.
   const ways = [
-    way(1, [1, 2, 3], [[-100, 0], [0, 0], [100, 0]], { highway: 'residential' }),
-    way(2, [4, 2, 5], [[0, -100], [0, 0], [0, 100]], { highway: 'residential' }),
-    way(3, [6, 7], [[500, 500], [600, 500]], { highway: 'footway' }),
+    way(
+      1,
+      [1, 2, 3],
+      [
+        [-100, 0],
+        [0, 0],
+        [100, 0],
+      ],
+      { highway: 'residential' },
+    ),
+    way(
+      2,
+      [4, 2, 5],
+      [
+        [0, -100],
+        [0, 0],
+        [0, 100],
+      ],
+      { highway: 'residential' },
+    ),
+    way(
+      3,
+      [6, 7],
+      [
+        [500, 500],
+        [600, 500],
+      ],
+      { highway: 'footway' },
+    ),
   ];
   const g = buildRoadGraph(ways, proj);
   assert.equal(g.edges.length, 4);
@@ -59,7 +85,20 @@ test('ways are split into edges at shared nodes', () => {
 });
 
 test('oneway=-1 roads are reversed so edges follow traffic', () => {
-  const g = buildRoadGraph([way(1, [1, 2], [[0, 0], [50, 0]], { highway: 'service', oneway: '-1' })], proj);
+  const g = buildRoadGraph(
+    [
+      way(
+        1,
+        [1, 2],
+        [
+          [0, 0],
+          [50, 0],
+        ],
+        { highway: 'service', oneway: '-1' },
+      ),
+    ],
+    proj,
+  );
   assert.ok(g.edges[0].points[0].x > 49);
   assert.equal(g.edges[0].lanesBackward, 0);
 });
@@ -69,8 +108,17 @@ test('splitByTiles cuts at borders and keeps pieces joined', () => {
     x: a.x + (b.x - a.x) * t,
     z: a.z + (b.z - a.z) * t,
   });
-  const pieces = splitByTiles([{ x: -10, z: 10 }, { x: 600, z: 10 }], lerp);
-  assert.deepEqual(pieces.map((p) => p.tx), [-1, 0, 1, 2]);
+  const pieces = splitByTiles(
+    [
+      { x: -10, z: 10 },
+      { x: 600, z: 10 },
+    ],
+    lerp,
+  );
+  assert.deepEqual(
+    pieces.map((p) => p.tx),
+    [-1, 0, 1, 2],
+  );
   for (let i = 1; i < pieces.length; i++) {
     assert.deepEqual(pieces[i].points[0], pieces[i - 1].points.at(-1));
   }
@@ -81,13 +129,51 @@ test('splitByTiles cuts at borders and keeps pieces joined', () => {
 test('importWorld builds tiles, buildings with heights, and a full heightfield', () => {
   const doc: OsmDocument = {
     elements: [
-      way(1, [1, 2, 3], [[-300, 0], [0, 0], [300, 0]], { highway: 'primary', name: 'Main St' }),
-      way(2, [4, 2], [[0, -200], [0, 0]], { highway: 'secondary', bridge: 'yes' }),
-      way(10, [20, 21, 22, 23, 20], [[10, 10], [30, 10], [30, 30], [10, 30], [10, 10]], {
-        building: 'office',
-        'building:levels': '10',
-      }),
-      way(11, [30, 31, 32, 30], [[-100, 100], [-50, 100], [-75, 150], [-100, 100]], { leisure: 'park' }),
+      way(
+        1,
+        [1, 2, 3],
+        [
+          [-300, 0],
+          [0, 0],
+          [300, 0],
+        ],
+        { highway: 'primary', name: 'Main St' },
+      ),
+      way(
+        2,
+        [4, 2],
+        [
+          [0, -200],
+          [0, 0],
+        ],
+        { highway: 'secondary', bridge: 'yes' },
+      ),
+      way(
+        10,
+        [20, 21, 22, 23, 20],
+        [
+          [10, 10],
+          [30, 10],
+          [30, 30],
+          [10, 30],
+          [10, 10],
+        ],
+        {
+          building: 'office',
+          'building:levels': '10',
+        },
+      ),
+      way(
+        11,
+        [30, 31, 32, 30],
+        [
+          [-100, 100],
+          [-50, 100],
+          [-75, 150],
+          [-100, 100],
+        ],
+        { leisure: 'park' },
+      ),
     ],
   };
   const r = importWorld(doc, {
@@ -118,9 +204,26 @@ test('Unreal export uses cm, Z up, Y south and a 16-bit landscape heightmap', as
   const { PNG } = await import('pngjs');
   const slope = { heightAt: (p: { lat: number; lon: number }) => 100 + (proj.project(p).x + 600) / 10 };
   const doc: OsmDocument = {
-    elements: [way(1, [1, 2], [[0, 0], [100, -50]], { highway: 'residential' })],
+    elements: [
+      way(
+        1,
+        [1, 2],
+        [
+          [0, 0],
+          [100, -50],
+        ],
+        { highway: 'residential' },
+      ),
+    ],
   };
-  const r = importWorld(doc, { name: 'T', origin, halfSize: 512, elevation: slope, elevationLabel: 's', osmLabel: 'f' });
+  const r = importWorld(doc, {
+    name: 'T',
+    origin,
+    halfSize: 512,
+    elevation: slope,
+    elevationLabel: 's',
+    osmLabel: 'f',
+  });
   const ue = exportUnreal(r, slope);
   assert.equal(ue.manifest.heightmap.size, 1009);
   const road = ue.roads[0];

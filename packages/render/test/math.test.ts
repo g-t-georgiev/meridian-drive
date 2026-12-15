@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vite-plus/test';
 import { invert, lookAt, mat4, multiply, perspective, transformPoint, type Vec3 } from '../src/index.ts';
 
 const close = (a: Vec3, b: Vec3) => a.every((v, i) => Math.abs(v - b[i]) < 1e-4);
