@@ -1,6 +1,7 @@
 /**
  * Renderer sandbox. Shows the placeholder car on a ground plane; drag to orbit, scroll to
- * zoom. `?model=<url>` loads any .glb instead; `?still` stops the animation; `?offscreen`
+ * zoom. `?model=<url>` loads any .glb instead; `?still` stops the animation; `?cascades`
+ * tints the shadow cascades; `?offscreen`
  * renders only on request through `window.__capture` (headless smoke test).
  * The wheels spin and steer through their named nodes, as the game will drive them.
  */
@@ -40,6 +41,8 @@ async function main(): Promise<void> {
   const gpu = await initWebGpu(canvas);
   const sampleCount = Number(params.get('msaa') ?? 4);
   const renderer = new Renderer(gpu.device, gpu.format, { sampleCount });
+  // `?cascades` tints each shadow cascade (red, green, blue, yellow from near to far).
+  renderer.debugCascades = params.has('cascades');
 
   const modelUrl = params.get('model');
   const carBytes = modelUrl ? new Uint8Array(await (await fetch(modelUrl)).arrayBuffer()) : placeholderCarGlb();

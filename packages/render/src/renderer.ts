@@ -2,7 +2,8 @@
  * The renderer core: PBR forward shading of glTF models under a sun and an analytic sky,
  * built on the frame graph:
  *
- *   opaque  -> hdr color (rgba16float, MSAA) + depth
+ *   shadow-0..3 -> sun cascades (depth32float array; far cascades cached)
+ *   opaque  -> hdr color (rgba16float, MSAA) + depth, reading the shadow map
  *   sky     -> same attachments (load), resolves MSAA into `hdr`
  *   tonemap -> exposure + ACES + gamma from `hdr` into the output texture
  *
@@ -22,6 +23,8 @@ import {
 } from './textures.ts';
 import { invert, mat4, normalize, type Mat4, type Vec3 } from './math.ts';
 import { FrameGraph } from './frame-graph.ts';
+import { ShadowMaps } from './shadow-pass.ts';
+import { addShadowPasses, cameraFrustum, SHADOW_MAP, type ShadowSettings } from './shadows.ts';
 import { PBR_WGSL, SKY_WGSL, TONEMAP_WGSL } from './shaders.ts';
 
 export interface Environment {
@@ -72,7 +75,8 @@ export interface DrawItem {
   matrices: Mat4[];
 }
 
-const FRAME_FLOATS = 16 * 2 + 4 * 7;
+// Camera, sun and sky (60 floats), then 4 cascade matrices and 4 shadow vec4s.
+const FRAME_FLOATS = 16 * 2 + 4 * 7 + 16 * 4 + 4 * 4;
 const DRAW_FLOATS = 16 * 2 + 4 * 4;
 const DRAW_STRIDE = 256;
 
@@ -89,8 +93,11 @@ export class Renderer {
   private readonly tonemap: GPURenderPipeline;
   private tonemapGroup?: { view: GPUTextureView; group: GPUBindGroup };
   readonly graph: FrameGraph;
-  private items: DrawItem[] = [];
-  private drawCount = 0;
+  /** This frame's draws: primitive and its slot in the draw buffer. */
+  private draws: { prim: GpuPrimitive; slot: number }[] = [];
+  readonly shadows: ShadowMaps;
+  /** Tints each shadow cascade a different colour (debug). */
+  debugCascades = false;
   private readonly frameBuffer: GPUBuffer;
   private readonly frameGroup: GPUBindGroup;
   private readonly drawLayout: GPUBindGroupLayout;
@@ -103,7 +110,11 @@ export class Renderer {
   private drawData = new Float32Array(0);
   private readonly scratch = mat4();
 
-  constructor(device: GPUDevice, format: GPUTextureFormat, options: { sampleCount?: number } = {}) {
+  constructor(
+    device: GPUDevice,
+    format: GPUTextureFormat,
+    options: { sampleCount?: number; shadows?: Partial<ShadowSettings> } = {},
+  ) {
     this.device = device;
     this.format = format;
     this.sampleCount = options.sampleCount ?? 4;
@@ -112,6 +123,12 @@ export class Renderer {
       label: 'frame',
       entries: [
         { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.FRAGMENT,
+          texture: { sampleType: 'depth', viewDimension: '2d-array' },
+        },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
       ],
     });
     this.drawLayout = device.createBindGroupLayout({
@@ -138,9 +155,14 @@ export class Renderer {
       size: FRAME_FLOATS * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+    this.shadows = new ShadowMaps(device, this.drawLayout, options.shadows);
     this.frameGroup = device.createBindGroup({
       layout: frameLayout,
-      entries: [{ binding: 0, resource: { buffer: this.frameBuffer } }],
+      entries: [
+        { binding: 0, resource: { buffer: this.frameBuffer } },
+        { binding: 1, resource: this.shadows.texture.createView({ dimension: '2d-array' }) },
+        { binding: 2, resource: this.shadows.sampler },
+      ],
     });
     [this.drawBuffer, this.drawGroup] = this.allocateDraws(64);
 
@@ -195,14 +217,19 @@ export class Renderer {
     const msaa = this.sampleCount > 1;
     const graph = new FrameGraph(this.device)
       .importTexture('output')
+      .importTexture(SHADOW_MAP, this.shadows.texture)
       .createTexture('hdr', { format: HDR_FORMAT })
       .createTexture('depth', { format: 'depth24plus', sampleCount: this.sampleCount });
     // With MSAA the scene draws into a multisampled target that the sky pass resolves into `hdr`.
     const scene = msaa ? 'hdr-msaa' : 'hdr';
     if (msaa) graph.createTexture(scene, { format: HDR_FORMAT, sampleCount: this.sampleCount });
 
+    addShadowPasses(graph, this.shadows.settings.cascades, (encoder, i) =>
+      this.shadows.encode(encoder, i, (pass) => this.drawCasters(pass)),
+    );
     graph.addPass({
       name: 'opaque',
+      reads: [SHADOW_MAP],
       writes: [scene, 'depth'],
       execute: (ctx) => {
         const pass = ctx.encoder.beginRenderPass({
@@ -372,52 +399,63 @@ export class Renderer {
 
   /** Draws one frame into `target` (a canvas's current texture or an offscreen texture). */
   render(target: GPUTexture, camera: Camera, items: DrawItem[]): void {
+    this.shadows.prepare(cameraFrustum(camera), this.environment.sunDirection);
     this.writeFrame(camera);
 
-    let draws = 0;
+    let count = 0;
     for (const item of items)
-      for (const n of item.model.asset.nodes) if (n.mesh !== undefined) draws += item.model.meshes[n.mesh].length;
-    if (draws > this.drawCapacity) {
+      for (const n of item.model.asset.nodes) if (n.mesh !== undefined) count += item.model.meshes[n.mesh].length;
+    if (count > this.drawCapacity) {
       this.drawBuffer.destroy();
-      [this.drawBuffer, this.drawGroup] = this.allocateDraws(Math.max(draws, this.drawCapacity * 2));
+      [this.drawBuffer, this.drawGroup] = this.allocateDraws(Math.max(count, this.drawCapacity * 2));
     }
-
-    this.items = items;
-    this.drawCount = 0;
-    const encoder = this.device.createCommandEncoder({ label: 'frame' });
-    this.graph.setSize(target.width, target.height).bind('output', target).execute(encoder);
-    this.items = [];
-
-    const slots = this.drawCount;
-    if (slots) this.device.queue.writeBuffer(this.drawBuffer, 0, this.drawData, 0, (slots * DRAW_STRIDE) / 4);
-    this.device.queue.submit([encoder.finish()]);
-  }
-
-  private drawOpaque(pass: GPURenderPassEncoder): void {
-    pass.setPipeline(this.pbr);
-    pass.setBindGroup(0, this.frameGroup);
-    let slot = 0;
-    for (const item of this.items) {
+    // Per-draw uniforms first: the shadow and opaque passes share them.
+    this.draws = [];
+    for (const item of items) {
       const nodes = item.model.asset.nodes;
       for (let ni = 0; ni < nodes.length; ni++) {
         const mesh = nodes[ni].mesh;
         const world = item.matrices[ni];
         if (mesh === undefined || !world) continue;
         for (const prim of item.model.meshes[mesh]) {
+          const slot = this.draws.length;
           this.writeDraw(slot, world, prim.material);
-          pass.setBindGroup(1, this.drawGroup, [slot * DRAW_STRIDE]);
-          pass.setBindGroup(2, prim.materialGroup);
-          pass.setVertexBuffer(0, prim.position);
-          pass.setVertexBuffer(1, prim.normal);
-          pass.setVertexBuffer(2, prim.uv);
-          pass.setVertexBuffer(3, prim.tangent);
-          pass.setIndexBuffer(prim.index, prim.indexFormat);
-          pass.drawIndexed(prim.count);
-          slot++;
+          this.draws.push({ prim, slot });
         }
       }
     }
-    this.drawCount = slot;
+    if (this.draws.length)
+      this.device.queue.writeBuffer(this.drawBuffer, 0, this.drawData, 0, (this.draws.length * DRAW_STRIDE) / 4);
+
+    const encoder = this.device.createCommandEncoder({ label: 'frame' });
+    this.graph.setSize(target.width, target.height).bind('output', target).execute(encoder);
+    this.device.queue.submit([encoder.finish()]);
+    this.draws = [];
+  }
+
+  private drawOpaque(pass: GPURenderPassEncoder): void {
+    pass.setPipeline(this.pbr);
+    pass.setBindGroup(0, this.frameGroup);
+    for (const { prim, slot } of this.draws) {
+      pass.setBindGroup(1, this.drawGroup, [slot * DRAW_STRIDE]);
+      pass.setBindGroup(2, prim.materialGroup);
+      pass.setVertexBuffer(0, prim.position);
+      pass.setVertexBuffer(1, prim.normal);
+      pass.setVertexBuffer(2, prim.uv);
+      pass.setVertexBuffer(3, prim.tangent);
+      pass.setIndexBuffer(prim.index, prim.indexFormat);
+      pass.drawIndexed(prim.count);
+    }
+  }
+
+  /** Depth-only draws into a shadow cascade (pipeline and light set by the caller). */
+  private drawCasters(pass: GPURenderPassEncoder): void {
+    for (const { prim, slot } of this.draws) {
+      pass.setBindGroup(1, this.drawGroup, [slot * DRAW_STRIDE]);
+      pass.setVertexBuffer(0, prim.position);
+      pass.setIndexBuffer(prim.index, prim.indexFormat);
+      pass.drawIndexed(prim.count);
+    }
   }
 
   private writeFrame(camera: Camera): void {
@@ -434,6 +472,17 @@ export class Renderer {
     vec4(48, e.skyHorizon);
     vec4(52, e.ground);
     f.set([e.exposure, 0, 0, 0], 56);
+    // Shadows: cascade matrices, far split per cascade, texel sizes, parameters, view axis.
+    const sh = this.shadows;
+    sh.cascades.forEach((c, i) => f.set(c.viewProj, 60 + i * 16));
+    f.set(sh.splits.slice(1, 5), 124);
+    f.set(
+      sh.cascades.map((c) => c.texelSize),
+      128,
+    );
+    // x: normal offset in texels, y: blend fraction, z: debug tint, w: cascade count.
+    f.set([1.5, sh.settings.blend, this.debugCascades ? 1 : 0, sh.cascades.length], 132);
+    vec4(136, cameraFrustum(camera).forward);
     this.device.queue.writeBuffer(this.frameBuffer, 0, f);
   }
 
@@ -452,6 +501,7 @@ export class Renderer {
 
   destroy(): void {
     this.graph.destroy();
+    this.shadows.destroy();
     this.textures.destroy();
     this.frameBuffer.destroy();
     this.drawBuffer.destroy();

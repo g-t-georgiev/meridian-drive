@@ -11,12 +11,19 @@ struct Frame {
   skyHorizon: vec4f,
   ground: vec4f,
   params: vec4f,      // x: exposure
+  shadowMats: array<mat4x4f, 4>,
+  shadowSplits: vec4f,  // far view distance of each cascade
+  shadowTexel: vec4f,   // world size of a shadow texel per cascade
+  shadowParams: vec4f,  // x: normal offset (texels), y: blend fraction, z: debug tint, w: cascades
+  cameraForward: vec4f,
 };
 @group(0) @binding(0) var<uniform> frame: Frame;
 `;
 
 export const PBR_WGSL = /* wgsl */ `
 ${frameUniforms}
+@group(0) @binding(1) var shadowMap: texture_depth_2d_array;
+@group(0) @binding(2) var shadowSmp: sampler_comparison;
 struct Draw {
   model: mat4x4f,
   normalMatrix: mat4x4f,
@@ -103,6 +110,50 @@ fn skyRadiance(d: vec3f) -> vec3f {
 }
 
 
+// 3x3 taps of bilinear comparison: a 4x4-texel PCF footprint.
+fn cascadeShadow(i: i32, worldPos: vec3f, ng: vec3f) -> f32 {
+  // Normal offset: push the lookup off the surface by a texel-sized amount (fights acne).
+  let p = worldPos + ng * frame.shadowTexel[i] * frame.shadowParams.x;
+  let clip = frame.shadowMats[i] * vec4f(p, 1.0);
+  let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
+  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || clip.z > 1.0) { return 1.0; }
+  let texel = 1.0 / f32(textureDimensions(shadowMap).x);
+  var lit = 0.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      lit += textureSampleCompareLevel(shadowMap, shadowSmp, uv + vec2f(f32(x), f32(y)) * texel, i, clip.z);
+    }
+  }
+  return lit / 9.0;
+}
+
+var<private> CASCADE_TINT: array<vec3f, 4> = array<vec3f, 4>(
+  vec3f(1.0, 0.35, 0.35), vec3f(0.35, 1.0, 0.35), vec3f(0.35, 0.5, 1.0), vec3f(1.0, 1.0, 0.35)
+);
+
+struct ShadowSample { lit: f32, cascade: i32 };
+
+// Sun visibility: the cascade covering this view depth, blended into the next one near its
+// far end, fading out at the shadow distance.
+fn sunShadow(worldPos: vec3f, ng: vec3f) -> ShadowSample {
+  let depth = dot(worldPos - frame.cameraPos.xyz, frame.cameraForward.xyz);
+  let count = i32(frame.shadowParams.w);
+  var i = 0;
+  while (i < count && depth > frame.shadowSplits[i]) { i++; }
+  if (i >= count) { return ShadowSample(1.0, count); }
+  let start = select(0.0, frame.shadowSplits[max(i - 1, 0)], i > 0);
+  let end = frame.shadowSplits[i];
+  let t = (depth - start) / max(end - start, 1e-4);
+  let blendStart = 1.0 - frame.shadowParams.y;
+  var lit = cascadeShadow(i, worldPos, ng);
+  if (t > blendStart) {
+    let w = (t - blendStart) / frame.shadowParams.y;
+    let next = select(1.0, cascadeShadow(i + 1, worldPos, ng), i + 1 < count);
+    lit = mix(lit, next, w);
+  }
+  return ShadowSample(lit, i);
+}
+
 @fragment
 fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   // Sample everything up front (uniform control flow).
@@ -119,7 +170,8 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let b = cross(ng, t) * in.tangent.w;
   let tn = (normalTexel * 2.0 - 1.0) * vec3f(draw.maps.x, draw.maps.x, 1.0);
   var n = normalize(t * tn.x + b * tn.y + ng * tn.z);
-  if (!front) { n = -n; }
+  if (!front) { n = -n; ng = -ng; }
+  let shadow = sunShadow(in.worldPos, ng);
   let v = normalize(frame.cameraPos.xyz - in.worldPos);
   let l = normalize(frame.sunDir.xyz);
   let h = normalize(v + l);
@@ -139,7 +191,7 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let F = fresnel(f0, vh);
   let spec = ggx(nh, a) * smithG(nv, nl, a) * F / max(4.0 * nv * nl, 1e-4);
   let diffuse = (1.0 - F) * (1.0 - metallic) * albedo / PI;
-  var color = (diffuse + spec) * frame.sunColor.rgb * nl;
+  var color = (diffuse + spec) * frame.sunColor.rgb * nl * shadow.lit;
 
   // Ambient: hemisphere irradiance + sky reflection weighted by the environment BRDF.
   let irradiance = mix(frame.ground.rgb, frame.skyZenith.rgb, n.y * 0.5 + 0.5);
@@ -156,10 +208,11 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let fc = fresnel(vec3f(0.04), vh).x * cc;
     let ccSpec = ggx(nh, ca2) * smithG(nv, nl, ca2) * fc / max(4.0 * nv * nl, 1e-4);
     let fcEnv = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * cc;
-    color = color * (1.0 - fcEnv) + ccSpec * frame.sunColor.rgb * nl + skyRadiance(r) * fcEnv;
+    color = color * (1.0 - fcEnv) + ccSpec * frame.sunColor.rgb * nl * shadow.lit + skyRadiance(r) * fcEnv;
   }
 
   color += draw.emissive.rgb * emissiveTexel;
+  if (frame.shadowParams.z > 0.0 && shadow.cascade < 4) { color *= CASCADE_TINT[shadow.cascade]; }
   // Linear HDR radiance; the tonemap pass applies exposure and encodes for the display.
   return vec4f(color, 1.0);
 }
