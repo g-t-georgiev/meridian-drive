@@ -1,11 +1,30 @@
 {
   "name": "meridian-drive",
   "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "type": "module",
-  "packageManager": "pnpm@10.24.0",
   "scripts": {
-    "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "check": "vp check",
+    "test": "vp test",
+    "typecheck": "bun run --filter '*' typecheck",
+    "prepare": "vp config"
   },
-  "engines": { "node": ">=22.18" }
+  "devDependencies": {
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "overrides": {
+    "vite": "catalog:"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "packageManager": "bun@1.4.5",
+  "catalog": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
+    "vite-plus": "1.10.0"
+  }
 }

@@ -52,12 +52,12 @@ export class LocalProjection {
   /** Inverse of `project`, by Newton steps from a spherical first guess (sub-millimetre). */
   unproject(v: Vec2): LatLon {
     const r = 6371008.8;
-    let lat = this.origin.lat + (-v.z / r) / DEG;
-    let lon = this.origin.lon + (v.x / (r * this.cosLat)) / DEG;
+    let lat = this.origin.lat + -v.z / r / DEG;
+    let lon = this.origin.lon + v.x / (r * this.cosLat) / DEG;
     for (let i = 0; i < 3; i++) {
       const p = this.project({ lat, lon });
-      lat += (-(v.z - p.z) / r) / DEG;
-      lon += ((v.x - p.x) / (r * Math.cos(lat * DEG))) / DEG;
+      lat += -(v.z - p.z) / r / DEG;
+      lon += (v.x - p.x) / (r * Math.cos(lat * DEG)) / DEG;
     }
     return { lat, lon };
   }

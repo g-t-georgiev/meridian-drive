@@ -4,21 +4,61 @@
   "mass": 1450,
   "chassis": { "half_extents": [0.9, 0.4, 2.2], "offset": [0, 0.15, 0] },
   "wheels": [
-    { "name": "wheel_FL", "position": [0.78, -0.2, 1.32], "axle": 0, "radius": 0.33, "steer": true, "drive": false, "brake_share": 0.32,
-      "suspension": { "rest_length": 0.12, "stiffness": 42000, "damping": 3800 } },
-    { "name": "wheel_FR", "position": [-0.78, -0.2, 1.32], "axle": 0, "radius": 0.33, "steer": true, "drive": false, "brake_share": 0.32,
-      "suspension": { "rest_length": 0.12, "stiffness": 42000, "damping": 3800 } },
-    { "name": "wheel_RL", "position": [0.8, -0.2, -1.38], "axle": 1, "radius": 0.34, "steer": false, "drive": true, "handbrake": true, "brake_share": 0.18,
-      "suspension": { "rest_length": 0.12, "stiffness": 46000, "damping": 4000 } },
-    { "name": "wheel_RR", "position": [-0.8, -0.2, -1.38], "axle": 1, "radius": 0.34, "steer": false, "drive": true, "handbrake": true, "brake_share": 0.18,
-      "suspension": { "rest_length": 0.12, "stiffness": 46000, "damping": 4000 } }
+    {
+      "name": "wheel_FL",
+      "position": [0.78, -0.2, 1.32],
+      "axle": 0,
+      "radius": 0.33,
+      "steer": true,
+      "drive": false,
+      "brake_share": 0.32,
+      "suspension": { "rest_length": 0.12, "stiffness": 42000, "damping": 3800 }
+    },
+    {
+      "name": "wheel_FR",
+      "position": [-0.78, -0.2, 1.32],
+      "axle": 0,
+      "radius": 0.33,
+      "steer": true,
+      "drive": false,
+      "brake_share": 0.32,
+      "suspension": { "rest_length": 0.12, "stiffness": 42000, "damping": 3800 }
+    },
+    {
+      "name": "wheel_RL",
+      "position": [0.8, -0.2, -1.38],
+      "axle": 1,
+      "radius": 0.34,
+      "steer": false,
+      "drive": true,
+      "handbrake": true,
+      "brake_share": 0.18,
+      "suspension": { "rest_length": 0.12, "stiffness": 46000, "damping": 4000 }
+    },
+    {
+      "name": "wheel_RR",
+      "position": [-0.8, -0.2, -1.38],
+      "axle": 1,
+      "radius": 0.34,
+      "steer": false,
+      "drive": true,
+      "handbrake": true,
+      "brake_share": 0.18,
+      "suspension": { "rest_length": 0.12, "stiffness": 46000, "damping": 4000 }
+    }
   ],
   "anti_roll": [18000, 9000],
   "steering": { "max_angle_deg": 34, "rate_deg_s": 300 },
   "engine": {
     "idle_rpm": 900,
     "redline_rpm": 7200,
-    "torque_curve": [[900, 250], [2500, 370], [4500, 420], [6000, 400], [7200, 340]],
+    "torque_curve": [
+      [900, 250],
+      [2500, 370],
+      [4500, 420],
+      [6000, 400],
+      [7200, 340]
+    ],
     "engine_brake": 70
   },
   "gearbox": {

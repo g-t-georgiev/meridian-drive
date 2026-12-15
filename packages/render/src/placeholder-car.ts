@@ -11,13 +11,69 @@ import { box, wheel } from './shapes.ts';
 const M = { paint: 0, glass: 1, tyre: 2, rim: 3, head: 4, tail: 5, trim: 6 };
 
 export const PLACEHOLDER_MATERIALS: Material[] = [
-  { name: 'paint', baseColor: [0.55, 0.03, 0.02, 1], metallic: 0.4, roughness: 0.35, emissive: [0, 0, 0], clearcoat: 1, clearcoatRoughness: 0.04 },
-  { name: 'glass', baseColor: [0.02, 0.025, 0.03, 1], metallic: 0, roughness: 0.05, emissive: [0, 0, 0], clearcoat: 0, clearcoatRoughness: 0 },
-  { name: 'tyre', baseColor: [0.03, 0.03, 0.03, 1], metallic: 0, roughness: 0.85, emissive: [0, 0, 0], clearcoat: 0, clearcoatRoughness: 0 },
-  { name: 'rim', baseColor: [0.75, 0.75, 0.78, 1], metallic: 1, roughness: 0.25, emissive: [0, 0, 0], clearcoat: 0, clearcoatRoughness: 0 },
-  { name: 'light_head', baseColor: [1, 1, 1, 1], metallic: 0, roughness: 0.1, emissive: [4, 4, 3.6], clearcoat: 0, clearcoatRoughness: 0 },
-  { name: 'light_tail', baseColor: [0.5, 0, 0, 1], metallic: 0, roughness: 0.2, emissive: [2.5, 0.05, 0.02], clearcoat: 0, clearcoatRoughness: 0 },
-  { name: 'trim', baseColor: [0.04, 0.04, 0.045, 1], metallic: 0, roughness: 0.5, emissive: [0, 0, 0], clearcoat: 0, clearcoatRoughness: 0 },
+  {
+    name: 'paint',
+    baseColor: [0.55, 0.03, 0.02, 1],
+    metallic: 0.4,
+    roughness: 0.35,
+    emissive: [0, 0, 0],
+    clearcoat: 1,
+    clearcoatRoughness: 0.04,
+  },
+  {
+    name: 'glass',
+    baseColor: [0.02, 0.025, 0.03, 1],
+    metallic: 0,
+    roughness: 0.05,
+    emissive: [0, 0, 0],
+    clearcoat: 0,
+    clearcoatRoughness: 0,
+  },
+  {
+    name: 'tyre',
+    baseColor: [0.03, 0.03, 0.03, 1],
+    metallic: 0,
+    roughness: 0.85,
+    emissive: [0, 0, 0],
+    clearcoat: 0,
+    clearcoatRoughness: 0,
+  },
+  {
+    name: 'rim',
+    baseColor: [0.75, 0.75, 0.78, 1],
+    metallic: 1,
+    roughness: 0.25,
+    emissive: [0, 0, 0],
+    clearcoat: 0,
+    clearcoatRoughness: 0,
+  },
+  {
+    name: 'light_head',
+    baseColor: [1, 1, 1, 1],
+    metallic: 0,
+    roughness: 0.1,
+    emissive: [4, 4, 3.6],
+    clearcoat: 0,
+    clearcoatRoughness: 0,
+  },
+  {
+    name: 'light_tail',
+    baseColor: [0.5, 0, 0, 1],
+    metallic: 0,
+    roughness: 0.2,
+    emissive: [2.5, 0.05, 0.02],
+    clearcoat: 0,
+    clearcoatRoughness: 0,
+  },
+  {
+    name: 'trim',
+    baseColor: [0.04, 0.04, 0.045, 1],
+    metallic: 0,
+    roughness: 0.5,
+    emissive: [0, 0, 0],
+    clearcoat: 0,
+    clearcoatRoughness: 0,
+  },
 ];
 
 const WHEELS: { name: string; pos: [number, number, number]; radius: number }[] = [
@@ -43,10 +99,22 @@ export function placeholderCarGlb(): Uint8Array {
     },
   };
   const lights: WriterNode[] = [
-    { name: 'light_head_L', mesh: { name: 'light_head_L', primitives: [box(0.6, 0.2, 2.25, 0.18, 0.05, 0.02, M.head)] } },
-    { name: 'light_head_R', mesh: { name: 'light_head_R', primitives: [box(-0.6, 0.2, 2.25, 0.18, 0.05, 0.02, M.head)] } },
-    { name: 'light_tail_L', mesh: { name: 'light_tail_L', primitives: [box(0.62, 0.25, -2.21, 0.2, 0.04, 0.02, M.tail)] } },
-    { name: 'light_tail_R', mesh: { name: 'light_tail_R', primitives: [box(-0.62, 0.25, -2.21, 0.2, 0.04, 0.02, M.tail)] } },
+    {
+      name: 'light_head_L',
+      mesh: { name: 'light_head_L', primitives: [box(0.6, 0.2, 2.25, 0.18, 0.05, 0.02, M.head)] },
+    },
+    {
+      name: 'light_head_R',
+      mesh: { name: 'light_head_R', primitives: [box(-0.6, 0.2, 2.25, 0.18, 0.05, 0.02, M.head)] },
+    },
+    {
+      name: 'light_tail_L',
+      mesh: { name: 'light_tail_L', primitives: [box(0.62, 0.25, -2.21, 0.2, 0.04, 0.02, M.tail)] },
+    },
+    {
+      name: 'light_tail_R',
+      mesh: { name: 'light_tail_R', primitives: [box(-0.62, 0.25, -2.21, 0.2, 0.04, 0.02, M.tail)] },
+    },
   ];
   const wheels: WriterNode[] = WHEELS.map((w) => ({
     name: w.name,

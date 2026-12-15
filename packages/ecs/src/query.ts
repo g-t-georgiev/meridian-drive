@@ -33,7 +33,11 @@ export class Query {
   }
 
   static key(all: Component[], none: Component[]): string {
-    const ids = (cs: Component[]) => cs.map((c) => c.id).sort((a, b) => a - b).join(',');
+    const ids = (cs: Component[]) =>
+      cs
+        .map((c) => c.id)
+        .sort((a, b) => a - b)
+        .join(',');
     return `${ids(all)}|${ids(none)}`;
   }
 

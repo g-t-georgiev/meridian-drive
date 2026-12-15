@@ -30,7 +30,9 @@ const { values } = parseArgs({
 });
 
 if (!values.in || !values.out || !values.origin) {
-  console.error('usage: --in <overpass.json> --out <dir> --origin <lat,lon> [--name] [--half-size m] [--zoom 15] [--flat] [--preview] [--ue]');
+  console.error(
+    'usage: --in <overpass.json> --out <dir> --origin <lat,lon> [--name] [--half-size m] [--zoom 15] [--flat] [--preview] [--ue]',
+  );
   process.exit(2);
 }
 
@@ -88,7 +90,9 @@ if (values.ue) {
   await writeFile(join(dir, 'heightmap.png'), ue.heightmap);
   await writeFile(join(dir, 'roads.json'), JSON.stringify(ue.roads));
   await writeFile(join(dir, 'buildings.json'), JSON.stringify(ue.buildings));
-  console.log(`ue export: ${ue.manifest.heightmap.size} px heightmap, ${ue.roads.length} roads, ${ue.buildings.length} buildings`);
+  console.log(
+    `ue export: ${ue.manifest.heightmap.size} px heightmap, ${ue.roads.length} roads, ${ue.buildings.length} buildings`,
+  );
 }
 
 console.log(JSON.stringify({ ...result.manifest.stats, importMs: ms, tileMB: Math.round(bytes / 1e4) / 100 }, null, 1));

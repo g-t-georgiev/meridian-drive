@@ -45,14 +45,24 @@ async function main(): Promise<void> {
   const car = await loadGltf(carBytes);
   const ground = await loadGltf(
     writeGlb({ name: 'ground', mesh: { name: 'ground', primitives: [plane(200, -0.53, 0)] } }, [
-      { name: 'asphalt', baseColor: [0.08, 0.08, 0.085, 1], metallic: 0, roughness: 0.92, emissive: [0, 0, 0], clearcoat: 0, clearcoatRoughness: 0 },
+      {
+        name: 'asphalt',
+        baseColor: [0.08, 0.08, 0.085, 1],
+        metallic: 0,
+        roughness: 0.92,
+        emissive: [0, 0, 0],
+        clearcoat: 0,
+        clearcoatRoughness: 0,
+      },
     ]),
   );
   const carModel = renderer.createModel(car);
   const groundItem: DrawItem = { model: renderer.createModel(ground), matrices: worldMatrices(ground) };
   const carItem: DrawItem = { model: carModel, matrices: [] };
 
-  const wheels = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'].map((name) => findNode(car, name)).filter((i) => i >= 0);
+  const wheels = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']
+    .map((name) => findNode(car, name))
+    .filter((i) => i >= 0);
   const rest = wheels.map((i) => [...car.nodes[i].rotation] as Quat);
 
   const camera = new OrbitCamera();
@@ -69,10 +79,14 @@ async function main(): Promise<void> {
     camera.yaw -= e.movementX * 0.005;
     camera.pitch = Math.min(1.4, Math.max(-0.05, camera.pitch + e.movementY * 0.005));
   });
-  canvas.addEventListener('wheel', (e) => {
-    camera.distance = Math.min(60, Math.max(2.5, camera.distance * Math.exp(e.deltaY * 0.001)));
-    e.preventDefault();
-  }, { passive: false });
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      camera.distance = Math.min(60, Math.max(2.5, camera.distance * Math.exp(e.deltaY * 0.001)));
+      e.preventDefault();
+    },
+    { passive: false },
+  );
 
   const still = params.has('still');
   let last = performance.now();
@@ -106,7 +120,11 @@ async function main(): Promise<void> {
 
   window.__capture = async (width, height) => {
     const device = gpu.device;
-    const target = device.createTexture({ size: [width, height], format: gpu.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    const target = device.createTexture({
+      size: [width, height],
+      format: gpu.format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
     const capture = new Renderer(device, gpu.format, { sampleCount });
     const items: DrawItem[] = [
       { model: capture.createModel(ground), matrices: groundItem.matrices },
@@ -116,7 +134,10 @@ async function main(): Promise<void> {
     camera.update(width / height);
     capture.render(target, camera, items);
     const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
-    const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const buffer = device.createBuffer({
+      size: bytesPerRow * height,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
     const encoder = device.createCommandEncoder();
     encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow }, [width, height]);
     device.queue.submit([encoder.finish()]);

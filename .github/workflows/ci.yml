@@ -6,6 +6,10 @@ on:
   push:
     branches: [dev, main]
 
+env:
+  # No git hooks on CI runners (the prepare script runs vp config).
+  VP_GIT_HOOKS: '0'
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -17,14 +21,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm -r --if-present typecheck
-      - run: pnpm -r --if-present test
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - name: Format, lint and type check
+        run: vp check
+      - run: vp run typecheck
+      - run: vp test
 
   rust:
     name: Rust and WASM
@@ -45,15 +51,15 @@ jobs:
       - run: cargo test --locked
       - name: Native reference hash
         run: cargo run --release --locked -p physics-core --example reference > target/native-reference.txt
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @meridian/physics build:wasm
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run --filter @meridian/physics build:wasm
       - name: WASM tests (incl. bit-for-bit match with native)
-        run: pnpm --filter @meridian/physics test:wasm
+        run: vp run --filter @meridian/physics test:wasm
 
   render-smoke:
     name: Render smoke test
@@ -61,15 +67,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @meridian/sandbox exec playwright install --with-deps chromium
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp -C apps/sandbox exec playwright install --with-deps chromium
       - name: Render the placeholder car in headless Chromium (WebGPU on SwiftShader)
-        run: pnpm --filter @meridian/sandbox smoke
+        run: vp run --filter @meridian/sandbox smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:

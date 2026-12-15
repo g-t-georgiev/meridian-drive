@@ -6,7 +6,7 @@ buildings, areas and footpaths, and one road graph (junctions + edges with lanes
 limits, surface, bridges) for AI traffic and routing.
 
 ```
-node src/cli.ts --in la-downtown.json --out out/la --name "Downtown LA" \
+bun run import --in la-downtown.json --out out/la --name "Downtown LA" \
   --origin 34.0466,-118.2551 --half-size 768 --preview
 ```
 
@@ -22,6 +22,7 @@ extract must include nodes for that), large areas are assigned to the tile of th
 ## Unreal Engine export (`--ue`)
 
 Writes `ue/` next to the tiles, for the metro-rush-ue project:
+
 - `manifest.json`: cm, axes X east / Y south / Z up (no flips in Unreal), origin lat/lon,
   heightmap size, extent, min/max height, and the landscape scale and location that
   reproduce it exactly.

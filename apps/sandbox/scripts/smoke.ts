@@ -2,18 +2,26 @@
 // Vulkan), and checks that frames render, nothing logs an error, and the car is in view.
 // Writes test-output/sandbox.png.
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
-import { build, preview } from 'vite';
+import { build, preview } from 'vite-plus';
 
-const root = new URL('..', import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: on Windows the latter gives '/C:/...', which Vite can't resolve.
+const root = fileURLToPath(new URL('..', import.meta.url));
 // A production build served statically: no dev-server reloads mid-test.
 await build({ root, logLevel: 'error' });
 const server = await preview({ root, logLevel: 'error', preview: { port: 0 } });
 const url = server.resolvedUrls!.local[0];
 
 const browser = await chromium.launch({
-  args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'],
+  args: [
+    '--enable-unsafe-webgpu',
+    '--enable-features=Vulkan',
+    '--use-angle=swiftshader',
+    '--use-webgpu-adapter=swiftshader',
+    '--ignore-gpu-blocklist',
+  ],
 });
 let failed = false;
 try {

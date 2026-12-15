@@ -22,7 +22,8 @@ class Move extends System {
   readonly phase = Phase.Simulation;
   update({ world, dt }: SystemContext) {
     const q = world.query([Position, Velocity]);
-    const p = world.store(Position), v = world.store(Velocity);
+    const p = world.store(Position),
+      v = world.store(Velocity);
     for (let k = 0; k < q.size; k++) {
       const i = indexOf(q.entities[k]);
       p.x[i] += v.x[i] * dt;
@@ -32,7 +33,10 @@ class Move extends System {
 
 const world = new World();
 const scheduler = new Scheduler(world, new Services()).add(new Move());
-requestAnimationFrame(function loop(t) { scheduler.frame(dt(t)); requestAnimationFrame(loop); });
+requestAnimationFrame(function loop(t) {
+  scheduler.frame(dt(t));
+  requestAnimationFrame(loop);
+});
 ```
 
-`pnpm bench` steps 50,000 moving entities: about 0.5 ms per tick in CI-class hardware.
+`bun run bench` steps 50,000 moving entities: about 0.5 ms per tick in CI-class hardware.

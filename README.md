@@ -15,27 +15,43 @@ Status: pre-alpha. The first region is Los Angeles.
 
 ## Repository layout
 
-| Path | What it is |
-| --- | --- |
-| `packages/ecs` | ECS core: typed-array components, queries, services, fixed-step scheduler |
-| `packages/physics` | Loader for the physics WASM module (game client and server) |
-| `crates/` | Rust: `vehicle` model, `physics-core` (Rapier world), `physics-wasm` bindings, see [crates/README.md](crates/README.md) |
-| `packages/render` | Custom WebGPU renderer: glTF loader, PBR with clearcoat paint, sky |
-| `apps/sandbox` | Renderer sandbox page (`pnpm --filter @meridian/sandbox dev`) and its headless smoke test |
-| `packages/world-import` | OpenStreetMap + elevation importer: world tiles, road graph, Unreal export |
-| `packages/` | Engine and tool packages (TypeScript, Rust crates later) |
-| `apps/` | Game client, level editor, server (to come) |
+| Path                    | What it is                                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `packages/ecs`          | ECS core: typed-array components, queries, services, fixed-step scheduler                                               |
+| `packages/physics`      | Loader for the physics WASM module (game client and server)                                                             |
+| `crates/`               | Rust: `vehicle` model, `physics-core` (Rapier world), `physics-wasm` bindings, see [crates/README.md](crates/README.md) |
+| `packages/render`       | Custom WebGPU renderer: glTF loader, PBR with clearcoat paint, sky                                                      |
+| `apps/sandbox`          | Renderer sandbox page (`bun run --filter @meridian/sandbox dev`) and its headless smoke test                            |
+| `packages/world-import` | OpenStreetMap + elevation importer: world tiles, road graph, Unreal export                                              |
+| `packages/`             | Engine and tool packages (TypeScript); the Rust crates live in `crates/`                                                |
+| `apps/`                 | Game client, level editor, server (to come)                                                                             |
 
 ## Development
 
-Requires Node 22.18+ and pnpm 10. The physics crates need Rust (stable), the
+Requires Node 22.18+ and Bun 1.4. The physics crates need Rust (stable), the
 `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130.
 
 ```
-pnpm install
-pnpm test
-pnpm typecheck
+bun install            # also installs the git hooks (vp config)
+vp check               # format (Oxfmt), lint and type check (Oxlint)
+vp test                # unit tests (Vitest)
+bun run typecheck      # tsc per package
+vp fmt                 # format the repo
 ```
+
+Physics (Rust and WASM) and the renderer smoke test:
+
+```
+cargo test
+cargo run --release -p physics-core --example reference > target/native-reference.txt
+bun run --filter @meridian/physics build:wasm
+bun run --filter @meridian/physics test:wasm
+bun run --filter @meridian/sandbox build
+bun run --filter @meridian/sandbox smoke
+```
+
+The pre-commit hook runs `vp staged` (`vp check --fix` on staged files); the commit-msg hook
+rejects subjects that are not Conventional Commits.
 
 ## Contributing
 

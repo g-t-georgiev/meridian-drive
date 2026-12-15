@@ -144,8 +144,12 @@ function int(value: string | undefined): number | undefined {
 }
 
 export function roadAttributes(tags: Record<string, string>, roadClass: RoadClass): RoadAttributes {
-  const oneway = tags.oneway === 'yes' || tags.oneway === '1' || tags.oneway === '-1' ||
-    tags.junction === 'roundabout' || (roadClass === 'motorway' && tags.oneway !== 'no');
+  const oneway =
+    tags.oneway === 'yes' ||
+    tags.oneway === '1' ||
+    tags.oneway === '-1' ||
+    tags.junction === 'roundabout' ||
+    (roadClass === 'motorway' && tags.oneway !== 'no');
   const reversed = tags.oneway === '-1';
 
   const total = int(tags.lanes);

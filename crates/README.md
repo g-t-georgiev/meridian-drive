@@ -1,10 +1,10 @@
 # Rust crates
 
-| Crate | What it is |
-| --- | --- |
-| `vehicle` | The car model: `DriverInput`, car spec JSON, suspension, Pacejka tyres, drivetrain, automatic/manual gearbox, aero, surfaces and weather. Knows nothing about Rapier. |
-| `physics-core` | The physics world: Rapier rigid bodies and static colliders plus a `Vehicle` per car. One `step()` = one 120 Hz tick = three 360 Hz substeps. |
-| `physics-wasm` | `wasm-bindgen` bindings used by the game and the Node server (`packages/physics` loads them). |
+| Crate          | What it is                                                                                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vehicle`      | The car model: `DriverInput`, car spec JSON, suspension, Pacejka tyres, drivetrain, automatic/manual gearbox, aero, surfaces and weather. Knows nothing about Rapier. |
+| `physics-core` | The physics world: Rapier rigid bodies and static colliders plus a `Vehicle` per car. One `step()` = one 120 Hz tick = three 360 Hz substeps.                         |
+| `physics-wasm` | `wasm-bindgen` bindings used by the game and the Node server (`packages/physics` loads them).                                                                         |
 
 ## Contracts
 
@@ -18,8 +18,8 @@
 ```
 cargo test                                   # native tests
 cargo run --release -p physics-core --example reference > target/native-reference.txt
-pnpm --filter @meridian/physics build:wasm   # needs the wasm32 target and wasm-bindgen-cli 0.2.130
-pnpm --filter @meridian/physics test:wasm
+bun run --filter @meridian/physics build:wasm   # needs the wasm32 target and wasm-bindgen-cli 0.2.130
+bun run --filter @meridian/physics test:wasm
 ```
 
 ## Known gaps (next steps)

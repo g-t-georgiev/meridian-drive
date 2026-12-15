@@ -65,7 +65,15 @@ const CHUNK_JSON = 0x4e4f534a;
 const CHUNK_BIN = 0x004e4942;
 
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
-const ARRAY: Record<number, { ctor: { new (b: ArrayBuffer, o: number, n: number): ArrayLike<number> & { BYTES_PER_ELEMENT: number } } & { BYTES_PER_ELEMENT: number }; max: number }> = {
+const ARRAY: Record<
+  number,
+  {
+    ctor: { new (b: ArrayBuffer, o: number, n: number): ArrayLike<number> & { BYTES_PER_ELEMENT: number } } & {
+      BYTES_PER_ELEMENT: number;
+    };
+    max: number;
+  }
+> = {
   5120: { ctor: Int8Array, max: 127 },
   5121: { ctor: Uint8Array, max: 255 },
   5122: { ctor: Int16Array, max: 32767 },
@@ -138,12 +146,18 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
     const step = stride || size * elem;
     const get = (o: number): number => {
       switch (acc.componentType) {
-        case 5120: return dv.getInt8(o);
-        case 5121: return dv.getUint8(o);
-        case 5122: return dv.getInt16(o, true);
-        case 5123: return dv.getUint16(o, true);
-        case 5125: return dv.getUint32(o, true);
-        default: return dv.getFloat32(o, true);
+        case 5120:
+          return dv.getInt8(o);
+        case 5121:
+          return dv.getUint8(o);
+        case 5122:
+          return dv.getInt16(o, true);
+        case 5123:
+          return dv.getUint16(o, true);
+        case 5125:
+          return dv.getUint32(o, true);
+        default:
+          return dv.getFloat32(o, true);
       }
     };
     for (let i = 0; i < count; i++) {
@@ -181,14 +195,22 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
         let indices: Uint16Array | Uint32Array;
         if (p.indices !== undefined) {
           const idx = readAccessor(p.indices, false).data;
-          indices = json.accessors[p.indices].componentType === 5125 || pos.count > 65535 ? Uint32Array.from(idx) : Uint16Array.from(idx);
+          indices =
+            json.accessors[p.indices].componentType === 5125 || pos.count > 65535
+              ? Uint32Array.from(idx)
+              : Uint16Array.from(idx);
         } else {
           indices = pos.count > 65535 ? new Uint32Array(pos.count) : new Uint16Array(pos.count);
           for (let i = 0; i < pos.count; i++) indices[i] = i;
         }
         const normals =
-          p.attributes.NORMAL !== undefined ? (readAccessor(p.attributes.NORMAL, true).data as Float32Array) : computeNormals(positions, indices);
-        const uvs = p.attributes.TEXCOORD_0 !== undefined ? (readAccessor(p.attributes.TEXCOORD_0, true).data as Float32Array) : undefined;
+          p.attributes.NORMAL !== undefined
+            ? (readAccessor(p.attributes.NORMAL, true).data as Float32Array)
+            : computeNormals(positions, indices);
+        const uvs =
+          p.attributes.TEXCOORD_0 !== undefined
+            ? (readAccessor(p.attributes.TEXCOORD_0, true).data as Float32Array)
+            : undefined;
         return { positions, normals, uvs, indices, material: p.material ?? defaultMaterial };
       }),
   }));
@@ -245,10 +267,14 @@ function decodeDataUri(uri: string): ArrayBuffer {
 function computeNormals(p: Float32Array, idx: ArrayLike<number>): Float32Array {
   const n = new Float32Array(p.length);
   for (let t = 0; t < idx.length; t += 3) {
-    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const a = idx[t] * 3,
+      b = idx[t + 1] * 3,
+      c = idx[t + 2] * 3;
     const e1 = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
     const e2 = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
-    const fx = e1[1] * e2[2] - e1[2] * e2[1], fy = e1[2] * e2[0] - e1[0] * e2[2], fz = e1[0] * e2[1] - e1[1] * e2[0];
+    const fx = e1[1] * e2[2] - e1[2] * e2[1],
+      fy = e1[2] * e2[0] - e1[0] * e2[2],
+      fz = e1[0] * e2[1] - e1[1] * e2[0];
     for (const v of [a, b, c]) {
       n[v] += fx;
       n[v + 1] += fy;

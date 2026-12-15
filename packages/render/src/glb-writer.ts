@@ -71,7 +71,10 @@ export function writeGlb(root: WriterNode, materials: Material[]): Uint8Array {
       meshes.push({
         name: n.mesh.name,
         primitives: n.mesh.primitives.map((p) => ({
-          attributes: { POSITION: addAccessor(p.positions, 'VEC3', 34962), NORMAL: addAccessor(p.normals, 'VEC3', 34962) },
+          attributes: {
+            POSITION: addAccessor(p.positions, 'VEC3', 34962),
+            NORMAL: addAccessor(p.normals, 'VEC3', 34962),
+          },
           indices: addAccessor(p.indices, 'SCALAR', 34963),
           material: p.material,
         })),
@@ -94,7 +97,12 @@ export function writeGlb(root: WriterNode, materials: Material[]): Uint8Array {
       name: m.name,
       pbrMetallicRoughness: { baseColorFactor: m.baseColor, metallicFactor: m.metallic, roughnessFactor: m.roughness },
       emissiveFactor: m.emissive,
-      extensions: m.clearcoat > 0 ? { KHR_materials_clearcoat: { clearcoatFactor: m.clearcoat, clearcoatRoughnessFactor: m.clearcoatRoughness } } : undefined,
+      extensions:
+        m.clearcoat > 0
+          ? {
+              KHR_materials_clearcoat: { clearcoatFactor: m.clearcoat, clearcoatRoughnessFactor: m.clearcoatRoughness },
+            }
+          : undefined,
     })),
     accessors,
     bufferViews,
