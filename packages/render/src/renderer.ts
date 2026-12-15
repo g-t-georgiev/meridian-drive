@@ -1,15 +1,19 @@
 /**
  * The renderer core: PBR forward shading of glTF models under a sun and an analytic sky,
- * 4x MSAA, ACES tonemapping. It renders into any texture view, so the same code draws to
- * a canvas in the browser and to an offscreen texture in headless tests.
+ * built on the frame graph:
  *
- * Next steps per the plan: frame graph, clustered lights, cascaded shadows, reflection
- * probes, GPU culling with indirect draws.
+ *   opaque  -> hdr color (rgba16float, MSAA) + depth
+ *   sky     -> same attachments (load), resolves MSAA into `hdr`
+ *   tonemap -> exposure + ACES + gamma from `hdr` into the output texture
+ *
+ * It renders into any texture, so the same code draws to a canvas in the browser and to an
+ * offscreen texture in headless tests.
  */
 import { inverseViewProjection, viewProjection, type Camera } from './camera.ts';
 import type { GltfAsset, Material } from './gltf.ts';
 import { invert, mat4, normalize, type Mat4, type Vec3 } from './math.ts';
-import { PBR_WGSL, SKY_WGSL } from './shaders.ts';
+import { FrameGraph } from './frame-graph.ts';
+import { PBR_WGSL, SKY_WGSL, TONEMAP_WGSL } from './shaders.ts';
 
 export interface Environment {
   /** Direction towards the sun. */
@@ -59,6 +63,9 @@ const FRAME_FLOATS = 16 * 2 + 4 * 7;
 const DRAW_FLOATS = 16 * 2 + 4 * 3;
 const DRAW_STRIDE = 256;
 
+/** The HDR scene color format. */
+export const HDR_FORMAT: GPUTextureFormat = 'rgba16float';
+
 export class Renderer {
   readonly device: GPUDevice;
   readonly format: GPUTextureFormat;
@@ -66,14 +73,17 @@ export class Renderer {
   environment: Environment = { ...DEFAULT_ENVIRONMENT };
   private readonly pbr: GPURenderPipeline;
   private readonly sky: GPURenderPipeline;
+  private readonly tonemap: GPURenderPipeline;
+  private tonemapGroup?: { view: GPUTextureView; group: GPUBindGroup };
+  readonly graph: FrameGraph;
+  private items: DrawItem[] = [];
+  private drawCount = 0;
   private readonly frameBuffer: GPUBuffer;
   private readonly frameGroup: GPUBindGroup;
   private readonly drawLayout: GPUBindGroupLayout;
   private drawBuffer: GPUBuffer;
   private drawGroup: GPUBindGroup;
   private drawCapacity = 0;
-  private color?: GPUTexture;
-  private depth?: GPUTexture;
   private readonly frameData = new Float32Array(FRAME_FLOATS);
   private drawData = new Float32Array(0);
   private readonly scratch = mat4();
@@ -123,7 +133,7 @@ export class Renderer {
           { arrayStride: 12, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x3' }] },
         ],
       },
-      fragment: { module: pbrModule, entryPoint: 'fs', targets: [{ format }] },
+      fragment: { module: pbrModule, entryPoint: 'fs', targets: [{ format: HDR_FORMAT }] },
       primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' },
       depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
       multisample,
@@ -133,11 +143,108 @@ export class Renderer {
       label: 'sky',
       layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout] }),
       vertex: { module: skyModule, entryPoint: 'vs' },
-      fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format }] },
+      fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: HDR_FORMAT }] },
       primitive: { topology: 'triangle-list' },
       depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
       multisample,
     });
+    const tonemapModule = device.createShaderModule({ label: 'tonemap', code: TONEMAP_WGSL });
+    this.tonemap = device.createRenderPipeline({
+      label: 'tonemap',
+      layout: 'auto',
+      vertex: { module: tonemapModule, entryPoint: 'vs' },
+      fragment: {
+        module: tonemapModule,
+        entryPoint: 'fs',
+        targets: [{ format }],
+        constants: { encodeGamma: format.endsWith('-srgb') ? 0 : 1 },
+      },
+      primitive: { topology: 'triangle-list' },
+    });
+
+    this.graph = this.buildGraph();
+  }
+
+  private buildGraph(): FrameGraph {
+    const msaa = this.sampleCount > 1;
+    const graph = new FrameGraph(this.device)
+      .importTexture('output')
+      .createTexture('hdr', { format: HDR_FORMAT })
+      .createTexture('depth', { format: 'depth24plus', sampleCount: this.sampleCount });
+    // With MSAA the scene draws into a multisampled target that the sky pass resolves into `hdr`.
+    const scene = msaa ? 'hdr-msaa' : 'hdr';
+    if (msaa) graph.createTexture(scene, { format: HDR_FORMAT, sampleCount: this.sampleCount });
+
+    graph.addPass({
+      name: 'opaque',
+      writes: [scene, 'depth'],
+      execute: (ctx) => {
+        const pass = ctx.encoder.beginRenderPass({
+          label: 'opaque',
+          colorAttachments: [{ view: ctx.view(scene), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+          depthStencilAttachment: {
+            view: ctx.view('depth'),
+            depthLoadOp: 'clear',
+            depthStoreOp: 'store',
+            depthClearValue: 1,
+          },
+        });
+        this.drawOpaque(pass);
+        pass.end();
+      },
+    });
+    graph.addPass({
+      name: 'sky',
+      reads: [scene, 'depth'],
+      writes: msaa ? [scene, 'depth', 'hdr'] : [scene, 'depth'],
+      execute: (ctx) => {
+        // Sky last: it only fills pixels nothing else covered (depth test at the far plane).
+        const pass = ctx.encoder.beginRenderPass({
+          label: 'sky',
+          colorAttachments: [
+            {
+              view: ctx.view(scene),
+              resolveTarget: msaa ? ctx.view('hdr') : undefined,
+              loadOp: 'load',
+              storeOp: msaa ? 'discard' : 'store',
+            },
+          ],
+          depthStencilAttachment: { view: ctx.view('depth'), depthLoadOp: 'load', depthStoreOp: 'discard' },
+        });
+        pass.setPipeline(this.sky);
+        pass.setBindGroup(0, this.frameGroup);
+        pass.draw(3);
+        pass.end();
+      },
+    });
+    graph.addPass({
+      name: 'tonemap',
+      reads: ['hdr'],
+      writes: ['output'],
+      execute: (ctx) => {
+        const hdr = ctx.view('hdr');
+        if (this.tonemapGroup?.view !== hdr) {
+          const group = this.device.createBindGroup({
+            layout: this.tonemap.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: this.frameBuffer } },
+              { binding: 1, resource: hdr },
+            ],
+          });
+          this.tonemapGroup = { view: hdr, group };
+        }
+        const pass = ctx.encoder.beginRenderPass({
+          label: 'tonemap',
+          colorAttachments: [{ view: ctx.view('output'), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+        });
+        pass.setPipeline(this.tonemap);
+        pass.setBindGroup(0, this.tonemapGroup.group);
+        pass.draw(3);
+        pass.end();
+      },
+    });
+    graph.compile();
+    return graph;
   }
 
   private allocateDraws(capacity: number): [GPUBuffer, GPUBindGroup] {
@@ -179,30 +286,8 @@ export class Renderer {
     return { asset, meshes, destroy: () => buffers.forEach((b) => b.destroy()) };
   }
 
-  private targets(width: number, height: number): void {
-    if (this.depth && this.depth.width === width && this.depth.height === height) return;
-    this.color?.destroy();
-    this.depth?.destroy();
-    if (this.sampleCount > 1) {
-      this.color = this.device.createTexture({
-        size: [width, height],
-        format: this.format,
-        sampleCount: this.sampleCount,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT,
-      });
-    }
-    this.depth = this.device.createTexture({
-      size: [width, height],
-      format: 'depth24plus',
-      sampleCount: this.sampleCount,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT,
-    });
-  }
-
   /** Draws one frame into `target` (a canvas's current texture or an offscreen texture). */
   render(target: GPUTexture, camera: Camera, items: DrawItem[]): void {
-    const { width, height } = target;
-    this.targets(width, height);
     this.writeFrame(camera);
 
     let draws = 0;
@@ -213,32 +298,22 @@ export class Renderer {
       [this.drawBuffer, this.drawGroup] = this.allocateDraws(Math.max(draws, this.drawCapacity * 2));
     }
 
+    this.items = items;
+    this.drawCount = 0;
     const encoder = this.device.createCommandEncoder({ label: 'frame' });
-    const view = target.createView();
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [
-        this.color
-          ? {
-              view: this.color.createView(),
-              resolveTarget: view,
-              loadOp: 'clear',
-              storeOp: 'discard',
-              clearValue: [0, 0, 0, 1],
-            }
-          : { view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
-      ],
-      depthStencilAttachment: {
-        view: this.depth!.createView(),
-        depthLoadOp: 'clear',
-        depthStoreOp: 'discard',
-        depthClearValue: 1,
-      },
-    });
+    this.graph.setSize(target.width, target.height).bind('output', target).execute(encoder);
+    this.items = [];
 
+    const slots = this.drawCount;
+    if (slots) this.device.queue.writeBuffer(this.drawBuffer, 0, this.drawData, 0, (slots * DRAW_STRIDE) / 4);
+    this.device.queue.submit([encoder.finish()]);
+  }
+
+  private drawOpaque(pass: GPURenderPassEncoder): void {
     pass.setPipeline(this.pbr);
     pass.setBindGroup(0, this.frameGroup);
     let slot = 0;
-    for (const item of items) {
+    for (const item of this.items) {
       const nodes = item.model.asset.nodes;
       for (let ni = 0; ni < nodes.length; ni++) {
         const mesh = nodes[ni].mesh;
@@ -255,14 +330,7 @@ export class Renderer {
         }
       }
     }
-    // Sky last: it only fills pixels nothing else covered (depth test at the far plane).
-    pass.setPipeline(this.sky);
-    pass.setBindGroup(0, this.frameGroup);
-    pass.draw(3);
-    pass.end();
-
-    if (slot) this.device.queue.writeBuffer(this.drawBuffer, 0, this.drawData, 0, (slot * DRAW_STRIDE) / 4);
-    this.device.queue.submit([encoder.finish()]);
+    this.drawCount = slot;
   }
 
   private writeFrame(camera: Camera): void {
@@ -295,8 +363,7 @@ export class Renderer {
   }
 
   destroy(): void {
-    this.color?.destroy();
-    this.depth?.destroy();
+    this.graph.destroy();
     this.frameBuffer.destroy();
     this.drawBuffer.destroy();
   }

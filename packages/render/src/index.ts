@@ -6,3 +6,4 @@ export * from './placeholder-car.ts';
 export * from './camera.ts';
 export * from './renderer.ts';
 export * from './device.ts';
+export * from './frame-graph.ts';
