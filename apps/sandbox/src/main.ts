@@ -1,12 +1,17 @@
 /**
  * Renderer sandbox. Shows the placeholder car on a ground plane; drag to orbit, scroll to
  * zoom. `?model=<url>` loads any .glb instead; `?still` stops the animation; `?cascades`
- * tints the shadow cascades; `?offscreen`
+ * tints the shadow cascades; `?night` switches to a moonlit night with street lamps and the
+ * car's head and tail lights; `?offscreen`
  * renders only on request through `window.__capture` (headless smoke test).
  * The wheels spin and steer through their named nodes, as the game will drive them.
  */
 import {
   asphaltPngs,
+  box,
+  NIGHT_ENVIRONMENT,
+  vehicleLights,
+  type Light,
   findNode,
   initWebGpu,
   loadGltf,
@@ -43,6 +48,8 @@ async function main(): Promise<void> {
   const renderer = new Renderer(gpu.device, gpu.format, { sampleCount });
   // `?cascades` tints each shadow cascade (red, green, blue, yellow from near to far).
   renderer.debugCascades = params.has('cascades');
+  const night = params.has('night');
+  if (night) renderer.environment = { ...NIGHT_ENVIRONMENT };
 
   const modelUrl = params.get('model');
   const carBytes = modelUrl ? new Uint8Array(await (await fetch(modelUrl)).arrayBuffer()) : placeholderCarGlb();
@@ -79,6 +86,63 @@ async function main(): Promise<void> {
   const carModel = await renderer.createModel(car);
   const groundItem: DrawItem = { model: await renderer.createModel(ground), matrices: worldMatrices(ground) };
   const carItem: DrawItem = { model: carModel, matrices: [] };
+
+  // Street lamps along both sides of the road at night: a post, a glowing head, a spot light.
+  const lampItems: DrawItem[] = [];
+  const lampLights: Light[] = [];
+  if (night) {
+    const lamp = await loadGltf(
+      writeGlb(
+        {
+          name: 'lamp',
+          mesh: {
+            name: 'lamp',
+            primitives: [box(0, 2.6, 0, 0.06, 3.1, 0.06, 0), box(0, 5.65, 0, 0.35, 0.06, 0.18, 1)],
+          },
+        },
+        [
+          {
+            name: 'post',
+            baseColor: [0.2, 0.2, 0.22, 1],
+            metallic: 0.8,
+            roughness: 0.5,
+            emissive: [0, 0, 0],
+            clearcoat: 0,
+            clearcoatRoughness: 0,
+          },
+          {
+            name: 'lamp',
+            baseColor: [1, 1, 1, 1],
+            metallic: 0,
+            roughness: 0.3,
+            emissive: [3, 2.3, 1.4],
+            clearcoat: 0,
+            clearcoatRoughness: 0,
+          },
+        ],
+      ),
+    );
+    const lampModel = await renderer.createModel(lamp);
+    for (let z = -60; z <= 60; z += 15)
+      for (const x of [-7, 7]) {
+        const root = mat4();
+        root[12] = x;
+        root[13] = -0.53;
+        root[14] = z + (x > 0 ? 7.5 : 0);
+        lampItems.push({ model: lampModel, matrices: worldMatrices(lamp, root) });
+        lampLights.push({
+          kind: 'spot',
+          position: [x, 5.0, root[14]],
+          direction: [0, -1, 0],
+          color: [1, 0.75, 0.45],
+          intensity: 60,
+          range: 18,
+          innerAngle: (35 * Math.PI) / 180,
+          outerAngle: (65 * Math.PI) / 180,
+        });
+      }
+  }
+  const sceneLights = () => (night ? [...lampLights, ...vehicleLights(car, carItem.matrices)] : []);
 
   const wheels = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']
     .map((name) => findNode(car, name))
@@ -129,7 +193,8 @@ async function main(): Promise<void> {
 
     gpu.resize();
     camera.update(canvas.width / canvas.height);
-    renderer.render(gpu.context.getCurrentTexture(), camera, [groundItem, carItem]);
+    renderer.lights = sceneLights();
+    renderer.render(gpu.context.getCurrentTexture(), camera, [groundItem, carItem, ...lampItems]);
     window.__frames++;
     hud.textContent = `Meridian Drive renderer sandbox · ${canvas.width}x${canvas.height} · ${fps.toFixed(0)} fps · drag to orbit, scroll to zoom`;
     requestAnimationFrame(frame);
@@ -152,7 +217,9 @@ async function main(): Promise<void> {
     ];
     worldMatrices(car, mat4(), carItem.matrices);
     camera.update(width / height);
-    capture.render(target, camera, items);
+    capture.environment = renderer.environment;
+    capture.lights = sceneLights();
+    capture.render(target, camera, [...items, ...lampItems]);
     const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
     const buffer = device.createBuffer({
       size: bytesPerRow * height,
