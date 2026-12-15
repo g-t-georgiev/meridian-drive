@@ -11,3 +11,5 @@ export * from './textures.ts';
 export * from './texture-gpu.ts';
 export * from './png.ts';
 export * from './procedural-textures.ts';
+export * from './shadows.ts';
+export * from './shadow-pass.ts';
