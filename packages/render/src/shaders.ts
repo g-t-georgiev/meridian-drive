@@ -1,4 +1,5 @@
 /** WGSL sources. Kept as strings so the package needs no bundler plugin. */
+import { IBL_WGSL } from './ibl-gpu.ts';
 import { CLUSTER_WGSL } from './light-pass.ts';
 
 const frameUniforms = /* wgsl */ `
@@ -19,6 +20,7 @@ struct Frame {
   cameraForward: vec4f,
   viewport: vec4f,      // width, height, 1/width, 1/height
   clusters: vec4f,      // near, far, slices / log(far / near), light count
+  ibl: vec4f,           // x: use reflection probes, y: probe debug tint, z: hide the sun disk
 };
 @group(0) @binding(0) var<uniform> frame: Frame;
 `;
@@ -27,6 +29,7 @@ export const PBR_WGSL = /* wgsl */ `
 ${frameUniforms}
 @group(0) @binding(1) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(2) var shadowSmp: sampler_comparison;
+${IBL_WGSL}
 ${CLUSTER_WGSL}
 @group(3) @binding(0) var<storage, read> lights: array<Light>;
 @group(3) @binding(1) var<storage, read> clusterGrid: array<vec2u>;
@@ -96,26 +99,6 @@ fn smithG(nv: f32, nl: f32, a: f32) -> f32 {
 fn fresnel(f0: vec3f, vh: f32) -> vec3f {
   return f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
 }
-
-// Karis' analytic approximation of the split-sum environment BRDF.
-fn envBrdf(f0: vec3f, roughness: f32, nv: f32) -> vec3f {
-  let c0 = vec4f(-1.0, -0.0275, -0.572, 0.022);
-  let c1 = vec4f(1.0, 0.0425, 1.04, -0.04);
-  let r = roughness * c0 + c1;
-  let a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
-  let ab = vec2f(-1.04, 1.04) * a004 + r.zw;
-  return f0 * ab.x + ab.y;
-}
-
-// Stand-in for reflection probes until they exist: the analytic sky in direction d.
-fn skyRadiance(d: vec3f) -> vec3f {
-  let up = clamp(d.y, -1.0, 1.0);
-  if (up < 0.0) {
-    return mix(frame.skyHorizon.rgb, frame.ground.rgb, clamp(-up * 4.0, 0.0, 1.0));
-  }
-  return mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, pow(up, 0.5));
-}
-
 
 // 3x3 taps of bilinear comparison: a 4x4-texel PCF footprint.
 fn cascadeShadow(i: i32, worldPos: vec3f, ng: vec3f) -> f32 {
@@ -255,21 +238,26 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     }
   }
 
-  // Ambient: hemisphere irradiance + sky reflection weighted by the environment BRDF.
-  let irradiance = mix(frame.ground.rgb, frame.skyZenith.rgb, n.y * 0.5 + 0.5);
+  // Image-based ambient: SH9 irradiance and the prefiltered environment (sky and up to two
+  // parallax-corrected probes) under the split-sum BRDF.
+  var env = EnvBlend(vec2i(-1), vec2f(0.0), 1.0);
+  if (frame.ibl.x > 0.5) { env = envBlend(in.worldPos); }
   let r = reflect(-v, n);
-  let envSpec = envBrdf(f0, roughness, nv);
-  color += irradiance * albedo * (1.0 - metallic) * (1.0 - envSpec) * ao;
-  color += skyRadiance(r) * envSpec * mix(1.0, 0.35, roughness) * ao;
+  let ab = envBrdfLut(nv, roughness);
+  let envSpec = f0 * ab.x + ab.y;
+  color += envIrradiance(env, n) / PI * albedo * (1.0 - metallic) * (1.0 - envSpec) * ao;
+  color += envSpecular(env, in.worldPos, r, roughness) * envSpec * ao;
 
   // Clearcoat: a second, smooth dielectric lobe on top (car paint lacquer).
   if (cc > 0.0) {
     let fcEnv = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * cc;
-    color = color * (1.0 - fcEnv) + coat + skyRadiance(r) * fcEnv;
+    color = color * (1.0 - fcEnv) + coat + envSpecular(env, in.worldPos, r, ca) * fcEnv;
   }
 
   color += draw.emissive.rgb * emissiveTexel * frame.params.y;
   if (frame.shadowParams.z > 0.0 && shadow.cascade < 4) { color *= CASCADE_TINT[shadow.cascade]; }
+  // Probe debug: red the strongest probe's weight, green the second's, blue the sky's.
+  if (frame.ibl.y > 0.5) { color *= vec3f(0.25) + 0.75 * vec3f(env.weight.x, env.weight.y, env.sky); }
   // Linear HDR radiance; the tonemap pass applies exposure and encodes for the display.
   return vec4f(color, 1.0);
 }
@@ -299,7 +287,7 @@ fn fs(in: VsOut) -> @location(0) vec4f {
   let up = d.y;
   var c = mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, pow(clamp(up, 0.0, 1.0), 0.5));
   if (up < 0.0) { c = mix(frame.skyHorizon.rgb, frame.ground.rgb, clamp(-up * 4.0, 0.0, 1.0)); }
-  let sun = max(dot(d, normalize(frame.sunDir.xyz)), 0.0);
+  let sun = max(dot(d, normalize(frame.sunDir.xyz)), 0.0) * (1.0 - frame.ibl.z);
   c += frame.sunColor.rgb * (pow(sun, 2000.0) * 8.0 + pow(sun, 16.0) * 0.05);
   return vec4f(c, 1.0);
 

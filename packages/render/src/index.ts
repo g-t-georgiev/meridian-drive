@@ -16,3 +16,5 @@ export * from './shadow-pass.ts';
 export * from './clusters.ts';
 export * from './light-pass.ts';
 export * from './vehicle-lights.ts';
+export * from './ibl.ts';
+export * from './ibl-gpu.ts';
