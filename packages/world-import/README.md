@@ -6,7 +6,7 @@ buildings, areas and footpaths, and one road graph (junctions + edges with lanes
 limits, surface, bridges) for AI traffic and routing.
 
 ```
-node src/cli.ts --in la-downtown.json --out out/la --name "Downtown LA" \
+bun run import --in la-downtown.json --out out/la --name "Downtown LA" \
   --origin 34.0466,-118.2551 --half-size 768 --preview
 ```
 

@@ -10,4 +10,4 @@ The custom WebGPU renderer, first slice.
 
 Not yet: textures, shadows (cached cascades), frame graph, clustered lights, reflection probes, GPU culling. See the plan's Renderer core phase.
 
-`bun run test` covers the loader and maths in Node. The pixels are checked by `apps/sandbox` (`bun run --filter @meridian/sandbox smoke`), which renders the car in headless Chromium with WebGPU on SwiftShader.
+`vp test` (Vitest) covers the loader and maths in Node. The pixels are checked by `apps/sandbox` (`bun run --filter @meridian/sandbox smoke`), which renders the car in headless Chromium with WebGPU on SwiftShader.
