@@ -24,21 +24,44 @@ struct Draw {
   emissive: vec4f,
   // x metallic, y roughness, z clearcoat, w clearcoat roughness
   surface: vec4f,
+  // x normal scale, y occlusion strength
+  maps: vec4f,
 };
 @group(1) @binding(0) var<uniform> draw: Draw;
+
+// Material textures (TEXTURE_SLOTS order). Empty slots hold 1x1 defaults.
+@group(2) @binding(0) var baseColorTex: texture_2d<f32>;
+@group(2) @binding(1) var baseColorSmp: sampler;
+@group(2) @binding(2) var metalRoughTex: texture_2d<f32>;
+@group(2) @binding(3) var metalRoughSmp: sampler;
+@group(2) @binding(4) var normalTex: texture_2d<f32>;
+@group(2) @binding(5) var normalSmp: sampler;
+@group(2) @binding(6) var occlusionTex: texture_2d<f32>;
+@group(2) @binding(7) var occlusionSmp: sampler;
+@group(2) @binding(8) var emissiveTex: texture_2d<f32>;
+@group(2) @binding(9) var emissiveSmp: sampler;
 
 struct VsOut {
   @builtin(position) position: vec4f,
   @location(0) worldPos: vec3f,
   @location(1) normal: vec3f,
+  @location(2) uv: vec2f,
+  @location(3) tangent: vec4f,
 };
 
 @vertex
-fn vs(@location(0) position: vec3f, @location(1) normal: vec3f) -> VsOut {
+fn vs(
+  @location(0) position: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) uv: vec2f,
+  @location(3) tangent: vec4f,
+) -> VsOut {
   var out: VsOut;
   let world = draw.model * vec4f(position, 1.0);
   out.worldPos = world.xyz;
   out.normal = normalize((draw.normalMatrix * vec4f(normal, 0.0)).xyz);
+  out.tangent = vec4f((draw.model * vec4f(tangent.xyz, 0.0)).xyz, tangent.w);
+  out.uv = uv;
   out.position = frame.viewProj * world;
   return out;
 }
@@ -82,7 +105,20 @@ fn skyRadiance(d: vec3f) -> vec3f {
 
 @fragment
 fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-  var n = normalize(in.normal);
+  // Sample everything up front (uniform control flow).
+  let baseTexel = textureSample(baseColorTex, baseColorSmp, in.uv);
+  let mr = textureSample(metalRoughTex, metalRoughSmp, in.uv);
+  let normalTexel = textureSample(normalTex, normalSmp, in.uv).xyz;
+  let occlusionTexel = textureSample(occlusionTex, occlusionSmp, in.uv).r;
+  let emissiveTexel = textureSample(emissiveTex, emissiveSmp, in.uv).rgb;
+
+  // Normal mapping through the TBN (glTF: bitangent = cross(normal, tangent) * w).
+  var ng = normalize(in.normal);
+  var t = in.tangent.xyz - ng * dot(ng, in.tangent.xyz);
+  t = t / max(length(t), 1e-6);
+  let b = cross(ng, t) * in.tangent.w;
+  let tn = (normalTexel * 2.0 - 1.0) * vec3f(draw.maps.x, draw.maps.x, 1.0);
+  var n = normalize(t * tn.x + b * tn.y + ng * tn.z);
   if (!front) { n = -n; }
   let v = normalize(frame.cameraPos.xyz - in.worldPos);
   let l = normalize(frame.sunDir.xyz);
@@ -92,10 +128,11 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let nh = max(dot(n, h), 0.0);
   let vh = max(dot(v, h), 0.0);
 
-  let metallic = draw.surface.x;
-  let roughness = clamp(draw.surface.y, 0.04, 1.0);
+  let metallic = draw.surface.x * mr.b;
+  let roughness = clamp(draw.surface.y * mr.g, 0.04, 1.0);
   let a = roughness * roughness;
-  let albedo = draw.baseColor.rgb;
+  let albedo = draw.baseColor.rgb * baseTexel.rgb;
+  let ao = mix(1.0, occlusionTexel, draw.maps.y);
   let f0 = mix(vec3f(0.04), albedo, metallic);
 
   // Sun: Cook-Torrance specular + Lambert diffuse.
@@ -108,8 +145,8 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let irradiance = mix(frame.ground.rgb, frame.skyZenith.rgb, n.y * 0.5 + 0.5);
   let r = reflect(-v, n);
   let envSpec = envBrdf(f0, roughness, nv);
-  color += irradiance * albedo * (1.0 - metallic) * (1.0 - envSpec);
-  color += skyRadiance(r) * envSpec * mix(1.0, 0.35, roughness);
+  color += irradiance * albedo * (1.0 - metallic) * (1.0 - envSpec) * ao;
+  color += skyRadiance(r) * envSpec * mix(1.0, 0.35, roughness) * ao;
 
   // Clearcoat: a second, smooth dielectric lobe on top (car paint lacquer).
   let cc = draw.surface.z;
@@ -122,7 +159,7 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     color = color * (1.0 - fcEnv) + ccSpec * frame.sunColor.rgb * nl + skyRadiance(r) * fcEnv;
   }
 
-  color += draw.emissive.rgb;
+  color += draw.emissive.rgb * emissiveTexel;
   // Linear HDR radiance; the tonemap pass applies exposure and encodes for the display.
   return vec4f(color, 1.0);
 }

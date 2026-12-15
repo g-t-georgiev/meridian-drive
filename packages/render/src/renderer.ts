@@ -11,6 +11,15 @@
  */
 import { inverseViewProjection, viewProjection, type Camera } from './camera.ts';
 import type { GltfAsset, Material } from './gltf.ts';
+import { TextureManager } from './texture-gpu.ts';
+import {
+  DEFAULT_SAMPLER,
+  defaultTextureFor,
+  isSrgbSlot,
+  TEXTURE_SLOTS,
+  textureDecoderFor,
+  type TextureSlot,
+} from './textures.ts';
 import { invert, mat4, normalize, type Mat4, type Vec3 } from './math.ts';
 import { FrameGraph } from './frame-graph.ts';
 import { PBR_WGSL, SKY_WGSL, TONEMAP_WGSL } from './shaders.ts';
@@ -39,10 +48,14 @@ export const DEFAULT_ENVIRONMENT: Environment = {
 interface GpuPrimitive {
   position: GPUBuffer;
   normal: GPUBuffer;
+  uv: GPUBuffer;
+  tangent: GPUBuffer;
   index: GPUBuffer;
   indexFormat: GPUIndexFormat;
   count: number;
   material: Material;
+  /** Textures and samplers of the material (group 2). */
+  materialGroup: GPUBindGroup;
 }
 
 /** A glTF asset uploaded to the GPU. Draw it with world matrices from `worldMatrices`. */
@@ -60,7 +73,7 @@ export interface DrawItem {
 }
 
 const FRAME_FLOATS = 16 * 2 + 4 * 7;
-const DRAW_FLOATS = 16 * 2 + 4 * 3;
+const DRAW_FLOATS = 16 * 2 + 4 * 4;
 const DRAW_STRIDE = 256;
 
 /** The HDR scene color format. */
@@ -81,6 +94,8 @@ export class Renderer {
   private readonly frameBuffer: GPUBuffer;
   private readonly frameGroup: GPUBindGroup;
   private readonly drawLayout: GPUBindGroupLayout;
+  private readonly materialLayout: GPUBindGroupLayout;
+  readonly textures: TextureManager;
   private drawBuffer: GPUBuffer;
   private drawGroup: GPUBindGroup;
   private drawCapacity = 0;
@@ -109,6 +124,15 @@ export class Renderer {
         },
       ],
     });
+    // Group 2: one texture + sampler per material slot, in TEXTURE_SLOTS order.
+    this.materialLayout = device.createBindGroupLayout({
+      label: 'material',
+      entries: TEXTURE_SLOTS.flatMap((_, i) => [
+        { binding: i * 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: i * 2 + 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      ]),
+    });
+    this.textures = new TextureManager(device);
     this.frameBuffer = device.createBuffer({
       label: 'frame',
       size: FRAME_FLOATS * 4,
@@ -124,13 +148,15 @@ export class Renderer {
     const pbrModule = device.createShaderModule({ label: 'pbr', code: PBR_WGSL });
     this.pbr = device.createRenderPipeline({
       label: 'pbr',
-      layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout, this.drawLayout] }),
+      layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout, this.drawLayout, this.materialLayout] }),
       vertex: {
         module: pbrModule,
         entryPoint: 'vs',
         buffers: [
           { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
           { arrayStride: 12, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x3' }] },
+          { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] },
+          { arrayStride: 16, attributes: [{ shaderLocation: 3, offset: 0, format: 'float32x4' }] },
         ],
       },
       fragment: { module: pbrModule, entryPoint: 'fs', targets: [{ format: HDR_FORMAT }] },
@@ -262,9 +288,13 @@ export class Renderer {
     return [buffer, group];
   }
 
-  /** Uploads a glTF asset's meshes. */
-  createModel(asset: GltfAsset): Model {
+  /**
+   * Uploads a glTF asset: vertex data, and its images decoded into mipmapped textures (sRGB
+   * for colour slots). Empty slots and images that fail to decode use 1x1 defaults.
+   */
+  async createModel(asset: GltfAsset): Promise<Model> {
     const buffers: GPUBuffer[] = [];
+    const owned: GPUTexture[] = [];
     const upload = (data: ArrayBufferView, usage: number): GPUBuffer => {
       const size = Math.max(4, (data.byteLength + 3) & ~3);
       const b = this.device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST, mappedAtCreation: true });
@@ -273,17 +303,71 @@ export class Renderer {
       buffers.push(b);
       return b;
     };
+
+    // One GPU texture per (glTF texture, colour space) actually used.
+    const gpuTextures = new Map<string, Promise<GPUTexture | undefined>>();
+    const textureFor = (index: number, srgb: boolean): Promise<GPUTexture | undefined> => {
+      const key = `${index}:${srgb}`;
+      let t = gpuTextures.get(key);
+      if (!t) {
+        const tex = asset.textures[index];
+        const basisu = tex?.basisuSource !== undefined ? asset.images[tex.basisuSource] : undefined;
+        const image =
+          basisu && textureDecoderFor(basisu.mimeType)
+            ? basisu
+            : tex?.source !== undefined
+              ? asset.images[tex.source]
+              : undefined;
+        t = image
+          ? this.textures.fromImage(image.bytes, image.mimeType, srgb, image.name).then(
+              (gpu) => (owned.push(gpu), gpu),
+              (e: unknown) => {
+                console.warn(`texture ${index} (${image.name}) failed to load:`, e);
+                return undefined;
+              },
+            )
+          : Promise.resolve(undefined);
+        gpuTextures.set(key, t);
+      }
+      return t;
+    };
+
+    const refOf = (m: Material, slot: TextureSlot) => m[`${slot}Texture`];
+    const groups = await Promise.all(
+      asset.materials.map(async (m) => {
+        const entries: GPUBindGroupEntry[] = [];
+        for (const [i, slot] of TEXTURE_SLOTS.entries()) {
+          const ref = refOf(m, slot);
+          const gpu = ref ? await textureFor(ref.index, isSrgbSlot(slot)) : undefined;
+          const texture = gpu ?? this.textures.defaultTexture(defaultTextureFor(slot));
+          const sampler = this.textures.sampler((gpu && ref && asset.textures[ref.index]?.sampler) || DEFAULT_SAMPLER);
+          entries.push({ binding: i * 2, resource: texture.createView() }, { binding: i * 2 + 1, resource: sampler });
+        }
+        return this.device.createBindGroup({ label: m.name, layout: this.materialLayout, entries });
+      }),
+    );
+
     const meshes = asset.meshes.map((m) =>
       m.primitives.map((p): GpuPrimitive => ({
         position: upload(p.positions, GPUBufferUsage.VERTEX),
         normal: upload(p.normals, GPUBufferUsage.VERTEX),
+        uv: upload(p.uvs, GPUBufferUsage.VERTEX),
+        tangent: upload(p.tangents, GPUBufferUsage.VERTEX),
         index: upload(p.indices, GPUBufferUsage.INDEX),
         indexFormat: p.indices instanceof Uint32Array ? 'uint32' : 'uint16',
         count: p.indices.length,
         material: asset.materials[p.material],
+        materialGroup: groups[p.material],
       })),
     );
-    return { asset, meshes, destroy: () => buffers.forEach((b) => b.destroy()) };
+    return {
+      asset,
+      meshes,
+      destroy: () => {
+        buffers.forEach((b) => b.destroy());
+        owned.forEach((t) => t.destroy());
+      },
+    };
   }
 
   /** Draws one frame into `target` (a canvas's current texture or an offscreen texture). */
@@ -322,8 +406,11 @@ export class Renderer {
         for (const prim of item.model.meshes[mesh]) {
           this.writeDraw(slot, world, prim.material);
           pass.setBindGroup(1, this.drawGroup, [slot * DRAW_STRIDE]);
+          pass.setBindGroup(2, prim.materialGroup);
           pass.setVertexBuffer(0, prim.position);
           pass.setVertexBuffer(1, prim.normal);
+          pass.setVertexBuffer(2, prim.uv);
+          pass.setVertexBuffer(3, prim.tangent);
           pass.setIndexBuffer(prim.index, prim.indexFormat);
           pass.drawIndexed(prim.count);
           slot++;
@@ -360,10 +447,12 @@ export class Renderer {
     d.set(m.baseColor, o + 32);
     d.set([m.emissive[0], m.emissive[1], m.emissive[2], 0], o + 36);
     d.set([m.metallic, m.roughness, m.clearcoat, m.clearcoatRoughness], o + 40);
+    d.set([m.normalScale ?? 1, m.occlusionStrength ?? 1, 0, 0], o + 44);
   }
 
   destroy(): void {
     this.graph.destroy();
+    this.textures.destroy();
     this.frameBuffer.destroy();
     this.drawBuffer.destroy();
   }

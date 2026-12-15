@@ -3,9 +3,11 @@
  * drop in later: a root at the car's origin (centre of mass), `body`, `wheel_FL/FR/RL/RR`
  * nodes at the hub centres, `light_head_L/R` and `light_tail_L/R`. Frame: Y up, +Z
  * forward, +X left. Wheel positions match crates/vehicle/cars/sample-coupe.json.
+ * The tyres carry a generated tread normal map, so the textured path is always exercised.
  */
 import { writeGlb, type WriterNode } from './glb-writer.ts';
 import type { Material } from './gltf.ts';
+import { treadNormalMapPng } from './procedural-textures.ts';
 import { box, wheel } from './shapes.ts';
 
 const M = { paint: 0, glass: 1, tyre: 2, rim: 3, head: 4, tail: 5, trim: 6 };
@@ -37,6 +39,8 @@ export const PLACEHOLDER_MATERIALS: Material[] = [
     emissive: [0, 0, 0],
     clearcoat: 0,
     clearcoatRoughness: 0,
+    normalTexture: { index: 0 },
+    normalScale: 1,
   },
   {
     name: 'rim',
@@ -121,5 +125,7 @@ export function placeholderCarGlb(): Uint8Array {
     translation: w.pos,
     mesh: { name: w.name, primitives: wheel(w.radius, 0.235, M.tyre, M.rim, w.pos[0] > 0 ? 1 : -1) },
   }));
-  return writeGlb({ name: 'car', children: [body, ...lights, ...wheels] }, PLACEHOLDER_MATERIALS);
+  return writeGlb({ name: 'car', children: [body, ...lights, ...wheels] }, PLACEHOLDER_MATERIALS, [
+    { image: treadNormalMapPng(), mimeType: 'image/png' },
+  ]);
 }
