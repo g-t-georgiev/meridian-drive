@@ -7,3 +7,7 @@ export * from './camera.ts';
 export * from './renderer.ts';
 export * from './device.ts';
 export * from './frame-graph.ts';
+export * from './textures.ts';
+export * from './texture-gpu.ts';
+export * from './png.ts';
+export * from './procedural-textures.ts';

@@ -1,14 +1,26 @@
 /**
- * Writes a minimal .glb (triangle meshes, PBR materials with clearcoat, a node tree).
- * Used for the placeholder car and tests; real assets come from Blender.
+ * Writes a minimal .glb (triangle meshes with UVs, PBR materials with clearcoat and
+ * textures, embedded images, a node tree). Used for the placeholder car and tests; real
+ * assets come from Blender.
  */
 import type { Material, Quat, Vec3 } from './index.ts';
 
 export interface WriterPrimitive {
   positions: Float32Array;
   normals: Float32Array;
+  uvs?: Float32Array;
+  /** xyz + handedness; left out, the loader generates them. */
+  tangents?: Float32Array;
   indices: Uint16Array | Uint32Array;
   material: number;
+}
+
+/** An embedded image; `Material.*Texture.index` points into this list. */
+export interface WriterTexture {
+  image: Uint8Array;
+  mimeType: string;
+  /** glTF sampler fields (filters and wraps as GL enums). */
+  sampler?: { magFilter?: number; minFilter?: number; wrapS?: number; wrapT?: number };
 }
 
 export interface WriterNode {
@@ -19,7 +31,7 @@ export interface WriterNode {
   children?: WriterNode[];
 }
 
-export function writeGlb(root: WriterNode, materials: Material[]): Uint8Array {
+export function writeGlb(root: WriterNode, materials: Material[], textures: WriterTexture[] = []): Uint8Array {
   const chunks: Uint8Array[] = [];
   let byteLength = 0;
   const bufferViews: object[] = [];
@@ -27,7 +39,7 @@ export function writeGlb(root: WriterNode, materials: Material[]): Uint8Array {
   const meshes: object[] = [];
   const nodes: object[] = [];
 
-  const addView = (data: ArrayBufferView, target: number): number => {
+  const addView = (data: ArrayBufferView, target?: number): number => {
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     const pad = (4 - (byteLength % 4)) % 4;
     if (pad) {
@@ -45,7 +57,7 @@ export function writeGlb(root: WriterNode, materials: Material[]): Uint8Array {
     const acc: Record<string, unknown> = {
       bufferView: view,
       componentType: data instanceof Float32Array ? 5126 : data instanceof Uint16Array ? 5123 : 5125,
-      count: type === 'VEC3' ? data.length / 3 : data.length,
+      count: data.length / ({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 } as Record<string, number>)[type],
       type,
     };
     if (type === 'VEC3') {
@@ -74,6 +86,8 @@ export function writeGlb(root: WriterNode, materials: Material[]): Uint8Array {
           attributes: {
             POSITION: addAccessor(p.positions, 'VEC3', 34962),
             NORMAL: addAccessor(p.normals, 'VEC3', 34962),
+            TEXCOORD_0: p.uvs ? addAccessor(p.uvs, 'VEC2', 34962) : undefined,
+            TANGENT: p.tangents ? addAccessor(p.tangents, 'VEC4', 34962) : undefined,
           },
           indices: addAccessor(p.indices, 'SCALAR', 34963),
           material: p.material,
@@ -86,6 +100,9 @@ export function writeGlb(root: WriterNode, materials: Material[]): Uint8Array {
   };
 
   addNode(root);
+  const images = textures.map((t) => ({ bufferView: addView(t.image), mimeType: t.mimeType }));
+  const samplers = textures.map((t) => t.sampler ?? {});
+  const info = (r: Material['baseColorTexture']) => (r ? { index: r.index, texCoord: r.texCoord } : undefined);
   const json = {
     asset: { version: '2.0', generator: 'meridian-drive glb-writer' },
     extensionsUsed: materials.some((m) => m.clearcoat > 0) ? ['KHR_materials_clearcoat'] : undefined,
@@ -95,7 +112,16 @@ export function writeGlb(root: WriterNode, materials: Material[]): Uint8Array {
     meshes,
     materials: materials.map((m) => ({
       name: m.name,
-      pbrMetallicRoughness: { baseColorFactor: m.baseColor, metallicFactor: m.metallic, roughnessFactor: m.roughness },
+      pbrMetallicRoughness: {
+        baseColorFactor: m.baseColor,
+        metallicFactor: m.metallic,
+        roughnessFactor: m.roughness,
+        baseColorTexture: info(m.baseColorTexture),
+        metallicRoughnessTexture: info(m.metallicRoughnessTexture),
+      },
+      normalTexture: m.normalTexture ? { ...info(m.normalTexture), scale: m.normalScale } : undefined,
+      occlusionTexture: m.occlusionTexture ? { ...info(m.occlusionTexture), strength: m.occlusionStrength } : undefined,
+      emissiveTexture: info(m.emissiveTexture),
       emissiveFactor: m.emissive,
       extensions:
         m.clearcoat > 0
@@ -104,6 +130,9 @@ export function writeGlb(root: WriterNode, materials: Material[]): Uint8Array {
             }
           : undefined,
     })),
+    textures: textures.length ? textures.map((_, i) => ({ source: i, sampler: i })) : undefined,
+    images: images.length ? images : undefined,
+    samplers: samplers.length ? samplers : undefined,
     accessors,
     bufferViews,
     buffers: [{ byteLength: align4(byteLength) }],

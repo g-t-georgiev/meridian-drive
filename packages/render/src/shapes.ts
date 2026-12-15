@@ -1,4 +1,7 @@
-/** Simple generated meshes: boxes, wheels, ground. Flat-shaded where edges should look sharp. */
+/**
+ * Simple generated meshes with UVs: boxes, wheels, ground. Flat-shaded where edges should
+ * look sharp.
+ */
 import type { WriterPrimitive } from './glb-writer.ts';
 
 export function box(
@@ -12,6 +15,7 @@ export function box(
 ): WriterPrimitive {
   const p: number[] = [];
   const n: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
   const faces: [number[], number[], number[]][] = [
     [
@@ -57,6 +61,7 @@ export function box(
       const pt = [0, 1, 2].map((k) => (normal[k] + u[k] * su + v[k] * sv) * h[k]);
       p.push(cx + pt[0], cy + pt[1], cz + pt[2]);
       n.push(...normal);
+      uv.push((su + 1) / 2, (1 - sv) / 2);
     }
     // Wind counter-clockwise seen from outside.
     const cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
@@ -67,7 +72,13 @@ export function box(
         : [base, base + 2, base + 1, base, base + 3, base + 2]),
     );
   }
-  return { positions: new Float32Array(p), normals: new Float32Array(n), indices: new Uint16Array(idx), material };
+  return {
+    positions: new Float32Array(p),
+    normals: new Float32Array(n),
+    uvs: new Float32Array(uv),
+    indices: new Uint16Array(idx),
+    material,
+  };
 }
 
 /**
@@ -84,6 +95,7 @@ export function wheel(
 ): WriterPrimitive[] {
   const tp: number[] = [],
     tn: number[] = [],
+    tu: number[] = [],
     ti: number[] = [];
   const hw = width / 2;
   for (let i = 0; i <= segments; i++) {
@@ -92,6 +104,8 @@ export function wheel(
       z = Math.sin(a);
     tp.push(-hw, y * radius, z * radius, hw, y * radius, z * radius);
     tn.push(0, y, z, 0, y, z);
+    // U runs around the tread (8 repeats of the tread texture), V across it.
+    tu.push((i / segments) * 8, 0, (i / segments) * 8, 1);
   }
   for (let i = 0; i < segments; i++) {
     const a = i * 2,
@@ -102,21 +116,36 @@ export function wheel(
   }
   const rp: number[] = [],
     rn: number[] = [],
+    ru: number[] = [],
     ri: number[] = [];
-  const cap = (side: 1 | -1, r: number, positions: number[], normals: number[], indices: number[]) => {
+  // Rim face: planar UVs over the disc, (0..1) at the tyre's radius. Tyre sidewalls sit on
+  // the tread texture's flat shoulder (v = 0) so the tread pattern stays on the tread.
+  const discUv = (y: number, z: number) => [0.5 + z / (2 * radius), 0.5 - y / (2 * radius)];
+  const sidewallUv = () => [0, 0];
+  const cap = (
+    side: 1 | -1,
+    r: number,
+    positions: number[],
+    normals: number[],
+    uvs: number[],
+    indices: number[],
+    uvAt: (y: number, z: number) => number[],
+  ) => {
     const base = positions.length / 3;
     positions.push(side * hw, 0, 0);
     normals.push(side, 0, 0);
+    uvs.push(...uvAt(0, 0));
     for (let i = 0; i <= segments; i++) {
       const a = (i / segments) * Math.PI * 2;
       positions.push(side * hw, Math.cos(a) * r, Math.sin(a) * r);
       normals.push(side, 0, 0);
+      uvs.push(...uvAt(Math.cos(a) * r, Math.sin(a) * r));
     }
     for (let i = 0; i < segments; i++)
       indices.push(...(side > 0 ? [base, base + 1 + i, base + 2 + i] : [base, base + 2 + i, base + 1 + i]));
   };
-  cap(-outward as 1 | -1, radius, tp, tn, ti);
-  cap(outward, radius * 0.68, rp, rn, ri);
+  cap(-outward as 1 | -1, radius, tp, tn, tu, ti, sidewallUv);
+  cap(outward, radius * 0.68, rp, rn, ru, ri, discUv);
   // Ring of tyre sidewall around the rim on the outer face.
   const base = tp.length / 3;
   for (let i = 0; i <= segments; i++) {
@@ -125,6 +154,7 @@ export function wheel(
       z = Math.sin(a);
     tp.push(outward * hw, y * radius * 0.68, z * radius * 0.68, outward * hw, y * radius, z * radius);
     tn.push(outward, 0, 0, outward, 0, 0);
+    tu.push(...sidewallUv(), ...sidewallUv());
   }
   for (let i = 0; i < segments; i++) {
     const a = base + i * 2,
@@ -135,16 +165,23 @@ export function wheel(
   }
   // Rim sits a little inside the tyre face.
   for (let i = 0; i < rp.length; i += 3) rp[i] -= outward * 0.01;
-  return [
-    { positions: new Float32Array(tp), normals: new Float32Array(tn), indices: new Uint16Array(ti), material: tyre },
-    { positions: new Float32Array(rp), normals: new Float32Array(rn), indices: new Uint16Array(ri), material: rim },
-  ];
+  const prim = (p: number[], n: number[], u: number[], i: number[], material: number): WriterPrimitive => ({
+    positions: new Float32Array(p),
+    normals: new Float32Array(n),
+    uvs: new Float32Array(u),
+    indices: new Uint16Array(i),
+    material,
+  });
+  return [prim(tp, tn, tu, ti, tyre), prim(rp, rn, ru, ri, rim)];
 }
 
-export function plane(half: number, y: number, material: number): WriterPrimitive {
+/** A square in XZ. UVs repeat every `tile` metres (U along +X, V along +Z). */
+export function plane(half: number, y: number, material: number, tile = 2 * half): WriterPrimitive {
+  const t = half / tile;
   return {
     positions: new Float32Array([-half, y, -half, half, y, -half, half, y, half, -half, y, half]),
     normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+    uvs: new Float32Array([-t, -t, t, -t, t, t, -t, t]),
     indices: new Uint16Array([0, 2, 1, 0, 3, 2]),
     material,
   };

@@ -5,6 +5,7 @@
  * The wheels spin and steer through their named nodes, as the game will drive them.
  */
 import {
+  asphaltPngs,
   findNode,
   initWebGpu,
   loadGltf,
@@ -43,21 +44,37 @@ async function main(): Promise<void> {
   const modelUrl = params.get('model');
   const carBytes = modelUrl ? new Uint8Array(await (await fetch(modelUrl)).arrayBuffer()) : placeholderCarGlb();
   const car = await loadGltf(carBytes);
+  // Asphalt textures: base colour, packed occlusion/roughness/metallic, normal; 3 m tiles.
+  const asphalt = asphaltPngs();
   const ground = await loadGltf(
-    writeGlb({ name: 'ground', mesh: { name: 'ground', primitives: [plane(200, -0.53, 0)] } }, [
-      {
-        name: 'asphalt',
-        baseColor: [0.08, 0.08, 0.085, 1],
-        metallic: 0,
-        roughness: 0.92,
-        emissive: [0, 0, 0],
-        clearcoat: 0,
-        clearcoatRoughness: 0,
-      },
-    ]),
+    writeGlb(
+      { name: 'ground', mesh: { name: 'ground', primitives: [plane(200, -0.53, 0, 3)] } },
+      [
+        {
+          name: 'asphalt',
+          baseColor: [1, 1, 1, 1],
+          metallic: 1,
+          roughness: 1,
+          emissive: [0, 0, 0],
+          clearcoat: 0,
+          clearcoatRoughness: 0,
+          baseColorTexture: { index: 0 },
+          metallicRoughnessTexture: { index: 1 },
+          occlusionTexture: { index: 1 },
+          occlusionStrength: 1,
+          normalTexture: { index: 2 },
+          normalScale: 1,
+        },
+      ],
+      [
+        { image: asphalt.baseColor, mimeType: 'image/png' },
+        { image: asphalt.orm, mimeType: 'image/png' },
+        { image: asphalt.normal, mimeType: 'image/png' },
+      ],
+    ),
   );
-  const carModel = renderer.createModel(car);
-  const groundItem: DrawItem = { model: renderer.createModel(ground), matrices: worldMatrices(ground) };
+  const carModel = await renderer.createModel(car);
+  const groundItem: DrawItem = { model: await renderer.createModel(ground), matrices: worldMatrices(ground) };
   const carItem: DrawItem = { model: carModel, matrices: [] };
 
   const wheels = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']
@@ -127,8 +144,8 @@ async function main(): Promise<void> {
     });
     const capture = new Renderer(device, gpu.format, { sampleCount });
     const items: DrawItem[] = [
-      { model: capture.createModel(ground), matrices: groundItem.matrices },
-      { model: capture.createModel(car), matrices: carItem.matrices },
+      { model: await capture.createModel(ground), matrices: groundItem.matrices },
+      { model: await capture.createModel(car), matrices: carItem.matrices },
     ];
     worldMatrices(car, mat4(), carItem.matrices);
     camera.update(width / height);

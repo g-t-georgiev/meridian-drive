@@ -1,9 +1,12 @@
 /**
  * glTF 2.0 loader (.glb and .gltf with embedded or external buffers). Pure data: no GPU
  * calls, so it runs in workers, tools and tests. Handles node rotation and scale, matrices,
- * byte strides, normalised integer attributes and 32-bit indices.
+ * byte strides, normalised integer attributes and 32-bit indices, UVs and tangents
+ * (generated when missing), material textures with their samplers, and images as raw bytes
+ * plus a MIME type (decoding is the GPU side's job).
  */
 import { fromTRS, identity, mat4, multiply, type Mat4, type Quat, type Vec3 } from './math.ts';
+import { generateTangents, gltfSampler, sniffMimeType, type SamplerDesc, type TextureRef } from './textures.ts';
 
 export interface Material {
   name: string;
@@ -14,12 +17,26 @@ export interface Material {
   /** KHR_materials_clearcoat: car paint's lacquer layer. */
   clearcoat: number;
   clearcoatRoughness: number;
+  baseColorTexture?: TextureRef;
+  /** Roughness in G, metallic in B. */
+  metallicRoughnessTexture?: TextureRef;
+  normalTexture?: TextureRef;
+  /** Scales the normal map's X and Y (default 1). */
+  normalScale?: number;
+  /** Ambient occlusion in R. */
+  occlusionTexture?: TextureRef;
+  /** 0 ignores the occlusion texture, 1 applies it fully (default 1). */
+  occlusionStrength?: number;
+  emissiveTexture?: TextureRef;
 }
 
 export interface Primitive {
   positions: Float32Array;
   normals: Float32Array;
-  uvs?: Float32Array;
+  /** TEXCOORD_0; zeros when the file has none. */
+  uvs: Float32Array;
+  /** TANGENT (xyz + handedness w), generated from UVs when the file has none. */
+  tangents: Float32Array;
   indices: Uint16Array | Uint32Array;
   material: number;
 }
@@ -42,10 +59,27 @@ export interface Node {
   parent: number;
 }
 
+/** An image as stored: encoded bytes and their type, e.g. image/png, image/jpeg, image/ktx2. */
+export interface GltfImage {
+  name: string;
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
+export interface GltfTexture {
+  /** Image index (PNG/JPEG/WebP fallback when the file also has a KTX2 source). */
+  source?: number;
+  /** KHR_texture_basisu: a KTX2 image, used when a decoder for it is registered. */
+  basisuSource?: number;
+  sampler: SamplerDesc;
+}
+
 export interface GltfAsset {
   meshes: Mesh[];
   nodes: Node[];
   materials: Material[];
+  textures: GltfTexture[];
+  images: GltfImage[];
   /** Root nodes of the default scene. */
   roots: number[];
 }
@@ -169,6 +203,31 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
     return { data: out, count, size };
   };
 
+  const images: GltfImage[] = [];
+  for (const [i, im] of (json.images ?? []).entries()) {
+    let bytes: Uint8Array;
+    if (im.bufferView !== undefined) {
+      const bv = json.bufferViews[im.bufferView];
+      bytes = new Uint8Array(buffers[bv.buffer], bv.byteOffset ?? 0, bv.byteLength);
+    } else if (typeof im.uri === 'string' && im.uri.startsWith('data:')) {
+      bytes = new Uint8Array(decodeDataUri(im.uri));
+    } else if (typeof im.uri === 'string') {
+      if (!resolve) throw new Error(`external image ${im.uri} needs a resolver`);
+      bytes = new Uint8Array(await resolve(im.uri));
+    } else throw new Error(`image ${i} has no data`);
+    const dataUriType = typeof im.uri === 'string' ? /^data:([^;,]+)/.exec(im.uri)?.[1] : undefined;
+    const mimeType = im.mimeType ?? sniffMimeType(bytes) ?? dataUriType ?? 'application/octet-stream';
+    images.push({ name: im.name ?? `image ${i}`, mimeType, bytes });
+  }
+  const samplers = (json.samplers ?? []).map((s: Json) => gltfSampler(s));
+  const textures: GltfTexture[] = (json.textures ?? []).map((t: Json) => ({
+    source: t.source,
+    basisuSource: t.extensions?.KHR_texture_basisu?.source,
+    sampler: t.sampler !== undefined ? samplers[t.sampler] : gltfSampler(),
+  }));
+  const ref = (info: Json): TextureRef | undefined =>
+    info && typeof info.index === 'number' ? { index: info.index, texCoord: info.texCoord ?? 0 } : undefined;
+
   const materials: Material[] = (json.materials ?? []).map((m: Json, i: number) => {
     const pbr = m.pbrMetallicRoughness ?? {};
     const cc = m.extensions?.KHR_materials_clearcoat;
@@ -180,6 +239,13 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
       emissive: m.emissiveFactor ?? [0, 0, 0],
       clearcoat: cc?.clearcoatFactor ?? 0,
       clearcoatRoughness: cc?.clearcoatRoughnessFactor ?? 0,
+      baseColorTexture: ref(pbr.baseColorTexture),
+      metallicRoughnessTexture: ref(pbr.metallicRoughnessTexture),
+      normalTexture: ref(m.normalTexture),
+      normalScale: m.normalTexture?.scale ?? 1,
+      occlusionTexture: ref(m.occlusionTexture),
+      occlusionStrength: m.occlusionTexture?.strength ?? 1,
+      emissiveTexture: ref(m.emissiveTexture),
     } satisfies Material;
   });
   const defaultMaterial = materials.length;
@@ -210,8 +276,12 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
         const uvs =
           p.attributes.TEXCOORD_0 !== undefined
             ? (readAccessor(p.attributes.TEXCOORD_0, true).data as Float32Array)
-            : undefined;
-        return { positions, normals, uvs, indices, material: p.material ?? defaultMaterial };
+            : new Float32Array(pos.count * 2);
+        const tangents =
+          p.attributes.TANGENT !== undefined
+            ? (readAccessor(p.attributes.TANGENT, true).data as Float32Array)
+            : generateTangents(positions, normals, uvs, indices);
+        return { positions, normals, uvs, tangents, indices, material: p.material ?? defaultMaterial };
       }),
   }));
 
@@ -228,7 +298,7 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
   nodes.forEach((n, i) => n.children.forEach((c) => (nodes[c].parent = i)));
   const scene = json.scenes?.[json.scene ?? 0];
   const roots: number[] = scene?.nodes ?? nodes.map((_, i) => i).filter((i) => nodes[i].parent === -1);
-  return { meshes, nodes, materials, roots };
+  return { meshes, nodes, materials, textures, images, roots };
 }
 
 export function localMatrix(node: Node, out: Mat4 = mat4()): Mat4 {
