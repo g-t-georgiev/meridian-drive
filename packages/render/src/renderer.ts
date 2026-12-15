@@ -3,7 +3,8 @@
  * built on the frame graph:
  *
  *   shadow-0..3 -> sun cascades (depth32float array; far cascades cached)
- *   opaque  -> hdr color (rgba16float, MSAA) + depth, reading the shadow map
+ *   light-cull  -> compute: point/spot lights into a 16x9x24 froxel grid
+ *   opaque  -> hdr color (rgba16float, MSAA) + depth, reading the shadow map and light grid
  *   sky     -> same attachments (load), resolves MSAA into `hdr`
  *   tonemap -> exposure + ACES + gamma from `hdr` into the output texture
  *
@@ -22,7 +23,9 @@ import {
   type TextureSlot,
 } from './textures.ts';
 import { invert, mat4, normalize, type Mat4, type Vec3 } from './math.ts';
+import { addLightCullPass, CLUSTER_Z, LIGHT_GRID, type Light } from './clusters.ts';
 import { FrameGraph } from './frame-graph.ts';
+import { ClusteredLights } from './light-pass.ts';
 import { ShadowMaps } from './shadow-pass.ts';
 import { addShadowPasses, cameraFrustum, SHADOW_MAP, type ShadowSettings } from './shadows.ts';
 import { PBR_WGSL, SKY_WGSL, TONEMAP_WGSL } from './shaders.ts';
@@ -36,6 +39,8 @@ export interface Environment {
   skyHorizon: Vec3;
   ground: Vec3;
   exposure: number;
+  /** Multiplies every material's emissive (lamps glow brighter at night). Default 1. */
+  emissiveScale?: number;
 }
 
 /** Late-afternoon Los Angeles, roughly. */
@@ -46,6 +51,17 @@ export const DEFAULT_ENVIRONMENT: Environment = {
   skyHorizon: [0.65, 0.68, 0.72],
   ground: [0.12, 0.11, 0.1],
   exposure: 1.0,
+};
+
+/** A clear night: a faint moon for the "sun", a dark sky, brighter lamps. */
+export const NIGHT_ENVIRONMENT: Environment = {
+  sunDirection: normalize([-0.3, 0.6, -0.4]),
+  sunColor: [0.04, 0.045, 0.06],
+  skyZenith: [0.003, 0.005, 0.012],
+  skyHorizon: [0.015, 0.017, 0.025],
+  ground: [0.004, 0.004, 0.004],
+  exposure: 2.5,
+  emissiveScale: 3,
 };
 
 interface GpuPrimitive {
@@ -75,8 +91,10 @@ export interface DrawItem {
   matrices: Mat4[];
 }
 
-// Camera, sun and sky (60 floats), then 4 cascade matrices and 4 shadow vec4s.
-const FRAME_FLOATS = 16 * 2 + 4 * 7 + 16 * 4 + 4 * 4;
+// Camera, sun and sky (60 floats), 4 cascade matrices and 4 shadow vec4s, viewport, clusters.
+const FRAME_FLOATS = 16 * 2 + 4 * 7 + 16 * 4 + 4 * 4 + 4 * 2;
+/** Lights are clustered out to this view distance (metres). */
+const CLUSTER_FAR = 300;
 const DRAW_FLOATS = 16 * 2 + 4 * 4;
 const DRAW_STRIDE = 256;
 
@@ -96,6 +114,10 @@ export class Renderer {
   /** This frame's draws: primitive and its slot in the draw buffer. */
   private draws: { prim: GpuPrimitive; slot: number }[] = [];
   readonly shadows: ShadowMaps;
+  readonly clustered: ClusteredLights;
+  /** Point and spot lights for the next frame, in world space. */
+  lights: Light[] = [];
+  private viewport: [number, number] = [1, 1];
   /** Tints each shadow cascade a different colour (debug). */
   debugCascades = false;
   private readonly frameBuffer: GPUBuffer;
@@ -150,6 +172,7 @@ export class Renderer {
       ]),
     });
     this.textures = new TextureManager(device);
+    this.clustered = new ClusteredLights(device);
     this.frameBuffer = device.createBuffer({
       label: 'frame',
       size: FRAME_FLOATS * 4,
@@ -170,7 +193,9 @@ export class Renderer {
     const pbrModule = device.createShaderModule({ label: 'pbr', code: PBR_WGSL });
     this.pbr = device.createRenderPipeline({
       label: 'pbr',
-      layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout, this.drawLayout, this.materialLayout] }),
+      layout: device.createPipelineLayout({
+        bindGroupLayouts: [frameLayout, this.drawLayout, this.materialLayout, this.clustered.shadeLayout],
+      }),
       vertex: {
         module: pbrModule,
         entryPoint: 'vs',
@@ -218,6 +243,7 @@ export class Renderer {
     const graph = new FrameGraph(this.device)
       .importTexture('output')
       .importTexture(SHADOW_MAP, this.shadows.texture)
+      .importBuffer(LIGHT_GRID)
       .createTexture('hdr', { format: HDR_FORMAT })
       .createTexture('depth', { format: 'depth24plus', sampleCount: this.sampleCount });
     // With MSAA the scene draws into a multisampled target that the sky pass resolves into `hdr`.
@@ -227,9 +253,10 @@ export class Renderer {
     addShadowPasses(graph, this.shadows.settings.cascades, (encoder, i) =>
       this.shadows.encode(encoder, i, (pass) => this.drawCasters(pass)),
     );
+    addLightCullPass(graph, (encoder) => this.clustered.encode(encoder));
     graph.addPass({
       name: 'opaque',
-      reads: [SHADOW_MAP],
+      reads: [SHADOW_MAP, LIGHT_GRID],
       writes: [scene, 'depth'],
       execute: (ctx) => {
         const pass = ctx.encoder.beginRenderPass({
@@ -399,7 +426,10 @@ export class Renderer {
 
   /** Draws one frame into `target` (a canvas's current texture or an offscreen texture). */
   render(target: GPUTexture, camera: Camera, items: DrawItem[]): void {
-    this.shadows.prepare(cameraFrustum(camera), this.environment.sunDirection);
+    const frustum = cameraFrustum(camera);
+    this.shadows.prepare(frustum, this.environment.sunDirection);
+    this.clustered.prepare(this.lights, camera.view, { ...frustum, far: CLUSTER_FAR });
+    this.viewport = [target.width, target.height];
     this.writeFrame(camera);
 
     let count = 0;
@@ -436,6 +466,7 @@ export class Renderer {
   private drawOpaque(pass: GPURenderPassEncoder): void {
     pass.setPipeline(this.pbr);
     pass.setBindGroup(0, this.frameGroup);
+    pass.setBindGroup(3, this.clustered.shadeGroup);
     for (const { prim, slot } of this.draws) {
       pass.setBindGroup(1, this.drawGroup, [slot * DRAW_STRIDE]);
       pass.setBindGroup(2, prim.materialGroup);
@@ -471,7 +502,7 @@ export class Renderer {
     vec4(44, e.skyZenith);
     vec4(48, e.skyHorizon);
     vec4(52, e.ground);
-    f.set([e.exposure, 0, 0, 0], 56);
+    f.set([e.exposure, e.emissiveScale ?? 1, 0, 0], 56);
     // Shadows: cascade matrices, far split per cascade, texel sizes, parameters, view axis.
     const sh = this.shadows;
     sh.cascades.forEach((c, i) => f.set(c.viewProj, 60 + i * 16));
@@ -482,7 +513,11 @@ export class Renderer {
     );
     // x: normal offset in texels, y: blend fraction, z: debug tint, w: cascade count.
     f.set([1.5, sh.settings.blend, this.debugCascades ? 1 : 0, sh.cascades.length], 132);
-    vec4(136, cameraFrustum(camera).forward);
+    const frustum = cameraFrustum(camera);
+    vec4(136, frustum.forward);
+    const [w, h] = this.viewport;
+    f.set([w, h, 1 / w, 1 / h], 140);
+    f.set([frustum.near, CLUSTER_FAR, CLUSTER_Z / Math.log(CLUSTER_FAR / frustum.near), this.lights.length], 144);
     this.device.queue.writeBuffer(this.frameBuffer, 0, f);
   }
 
@@ -502,6 +537,7 @@ export class Renderer {
   destroy(): void {
     this.graph.destroy();
     this.shadows.destroy();
+    this.clustered.destroy();
     this.textures.destroy();
     this.frameBuffer.destroy();
     this.drawBuffer.destroy();

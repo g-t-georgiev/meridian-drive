@@ -1,4 +1,5 @@
 /** WGSL sources. Kept as strings so the package needs no bundler plugin. */
+import { CLUSTER_WGSL } from './light-pass.ts';
 
 const frameUniforms = /* wgsl */ `
 struct Frame {
@@ -10,12 +11,14 @@ struct Frame {
   skyZenith: vec4f,
   skyHorizon: vec4f,
   ground: vec4f,
-  params: vec4f,      // x: exposure
+  params: vec4f,      // x: exposure, y: emissive scale
   shadowMats: array<mat4x4f, 4>,
   shadowSplits: vec4f,  // far view distance of each cascade
   shadowTexel: vec4f,   // world size of a shadow texel per cascade
   shadowParams: vec4f,  // x: normal offset (texels), y: blend fraction, z: debug tint, w: cascades
   cameraForward: vec4f,
+  viewport: vec4f,      // width, height, 1/width, 1/height
+  clusters: vec4f,      // near, far, slices / log(far / near), light count
 };
 @group(0) @binding(0) var<uniform> frame: Frame;
 `;
@@ -24,6 +27,10 @@ export const PBR_WGSL = /* wgsl */ `
 ${frameUniforms}
 @group(0) @binding(1) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(2) var shadowSmp: sampler_comparison;
+${CLUSTER_WGSL}
+@group(3) @binding(0) var<storage, read> lights: array<Light>;
+@group(3) @binding(1) var<storage, read> clusterGrid: array<vec2u>;
+@group(3) @binding(2) var<storage, read> clusterLights: array<u32>;
 struct Draw {
   model: mat4x4f,
   normalMatrix: mat4x4f,
@@ -154,6 +161,51 @@ fn sunShadow(worldPos: vec3f, ng: vec3f) -> ShadowSample {
   return ShadowSample(lit, i);
 }
 
+// Cook-Torrance specular + Lambert diffuse for one light, times N.L.
+fn baseLobe(n: vec3f, v: vec3f, l: vec3f, albedo: vec3f, metallic: f32, a: f32, f0: vec3f) -> vec3f {
+  let h = normalize(v + l);
+  let nv = max(dot(n, v), 1e-4);
+  let nl = max(dot(n, l), 0.0);
+  let F = fresnel(f0, max(dot(v, h), 0.0));
+  let spec = ggx(max(dot(n, h), 0.0), a) * smithG(nv, nl, a) * F / max(4.0 * nv * nl, 1e-4);
+  let diffuse = (1.0 - F) * (1.0 - metallic) * albedo / PI;
+  return (diffuse + spec) * nl;
+}
+
+// The clearcoat's specular lobe for one light, times N.L.
+fn coatLobe(n: vec3f, v: vec3f, l: vec3f, cc: f32, a: f32) -> f32 {
+  let h = normalize(v + l);
+  let nv = max(dot(n, v), 1e-4);
+  let nl = max(dot(n, l), 0.0);
+  let fc = fresnel(vec3f(0.04), max(dot(v, h), 0.0)).x * cc;
+  return ggx(max(dot(n, h), 0.0), a) * smithG(nv, nl, a) * fc / max(4.0 * nv * nl, 1e-4) * nl;
+}
+
+struct LocalLight { dir: vec3f, radiance: vec3f };
+
+// Inverse-square falloff with a smooth window to zero at the range; spot cone smoothstep.
+fn localLight(light: Light, worldPos: vec3f) -> LocalLight {
+  let toLight = light.posRange.xyz - worldPos;
+  let d2 = max(dot(toLight, toLight), 1e-4);
+  let l = toLight * inverseSqrt(d2);
+  let x = d2 / (light.posRange.w * light.posRange.w);
+  let window = clamp(1.0 - x * x, 0.0, 1.0);
+  var atten = window * window / d2;
+  if (light.colorKind.w > 0.5) {
+    let spot = smoothstep(light.dirCos.w, light.extra.x, dot(-l, light.dirCos.xyz));
+    atten *= spot * spot;
+  }
+  return LocalLight(l, light.colorKind.rgb * atten);
+}
+
+// The cluster a fragment falls in, or none past the clustered depth range.
+fn clusterOf(fragXY: vec2f, depth: f32) -> i32 {
+  if (depth < frame.clusters.x || depth > frame.clusters.y) { return -1; }
+  let tile = min(vec2u(fragXY * frame.viewport.zw * vec2f(f32(CLUSTER_X), f32(CLUSTER_Y))), vec2u(CLUSTER_X - 1u, CLUSTER_Y - 1u));
+  let slice = min(u32(log(depth / frame.clusters.x) * frame.clusters.z), CLUSTER_Z - 1u);
+  return i32(tile.x + tile.y * CLUSTER_X + slice * CLUSTER_X * CLUSTER_Y);
+}
+
 @fragment
 fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   // Sample everything up front (uniform control flow).
@@ -173,12 +225,7 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   if (!front) { n = -n; ng = -ng; }
   let shadow = sunShadow(in.worldPos, ng);
   let v = normalize(frame.cameraPos.xyz - in.worldPos);
-  let l = normalize(frame.sunDir.xyz);
-  let h = normalize(v + l);
   let nv = max(dot(n, v), 1e-4);
-  let nl = max(dot(n, l), 0.0);
-  let nh = max(dot(n, h), 0.0);
-  let vh = max(dot(v, h), 0.0);
 
   let metallic = draw.surface.x * mr.b;
   let roughness = clamp(draw.surface.y * mr.g, 0.04, 1.0);
@@ -186,12 +233,27 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let albedo = draw.baseColor.rgb * baseTexel.rgb;
   let ao = mix(1.0, occlusionTexel, draw.maps.y);
   let f0 = mix(vec3f(0.04), albedo, metallic);
+  let cc = draw.surface.z;
+  let ca = max(draw.surface.w, 0.02);
+  let ca2 = ca * ca;
 
-  // Sun: Cook-Torrance specular + Lambert diffuse.
-  let F = fresnel(f0, vh);
-  let spec = ggx(nh, a) * smithG(nv, nl, a) * F / max(4.0 * nv * nl, 1e-4);
-  let diffuse = (1.0 - F) * (1.0 - metallic) * albedo / PI;
-  var color = (diffuse + spec) * frame.sunColor.rgb * nl * shadow.lit;
+  // Sun.
+  let sunL = normalize(frame.sunDir.xyz);
+  let sun = frame.sunColor.rgb * shadow.lit;
+  var color = baseLobe(n, v, sunL, albedo, metallic, a, f0) * sun;
+  var coat = coatLobe(n, v, sunL, cc, ca2) * sun;
+
+  // Point and spot lights of this fragment's cluster.
+  let depth = dot(in.worldPos - frame.cameraPos.xyz, frame.cameraForward.xyz);
+  let cluster = clusterOf(in.position.xy, depth);
+  if (cluster >= 0) {
+    let cell = clusterGrid[cluster];
+    for (var i = 0u; i < cell.y; i++) {
+      let local = localLight(lights[clusterLights[cell.x + i]], in.worldPos);
+      color += baseLobe(n, v, local.dir, albedo, metallic, a, f0) * local.radiance;
+      coat += coatLobe(n, v, local.dir, cc, ca2) * local.radiance;
+    }
+  }
 
   // Ambient: hemisphere irradiance + sky reflection weighted by the environment BRDF.
   let irradiance = mix(frame.ground.rgb, frame.skyZenith.rgb, n.y * 0.5 + 0.5);
@@ -201,17 +263,12 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   color += skyRadiance(r) * envSpec * mix(1.0, 0.35, roughness) * ao;
 
   // Clearcoat: a second, smooth dielectric lobe on top (car paint lacquer).
-  let cc = draw.surface.z;
   if (cc > 0.0) {
-    let ca = max(draw.surface.w, 0.02);
-    let ca2 = ca * ca;
-    let fc = fresnel(vec3f(0.04), vh).x * cc;
-    let ccSpec = ggx(nh, ca2) * smithG(nv, nl, ca2) * fc / max(4.0 * nv * nl, 1e-4);
     let fcEnv = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * cc;
-    color = color * (1.0 - fcEnv) + ccSpec * frame.sunColor.rgb * nl * shadow.lit + skyRadiance(r) * fcEnv;
+    color = color * (1.0 - fcEnv) + coat + skyRadiance(r) * fcEnv;
   }
 
-  color += draw.emissive.rgb * emissiveTexel;
+  color += draw.emissive.rgb * emissiveTexel * frame.params.y;
   if (frame.shadowParams.z > 0.0 && shadow.cascade < 4) { color *= CASCADE_TINT[shadow.cascade]; }
   // Linear HDR radiance; the tonemap pass applies exposure and encodes for the display.
   return vec4f(color, 1.0);

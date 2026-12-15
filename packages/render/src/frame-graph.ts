@@ -185,6 +185,15 @@ export class FrameGraph {
     return this;
   }
 
+  /**
+   * Declares an external non-texture resource (a storage buffer, say) that passes read and
+   * write only for ordering: the graph never allocates or resolves it.
+   */
+  importBuffer(name: string): this {
+    this.declare({ name, imported: null });
+    return this;
+  }
+
   /** Sets the texture behind an imported resource for the next `execute`. */
   bind(name: string, texture: ImportedTexture): this {
     const r = this.resources.get(name);
