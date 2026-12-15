@@ -27,7 +27,17 @@ export const WHEEL_FIELDS = 7;
 export interface Physics {
   readonly tick: number;
   add_ground(halfExtent: number, surface: Surface): void;
-  add_box(x: number, y: number, z: number, hx: number, hy: number, hz: number, yaw: number, pitch: number, surface: Surface): void;
+  add_box(
+    x: number,
+    y: number,
+    z: number,
+    hx: number,
+    hy: number,
+    hz: number,
+    yaw: number,
+    pitch: number,
+    surface: Surface,
+  ): void;
   add_trimesh(vertices: Float32Array, indices: Uint32Array, surface: Surface): void;
   spawn_car(specJson: string, x: number, y: number, z: number, yaw: number): number;
   remove_car(car: number): void;
@@ -54,7 +64,15 @@ export interface CarState {
   speed: number;
   rpm: number;
   gear: number;
-  wheels: { steer: number; spin: number; compression: number; slipRatio: number; slipAngle: number; inContact: boolean; surface: number }[];
+  wheels: {
+    steer: number;
+    spin: number;
+    compression: number;
+    slipRatio: number;
+    slipAngle: number;
+    inContact: boolean;
+    surface: number;
+  }[];
 }
 
 export function decodeCarState(f: Float32Array): CarState {
@@ -85,7 +103,9 @@ export function decodeCarState(f: Float32Array): CarState {
  * Loads and instantiates the module. `wasm` is the compiled bytes (Node, workers) or left
  * out in the browser. `moduleUrl` points at the wasm-bindgen JS glue.
  */
-export async function loadPhysics(options: { wasm?: BufferSource; moduleUrl?: string | URL } = {}): Promise<PhysicsModule> {
+export async function loadPhysics(
+  options: { wasm?: BufferSource; moduleUrl?: string | URL } = {},
+): Promise<PhysicsModule> {
   const url = options.moduleUrl ?? new URL('../pkg/physics_wasm.js', import.meta.url);
   const glue = (await import(url.toString())) as PhysicsModule & {
     default(init?: { module_or_path?: BufferSource }): Promise<unknown>;

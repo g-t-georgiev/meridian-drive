@@ -85,14 +85,29 @@ export class Renderer {
 
     const frameLayout = device.createBindGroupLayout({
       label: 'frame',
-      entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }],
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      ],
     });
     this.drawLayout = device.createBindGroupLayout({
       label: 'draw',
-      entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: DRAW_FLOATS * 4 } }],
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+          buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: DRAW_FLOATS * 4 },
+        },
+      ],
     });
-    this.frameBuffer = device.createBuffer({ label: 'frame', size: FRAME_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.frameGroup = device.createBindGroup({ layout: frameLayout, entries: [{ binding: 0, resource: { buffer: this.frameBuffer } }] });
+    this.frameBuffer = device.createBuffer({
+      label: 'frame',
+      size: FRAME_FLOATS * 4,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    this.frameGroup = device.createBindGroup({
+      layout: frameLayout,
+      entries: [{ binding: 0, resource: { buffer: this.frameBuffer } }],
+    });
     [this.drawBuffer, this.drawGroup] = this.allocateDraws(64);
 
     const multisample = { count: this.sampleCount };
@@ -128,8 +143,15 @@ export class Renderer {
   private allocateDraws(capacity: number): [GPUBuffer, GPUBindGroup] {
     this.drawCapacity = capacity;
     this.drawData = new Float32Array((capacity * DRAW_STRIDE) / 4);
-    const buffer = this.device.createBuffer({ label: 'draws', size: capacity * DRAW_STRIDE, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const group = this.device.createBindGroup({ layout: this.drawLayout, entries: [{ binding: 0, resource: { buffer, size: DRAW_FLOATS * 4 } }] });
+    const buffer = this.device.createBuffer({
+      label: 'draws',
+      size: capacity * DRAW_STRIDE,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    const group = this.device.createBindGroup({
+      layout: this.drawLayout,
+      entries: [{ binding: 0, resource: { buffer, size: DRAW_FLOATS * 4 } }],
+    });
     return [buffer, group];
   }
 
@@ -145,16 +167,14 @@ export class Renderer {
       return b;
     };
     const meshes = asset.meshes.map((m) =>
-      m.primitives.map(
-        (p): GpuPrimitive => ({
-          position: upload(p.positions, GPUBufferUsage.VERTEX),
-          normal: upload(p.normals, GPUBufferUsage.VERTEX),
-          index: upload(p.indices, GPUBufferUsage.INDEX),
-          indexFormat: p.indices instanceof Uint32Array ? 'uint32' : 'uint16',
-          count: p.indices.length,
-          material: asset.materials[p.material],
-        }),
-      ),
+      m.primitives.map((p): GpuPrimitive => ({
+        position: upload(p.positions, GPUBufferUsage.VERTEX),
+        normal: upload(p.normals, GPUBufferUsage.VERTEX),
+        index: upload(p.indices, GPUBufferUsage.INDEX),
+        indexFormat: p.indices instanceof Uint32Array ? 'uint32' : 'uint16',
+        count: p.indices.length,
+        material: asset.materials[p.material],
+      })),
     );
     return { asset, meshes, destroy: () => buffers.forEach((b) => b.destroy()) };
   }
@@ -164,9 +184,19 @@ export class Renderer {
     this.color?.destroy();
     this.depth?.destroy();
     if (this.sampleCount > 1) {
-      this.color = this.device.createTexture({ size: [width, height], format: this.format, sampleCount: this.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      this.color = this.device.createTexture({
+        size: [width, height],
+        format: this.format,
+        sampleCount: this.sampleCount,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
     }
-    this.depth = this.device.createTexture({ size: [width, height], format: 'depth24plus', sampleCount: this.sampleCount, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    this.depth = this.device.createTexture({
+      size: [width, height],
+      format: 'depth24plus',
+      sampleCount: this.sampleCount,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
   }
 
   /** Draws one frame into `target` (a canvas's current texture or an offscreen texture). */
@@ -176,7 +206,8 @@ export class Renderer {
     this.writeFrame(camera);
 
     let draws = 0;
-    for (const item of items) for (const n of item.model.asset.nodes) if (n.mesh !== undefined) draws += item.model.meshes[n.mesh].length;
+    for (const item of items)
+      for (const n of item.model.asset.nodes) if (n.mesh !== undefined) draws += item.model.meshes[n.mesh].length;
     if (draws > this.drawCapacity) {
       this.drawBuffer.destroy();
       [this.drawBuffer, this.drawGroup] = this.allocateDraws(Math.max(draws, this.drawCapacity * 2));
@@ -187,10 +218,21 @@ export class Renderer {
     const pass = encoder.beginRenderPass({
       colorAttachments: [
         this.color
-          ? { view: this.color.createView(), resolveTarget: view, loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] }
+          ? {
+              view: this.color.createView(),
+              resolveTarget: view,
+              loadOp: 'clear',
+              storeOp: 'discard',
+              clearValue: [0, 0, 0, 1],
+            }
           : { view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
       ],
-      depthStencilAttachment: { view: this.depth!.createView(), depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 1 },
+      depthStencilAttachment: {
+        view: this.depth!.createView(),
+        depthLoadOp: 'clear',
+        depthStoreOp: 'discard',
+        depthClearValue: 1,
+      },
     });
 
     pass.setPipeline(this.pbr);

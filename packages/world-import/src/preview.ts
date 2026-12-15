@@ -39,7 +39,9 @@ export function renderPreview(manifest: WorldManifest, graph: GraphFile, tiles: 
   const cell = manifest.tileSize / (res - 1);
 
   const out: string[] = [];
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minZ} ${w} ${h}" width="${Math.round(w / 2)}" height="${Math.round(h / 2)}">`);
+  out.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minZ} ${w} ${h}" width="${Math.round(w / 2)}" height="${Math.round(h / 2)}">`,
+  );
   out.push(`<rect x="${minX}" y="${minZ}" width="${w}" height="${h}" fill="#e9e6df"/>`);
 
   // Terrain: one rect per 4 cells, shaded by height.
@@ -49,47 +51,59 @@ export function renderPreview(manifest: WorldManifest, graph: GraphFile, tiles: 
         const y = t.heights[j * res + i];
         const k = hi > lo ? (y - lo) / (hi - lo) : 0;
         const c = Math.round(235 - k * 70);
-        out.push(`<rect x="${t.tx * manifest.tileSize + i * cell}" y="${t.tz * manifest.tileSize + j * cell}" width="${cell * 4}" height="${cell * 4}" fill="rgb(${c},${c - 4},${c - 14})"/>`);
+        out.push(
+          `<rect x="${t.tx * manifest.tileSize + i * cell}" y="${t.tz * manifest.tileSize + j * cell}" width="${cell * 4}" height="${cell * 4}" fill="rgb(${c},${c - 4},${c - 14})"/>`,
+        );
       }
     }
   }
 
   for (const t of all) {
     for (const a of t.areas) {
-      out.push(`<polygon points="${a.outline.map((p) => p.join(',')).join(' ')}" fill="${AREA_COLOR[a.kind] ?? '#ccc'}" fill-opacity="0.8"/>`);
+      out.push(
+        `<polygon points="${a.outline.map((p) => p.join(',')).join(' ')}" fill="${AREA_COLOR[a.kind] ?? '#ccc'}" fill-opacity="0.8"/>`,
+      );
     }
   }
   for (const t of all) {
     for (const b of t.buildings) {
       const k = Math.min(b.height / 120, 1);
       const c = Math.round(170 - k * 90);
-      out.push(`<polygon points="${b.outline.map((p) => p.join(',')).join(' ')}" fill="rgb(${c},${c + 4},${c + 12})"/>`);
+      out.push(
+        `<polygon points="${b.outline.map((p) => p.join(',')).join(' ')}" fill="rgb(${c},${c + 4},${c + 12})"/>`,
+      );
     }
   }
   for (const t of all) {
     for (const f of t.footpaths) {
-      out.push(`<polyline points="${f.points.map((p) => `${p[0]},${p[2]}`).join(' ')}" fill="none" stroke="#b5654f" stroke-width="1" stroke-dasharray="3 2"/>`);
+      out.push(
+        `<polyline points="${f.points.map((p) => `${p[0]},${p[2]}`).join(' ')}" fill="none" stroke="#b5654f" stroke-width="1" stroke-dasharray="3 2"/>`,
+      );
     }
   }
 
   // Roads at their real width: lanes x lane width, casing first.
   const edges = new Map(graph.edges.map((e) => [e.id, e]));
   const order = ['service', 'track', 'residential', 'tertiary', 'secondary', 'primary', 'trunk', 'motorway'];
-  const pieces = all.flatMap((t) => t.roads).sort(
-    (a, b) => order.indexOf(edges.get(a.edge)!.roadClass) - order.indexOf(edges.get(b.edge)!.roadClass),
-  );
+  const pieces = all
+    .flatMap((t) => t.roads)
+    .sort((a, b) => order.indexOf(edges.get(a.edge)!.roadClass) - order.indexOf(edges.get(b.edge)!.roadClass));
   for (const pass of ['casing', 'fill'] as const) {
     for (const r of pieces) {
       const e = edges.get(r.edge)!;
       const width = (e.lanesForward + e.lanesBackward) * e.laneWidth;
       const pts = r.points.map((p) => `${p[0]},${p[2]}`).join(' ');
       const stroke = pass === 'casing' ? '#5b6168' : e.bridge ? '#c9b8f0' : ROAD_COLOR[e.roadClass];
-      out.push(`<polyline points="${pts}" fill="none" stroke="${stroke}" stroke-width="${pass === 'casing' ? width + 2 : width}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      out.push(
+        `<polyline points="${pts}" fill="none" stroke="${stroke}" stroke-width="${pass === 'casing' ? width + 2 : width}" stroke-linecap="round" stroke-linejoin="round"/>`,
+      );
     }
   }
 
   for (const t of all) {
-    out.push(`<rect x="${t.tx * manifest.tileSize}" y="${t.tz * manifest.tileSize}" width="${manifest.tileSize}" height="${manifest.tileSize}" fill="none" stroke="#2b6cb0" stroke-width="1" stroke-opacity="0.5"/>`);
+    out.push(
+      `<rect x="${t.tx * manifest.tileSize}" y="${t.tz * manifest.tileSize}" width="${manifest.tileSize}" height="${manifest.tileSize}" fill="none" stroke="#2b6cb0" stroke-width="1" stroke-opacity="0.5"/>`,
+    );
   }
   out.push('</svg>');
   return out.join('\n');

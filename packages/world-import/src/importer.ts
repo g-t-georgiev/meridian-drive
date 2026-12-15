@@ -206,7 +206,13 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
 }
 
 function buildingOut(b: Building, base: number): TileData['buildings'][number] {
-  return { id: b.id, kind: b.kind, base: r2(base), height: r2(b.height), outline: b.outline.map((p) => [r2(p.x), r2(p.z)]) };
+  return {
+    id: b.id,
+    kind: b.kind,
+    base: r2(base),
+    height: r2(b.height),
+    outline: b.outline.map((p) => [r2(p.x), r2(p.z)]),
+  };
 }
 
 function areaOut(a: Area): TileData['areas'][number] {

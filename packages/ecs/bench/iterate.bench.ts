@@ -1,5 +1,14 @@
 // Rough throughput check: 50,000 moving entities stepped at 120 Hz.
-import { defineComponent, indexOf, Phase, Scheduler, Services, System, World, type SystemContext } from '../src/index.ts';
+import {
+  defineComponent,
+  indexOf,
+  Phase,
+  Scheduler,
+  Services,
+  System,
+  World,
+  type SystemContext,
+} from '../src/index.ts';
 
 const Position = defineComponent('Position', { x: 'f32', y: 'f32', z: 'f32' });
 const Velocity = defineComponent('Velocity', { x: 'f32', y: 'f32', z: 'f32' });
@@ -28,4 +37,6 @@ const ticks = 1200;
 const t0 = performance.now();
 for (let t = 0; t < ticks; t++) s.step();
 const ms = (performance.now() - t0) / ticks;
-console.log(`${N} entities: ${ms.toFixed(3)} ms per tick (${((ms / (1000 / 120)) * 100).toFixed(1)}% of a 120 Hz budget)`);
+console.log(
+  `${N} entities: ${ms.toFixed(3)} ms per tick (${((ms / (1000 / 120)) * 100).toFixed(1)}% of a 120 Hz budget)`,
+);

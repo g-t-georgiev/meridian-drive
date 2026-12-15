@@ -51,7 +51,8 @@ export class DataComponent<S extends Schema = Schema> {
     for (const [field, type] of Object.entries(this.schema)) {
       const Ctor = CTOR[type];
       const bytes = Ctor.BYTES_PER_ELEMENT * capacity;
-      const buffer = shared && typeof SharedArrayBuffer !== 'undefined' ? new SharedArrayBuffer(bytes) : new ArrayBuffer(bytes);
+      const buffer =
+        shared && typeof SharedArrayBuffer !== 'undefined' ? new SharedArrayBuffer(bytes) : new ArrayBuffer(bytes);
       cols[field] = new Ctor(buffer as ArrayBuffer);
     }
     return cols as Columns<S>;

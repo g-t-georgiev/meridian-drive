@@ -30,9 +30,18 @@ export function multiply(out: Mat4, a: Mat4, b: Mat4): Mat4 {
 /** Translation, rotation (unit quaternion x, y, z, w) and scale, as glTF nodes store them. */
 export function fromTRS(out: Mat4, t: Vec3, q: Quat, s: Vec3): Mat4 {
   const [x, y, z, w] = q;
-  const x2 = x + x, y2 = y + y, z2 = z + z;
-  const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2;
-  const wx = w * x2, wy = w * y2, wz = w * z2;
+  const x2 = x + x,
+    y2 = y + y,
+    z2 = z + z;
+  const xx = x * x2,
+    xy = x * y2,
+    xz = x * z2,
+    yy = y * y2,
+    yz = y * z2,
+    zz = z * z2;
+  const wx = w * x2,
+    wy = w * y2,
+    wz = w * z2;
   out[0] = (1 - (yy + zz)) * s[0];
   out[1] = (xy + wz) * s[0];
   out[2] = (xz - wy) * s[0];
@@ -82,19 +91,39 @@ export function lookAt(out: Mat4, eye: Vec3, target: Vec3, up: Vec3): Mat4 {
   const z = normalize(sub(eye, target));
   const x = normalize(cross(up, z));
   const y = cross(z, x);
-  out[0] = x[0]; out[1] = y[0]; out[2] = z[0]; out[3] = 0;
-  out[4] = x[1]; out[5] = y[1]; out[6] = z[1]; out[7] = 0;
-  out[8] = x[2]; out[9] = y[2]; out[10] = z[2]; out[11] = 0;
-  out[12] = -dot(x, eye); out[13] = -dot(y, eye); out[14] = -dot(z, eye); out[15] = 1;
+  out[0] = x[0];
+  out[1] = y[0];
+  out[2] = z[0];
+  out[3] = 0;
+  out[4] = x[1];
+  out[5] = y[1];
+  out[6] = z[1];
+  out[7] = 0;
+  out[8] = x[2];
+  out[9] = y[2];
+  out[10] = z[2];
+  out[11] = 0;
+  out[12] = -dot(x, eye);
+  out[13] = -dot(y, eye);
+  out[14] = -dot(z, eye);
+  out[15] = 1;
   return out;
 }
 
 export function invert(out: Mat4, m: Mat4): Mat4 | null {
   const a = m;
-  const b00 = a[0] * a[5] - a[1] * a[4], b01 = a[0] * a[6] - a[2] * a[4], b02 = a[0] * a[7] - a[3] * a[4];
-  const b03 = a[1] * a[6] - a[2] * a[5], b04 = a[1] * a[7] - a[3] * a[5], b05 = a[2] * a[7] - a[3] * a[6];
-  const b06 = a[8] * a[13] - a[9] * a[12], b07 = a[8] * a[14] - a[10] * a[12], b08 = a[8] * a[15] - a[11] * a[12];
-  const b09 = a[9] * a[14] - a[10] * a[13], b10 = a[9] * a[15] - a[11] * a[13], b11 = a[10] * a[15] - a[11] * a[14];
+  const b00 = a[0] * a[5] - a[1] * a[4],
+    b01 = a[0] * a[6] - a[2] * a[4],
+    b02 = a[0] * a[7] - a[3] * a[4];
+  const b03 = a[1] * a[6] - a[2] * a[5],
+    b04 = a[1] * a[7] - a[3] * a[5],
+    b05 = a[2] * a[7] - a[3] * a[6];
+  const b06 = a[8] * a[13] - a[9] * a[12],
+    b07 = a[8] * a[14] - a[10] * a[12],
+    b08 = a[8] * a[15] - a[11] * a[12];
+  const b09 = a[9] * a[14] - a[10] * a[13],
+    b10 = a[9] * a[15] - a[11] * a[13],
+    b11 = a[10] * a[15] - a[11] * a[14];
   let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
   if (!det) return null;
   det = 1 / det;
@@ -130,7 +159,11 @@ export function transformPoint(m: Mat4, p: Vec3): Vec3 {
 
 export const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
 export function normalize(a: Vec3): Vec3 {
   const l = Math.hypot(a[0], a[1], a[2]) || 1;
   return [a[0] / l, a[1] / l, a[2] / l];

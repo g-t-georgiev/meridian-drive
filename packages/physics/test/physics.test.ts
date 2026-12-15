@@ -48,6 +48,7 @@ test('wire input drives the car exactly like set_input', () => {
 
 test('WASM matches the native build bit for bit', (t) => {
   const golden = new URL('../../../target/native-reference.txt', import.meta.url);
-  if (!existsSync(golden)) return t.skip('run `cargo run --release -p physics-core --example reference > target/native-reference.txt` first');
+  if (!existsSync(golden))
+    return t.skip('run `cargo run --release -p physics-core --example reference > target/native-reference.txt` first');
   assert.equal(mod.reference_scenario_hash(), readFileSync(golden, 'utf8').trim());
 });
