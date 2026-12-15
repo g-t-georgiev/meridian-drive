@@ -79,12 +79,6 @@ fn skyRadiance(d: vec3f) -> vec3f {
   return mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, pow(up, 0.5));
 }
 
-fn tonemap(c: vec3f) -> vec3f {
-  // ACES fit (Narkowicz), then sRGB encode for a non-sRGB swap chain.
-  let x = c * frame.params.x;
-  let t = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
-  return pow(t, vec3f(1.0 / 2.2));
-}
 
 @fragment
 fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
@@ -129,7 +123,8 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   }
 
   color += draw.emissive.rgb;
-  return vec4f(tonemap(color), 1.0);
+  // Linear HDR radiance; the tonemap pass applies exposure and encodes for the display.
+  return vec4f(color, 1.0);
 }
 `;
 
@@ -159,8 +154,34 @@ fn fs(in: VsOut) -> @location(0) vec4f {
   if (up < 0.0) { c = mix(frame.skyHorizon.rgb, frame.ground.rgb, clamp(-up * 4.0, 0.0, 1.0)); }
   let sun = max(dot(d, normalize(frame.sunDir.xyz)), 0.0);
   c += frame.sunColor.rgb * (pow(sun, 2000.0) * 8.0 + pow(sun, 16.0) * 0.05);
+  return vec4f(c, 1.0);
+
+}
+`;
+
+const fullscreenTriangle = /* wgsl */ `
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+  return vec4f(p, 0.0, 1.0);
+}
+`;
+
+/**
+ * HDR to display: exposure, ACES fit (Narkowicz), then a 2.2 gamma encode unless the output
+ * format is already sRGB (the `encodeGamma` override).
+ */
+export const TONEMAP_WGSL = /* wgsl */ `
+${frameUniforms}
+@group(0) @binding(1) var hdr: texture_2d<f32>;
+override encodeGamma: bool = true;
+${fullscreenTriangle}
+@fragment
+fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let c = textureLoad(hdr, vec2i(p.xy), 0).rgb;
   let x = c * frame.params.x;
-  let t = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
-  return vec4f(pow(t, vec3f(1.0 / 2.2)), 1.0);
+  var t = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+  if (encodeGamma) { t = pow(t, vec3f(1.0 / 2.2)); }
+  return vec4f(t, 1.0);
 }
 `;
