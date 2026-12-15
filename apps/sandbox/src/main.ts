@@ -2,7 +2,8 @@
  * Renderer sandbox. Shows the placeholder car on a ground plane; drag to orbit, scroll to
  * zoom. `?model=<url>` loads any .glb instead; `?still` stops the animation; `?cascades`
  * tints the shadow cascades; `?night` switches to a moonlit night with street lamps and the
- * car's head and tail lights; `?offscreen`
+ * car's head and tail lights; `?probes` tints surfaces by reflection-probe weight (red the
+ * probe, blue the sky); `?env=sky` lights from the sky alone, without the probe; `?offscreen`
  * renders only on request through `window.__capture` (headless smoke test).
  * The wheels spin and steer through their named nodes, as the game will drive them.
  */
@@ -12,6 +13,7 @@ import {
   NIGHT_ENVIRONMENT,
   vehicleLights,
   type Light,
+  type ReflectionProbe,
   findNode,
   initWebGpu,
   loadGltf,
@@ -50,6 +52,16 @@ async function main(): Promise<void> {
   renderer.debugCascades = params.has('cascades');
   const night = params.has('night');
   if (night) renderer.environment = { ...NIGHT_ENVIRONMENT };
+  // One reflection probe over the car's area; the car itself stays out of its captures.
+  const probes: ReflectionProbe[] = [
+    { position: [0, 1.2, 0], boxMin: [-14, -0.53, -14], boxMax: [14, 9, 14], fade: 6 },
+  ];
+  const configure = (r: Renderer) => {
+    r.probes = probes;
+    r.useProbes = params.get('env') !== 'sky';
+    r.debugProbes = params.has('probes');
+  };
+  configure(renderer);
 
   const modelUrl = params.get('model');
   const carBytes = modelUrl ? new Uint8Array(await (await fetch(modelUrl)).arrayBuffer()) : placeholderCarGlb();
@@ -85,7 +97,7 @@ async function main(): Promise<void> {
   );
   const carModel = await renderer.createModel(car);
   const groundItem: DrawItem = { model: await renderer.createModel(ground), matrices: worldMatrices(ground) };
-  const carItem: DrawItem = { model: carModel, matrices: [] };
+  const carItem: DrawItem = { model: carModel, matrices: [], inProbes: false };
 
   // Street lamps along both sides of the road at night: a post, a glowing head, a spot light.
   const lampItems: DrawItem[] = [];
@@ -213,11 +225,12 @@ async function main(): Promise<void> {
     const capture = new Renderer(device, gpu.format, { sampleCount });
     const items: DrawItem[] = [
       { model: await capture.createModel(ground), matrices: groundItem.matrices },
-      { model: await capture.createModel(car), matrices: carItem.matrices },
+      { model: await capture.createModel(car), matrices: carItem.matrices, inProbes: false },
     ];
     worldMatrices(car, mat4(), carItem.matrices);
     camera.update(width / height);
     capture.environment = renderer.environment;
+    configure(capture);
     capture.lights = sceneLights();
     capture.render(target, camera, [...items, ...lampItems]);
     const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
