@@ -12,9 +12,10 @@
 // Additions bump `MV_ABI_MINOR` instead.
 #define MV_ABI_VERSION 1
 
-// Additions within ABI version 1 (see CHANGELOG.md): 0 = 1.0.0, 1 = 1.1.0 (assists).
+// Additions within ABI version 1 (see CHANGELOG.md): 0 = 1.0.0, 1 = 1.1.0 (assists),
+// 2 = 1.2.0 (tyre temperature and wear).
 // A host built against a newer header can check `mv_abi_minor()` before calling newer exports.
-#define MV_ABI_MINOR 1
+#define MV_ABI_MINOR 2
 
 #define MV_OK 0
 
@@ -140,6 +141,19 @@ typedef struct MvAssistState {
   uint32_t esc_active;
 } MvAssistState;
 
+// A tyre's temperatures, wear and resulting grip. Since 1.2.
+typedef struct MvTyreState {
+  uint32_t size;
+  // °C, tread surface (0 without a thermal model).
+  float surface_temp;
+  // °C, carcass (0 without a thermal model).
+  float core_temp;
+  // 0 new .. 1 worn out (0 without a wear model).
+  float wear;
+  // Grip factor from temperature and wear, 0..1 (1 without either model).
+  float grip;
+} MvTyreState;
+
 typedef struct MvInput {
   uint32_t size;
   // 0..1
@@ -214,7 +228,7 @@ typedef struct MvWheelTelemetry {
   float slip_ratio;
   // rad
   float slip_angle;
-  // °C; 0 until the thermal tyre model lands.
+  // °C, tread surface; 0 when the car spec has no tyre thermal model.
   float temperature;
   uint32_t surface;
   uint32_t in_contact;
@@ -270,6 +284,14 @@ int32_t mv_vehicle_set_assists(struct MvVehicle *h, uint32_t abs, uint32_t tcs, 
 
 // The assist levels and which assists acted on the last substep (HUD lights). Since 1.1.
 int32_t mv_vehicle_assist_state(struct MvVehicle *h, struct MvAssistState *out);
+
+// Each tyre's temperatures, wear and grip factor, in wheel order. `tyres` holds `capacity`
+// elements with their `size` set. Since 1.2.
+int32_t mv_vehicle_tyre_state(struct MvVehicle *h, struct MvTyreState *tyres, uint32_t capacity);
+
+// New tyres at ambient temperature (a pit stop). `mv_vehicle_reset` keeps temperatures
+// and wear: a respawned car still has the same tyres. Since 1.2.
+int32_t mv_vehicle_fit_tyres(struct MvVehicle *h);
 
 // Gravity for the model's prediction between substeps (default 0, -9.81, 0).
 int32_t mv_vehicle_set_gravity(struct MvVehicle *h, struct MvVec3 gravity);

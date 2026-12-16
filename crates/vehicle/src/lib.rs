@@ -14,6 +14,7 @@ pub mod input;
 pub mod math;
 pub mod spec;
 pub mod surface;
+pub mod tyre;
 
 pub use assists::{AssistActivity, AssistLevel, AssistLevels, AssistOutput, Assists};
 pub use differential::{DiffKind, DifferentialSpec, Driveline};
@@ -21,6 +22,7 @@ pub use input::DriverInput;
 pub use math::{Quat, Vec3};
 pub use spec::{CAR_SCHEMA_VERSION, CarSpec, MAX_WHEEL_NAME, MAX_WHEELS};
 pub use surface::{Surface, Weather};
+pub use tyre::{TyreState, TyreThermal, TyreWear};
 
 use spec::MagicFormula;
 
@@ -95,6 +97,8 @@ pub struct WheelState {
     pub drive_torque: f32,
     /// Longitudinal tyre force on the last substep, N (positive pushes the car forward).
     pub long_force: f32,
+    /// Tyre temperatures and wear (zero when the spec has no thermal or wear model).
+    pub tyre: TyreState,
     pub surface: u8,
     /// World-space wheel centre.
     pub center: Vec3,
@@ -135,11 +139,15 @@ pub struct Vehicle {
     /// Indices of the driven wheels (kept so a step allocates nothing).
     driven: Vec<usize>,
     driveline: Driveline,
+    /// Load at which the tyre's friction coefficient is `tyre.mu` (load sensitivity).
+    nominal_load: f32,
 }
 
 impl Vehicle {
     pub fn new(spec: CarSpec) -> Self {
-        let wheels = vec![WheelState::default(); spec.wheels.len()];
+        let wheels = vec![Self::fresh_wheel(&spec); spec.wheels.len()];
+        let nominal_load =
+            spec.tyre.nominal_load.unwrap_or(spec.mass * 9.81 / spec.wheels.len().max(1) as f32).max(1.0);
         let driven: Vec<f32> = spec.wheels.iter().filter(|w| w.drive).map(|w| w.radius).collect();
         let road_radius = driven.iter().sum::<f32>() / driven.len().max(1) as f32;
         let driven = (0..spec.wheels.len()).filter(|&i| spec.wheels[i].drive).collect();
@@ -151,6 +159,7 @@ impl Vehicle {
             road_radius,
             driven,
             driveline,
+            nominal_load,
             spec,
             wheels,
             drivetrain: DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() },
@@ -160,13 +169,33 @@ impl Vehicle {
         }
     }
 
+    fn fresh_wheel(spec: &CarSpec) -> WheelState {
+        let mut w = WheelState::default();
+        if let Some(th) = &spec.tyre.thermal {
+            w.tyre.surface_temp = th.ambient;
+            w.tyre.core_temp = th.ambient;
+        }
+        w
+    }
+
     /// Back to the state `new` gives: wheels at rest (no spin, compression, slip or steer),
-    /// gearbox in 1st with no shift pending. Weather is kept. For a teleport or respawn.
+    /// gearbox in 1st with no shift pending. Weather, tyre temperatures and wear are kept
+    /// (they are the same tyres); see `fit_new_tyres`. For a teleport or respawn.
     pub fn reset(&mut self) {
-        self.wheels.fill(WheelState::default());
+        for w in &mut self.wheels {
+            *w = WheelState { tyre: w.tyre, ..WheelState::default() };
+        }
         self.drivetrain = DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() };
         self.forces.clear();
         self.assists.reset();
+    }
+
+    /// New tyres at ambient temperature (a pit stop).
+    pub fn fit_new_tyres(&mut self) {
+        let fresh = Self::fresh_wheel(&self.spec).tyre;
+        for w in &mut self.wheels {
+            w.tyre = fresh;
+        }
     }
 
     /// Where wheel `i`'s suspension cast starts and goes, for this chassis pose.
@@ -249,6 +278,9 @@ impl Vehicle {
                 state.load = 0.0;
                 state.long_force = 0.0;
                 state.center = mount - up * ws.suspension.rest_length;
+                if let Some(th) = &self.spec.tyre.thermal {
+                    th.step(&mut state.tyre, 0.0, 0.0, state.spin_rate * ws.radius, dt);
+                }
                 // Free wheel: drive and brakes act on spin only.
                 let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share * assist.brake_scale[i]
                     + assist.extra_brake[i]
@@ -287,7 +319,17 @@ impl Vehicle {
             let v_lat = v.dot(side);
 
             let sp = hit.surface.params();
-            let mu = self.spec.tyre.mu * sp.grip * (1.0 - sp.wet_loss * self.weather.wetness.clamp(0.0, 1.0));
+            let mut mu = self.spec.tyre.mu * sp.grip * (1.0 - sp.wet_loss * self.weather.wetness.clamp(0.0, 1.0));
+            let tyre = &self.spec.tyre;
+            if tyre.load_sensitivity != 0.0 {
+                mu *= tyre::load_factor(load, self.nominal_load, tyre.load_sensitivity);
+            }
+            if let Some(th) = &tyre.thermal {
+                mu *= th.grip(&state.tyre);
+            }
+            if let Some(w) = &tyre.wear {
+                mu *= w.grip(&state.tyre);
+            }
             let denom = v_long.abs().max(SLIP_SPEED_FLOOR);
             let slip_angle = libm::atanf(v_lat / denom);
             state.slip_angle = slip_angle;
@@ -322,6 +364,16 @@ impl Vehicle {
             let total = (fx * fx + fy_raw * fy_raw).sqrt();
             let fy = if total > peak && total > 0.0 { fy_raw * peak / total } else { fy_raw };
             state.spin_angle = wrap(state.spin_angle + state.spin_rate * dt);
+            // Heat and wear from the power the contact patch dissipates sliding.
+            if tyre.thermal.is_some() || tyre.wear.is_some() {
+                let slide = (fx * (state.spin_rate * ws.radius - v_long)).abs() + (fy * v_lat).abs();
+                if let Some(th) = &tyre.thermal {
+                    th.step(&mut state.tyre, slide, load, v_long, dt);
+                }
+                if let Some(w) = &tyre.wear {
+                    w.step(&mut state.tyre, slide, dt);
+                }
+            }
             // Rolling resistance, faded in so a parked car doesn't jitter.
             let roll = -sp.rolling * load * (v_long / 0.5).clamp(-1.0, 1.0);
 
