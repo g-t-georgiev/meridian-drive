@@ -11,3 +11,4 @@ export * from './ue-export.ts';
 export * from './schema.ts';
 export * from './provenance.ts';
 export * from './ue-coords.ts';
+export * from './overlay.ts';

@@ -22,6 +22,13 @@ const AREA_COLOURS: Record<string, Rgb> = {
   parking: [0.2, 0.2, 0.21],
   plaza: [0.55, 0.53, 0.5],
   water: [0.16, 0.26, 0.33],
+  // Land covers painted with the hybrid-map overlay (packages/world-import/src/overlay.ts).
+  meadow: [0.4, 0.46, 0.25],
+  cropfield: [0.55, 0.5, 0.3],
+  cornfield: [0.42, 0.45, 0.18],
+  desert: [0.7, 0.6, 0.43],
+  mixed: [0.36, 0.38, 0.24],
+  urban: [0.42, 0.41, 0.39],
 };
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
