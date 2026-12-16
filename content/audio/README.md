@@ -1,21 +1,59 @@
 # Audio content
 
-Sound banks the game (and any other engine, such as the Unreal client) reads to drive its sounds from the vehicle simulation. A bank says **what to play and how its parameters follow the car**, not how a particular audio API plays it: the web client (`apps/game/src/audio/`) maps it onto Web Audio, another engine maps it onto its own mixer.
+Sound banks the game reads to drive its sounds from the vehicle simulation. Any other engine can read them too, such as the Unreal client. A bank says **what to play and how it follows the car**, not how a particular audio API plays it. The web client plays it with Web Audio (`apps/game/src/audio/web-audio.ts`). `@meridian/audio` ([packages/audio](../../packages/audio)) has the schema, the mixer, the synth and the importers. [docs/audio.md](../../docs/audio.md) has the design and the tools.
 
-## `car.json`
+`sound-bank.schema.json` is the JSON Schema of a bank, generated from the Zod schema in `packages/audio/src/schema.ts`. Point `$schema` at it and editors validate and complete as you type. A test fails when the file is out of date; regenerate it with `vp run --filter @meridian/audio schema`.
 
-`schemaVersion` 1. `master` is the default master volume (0–1). Each cue under `cues` has a `source`: today `procedural` (the client synthesises a loop with `generator` `engine`, `squeal` or `noise`); a `file` source (a small CC0 loop: `{ "kind": "file", "path": "…", "licence": "CC0-1.0" }`) is the planned alternative, credited in `docs/licences.md`.
+## `car.json` (schema version 2)
 
-| Cue          | Driven by                                          | Parameters                                                                                                                                                                                                                                                                              |
-| ------------ | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine`     | engine rpm, throttle                               | `bands`: loops recorded (or made) at `rpm`; the two bands around the current rpm are equal-power crossfaded, each played at `rpm / band.rpm` speed. `gain` from `offThrottle` to `fullThrottle` with the throttle; `brightness`: a low-pass cutoff that opens with the throttle (load). |
-| `tyreSqueal` | per-wheel slip ratio and slip angle, load, surface | Fades in between the `slipRatio` and `slipAngleDeg` ranges (whichever is larger), weighted by each wheel's share of the load, only on `surfaces` and above `minSpeed` m/s. `pitch` rises with the slide.                                                                                |
-| `wind`       | speed                                              | `gain` and `cutoffHz` follow the speed across `speed` (m/s).                                                                                                                                                                                                                            |
-| `rumble`     | speed, the surface under each wheel in contact     | Per-surface level (`surfaces`, by name), averaged over the wheels on the ground, faded in across `speed`, times `gain`.                                                                                                                                                                 |
+```jsonc
+{
+  "$schema": "./sound-bank.schema.json",
+  "schemaVersion": 2,
+  "id": "car",
+  "master": 0.8, // default master volume, 0–1
+  "signals": { "slide": { … }, "roughness": { … } }, // how the car becomes signals
+  "cues": { "engine": { … }, … }, // continuous sounds
+  "events": { "finish": { … }, … } // one-shots
+}
+```
 
-Ranges `[a, b]` are smooth-stepped: nothing below `a`, all of it above `b`.
+**Signals** are what sounds follow, recomputed every frame:
+
+| Signal      | What it is                                                                                                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `speed`     | Forward speed, m/s                                                                                                                                                                                                      |
+| `rpm`       | Engine rpm                                                                                                                                                                                                              |
+| `throttle`  | 0–1                                                                                                                                                                                                                     |
+| `slide`     | 0–1: how much the tyres slide, per `signals.slide`. Each wheel fades in across `slipRatio` or `slipAngleDeg` (whichever is more), weighted by its share of the load. It only counts on `surfaces` and above `minSpeed`. |
+| `roughness` | 0–1: the `signals.roughness.surfaces` level of the surface under each wheel on the ground, averaged over the four wheels                                                                                                |
 
 Surface names are the vehicle model's surfaces, in order of their ids: asphalt (0), concrete, cobbles, gravel, dirt, grass, sand, snow, ice, kerb (9).
+
+**Bindings** set a cue's `gain`, `rate` (playback speed) and `filter.cutoff` from the signals. A binding is one of three things:
+
+- a number;
+- a map, `{ "signal": "speed", "from": [6, 70], "to": [0, 0.4], "curve": "smooth" }`. `from` defaults to `[0, 1]` and so does `to`. Values are clamped outside `from`. `to` may fall. The curve is `linear` or `smooth` (smoothstep);
+- a list of numbers and maps, multiplied together.
+
+**A cue** plays one or more **layers**, each a looped source:
+
+- **Crossfade.** With `"crossfade": { "signal": "rpm" }`, every layer has an `at` (the rpm it was recorded or made at). The two points around the current rpm are crossfaded at equal power. Each layer plays at `rpm / at` speed; set `"pitch": false` to keep its speed.
+- **On- and off-load.** A layer with `"load": "on"` fades in with the throttle, and one with `"load": "off"` fades out, also at equal power. An engine recorded on and off load at each rpm uses both, with two layers per `at`.
+- **Gain and filter.** A layer's own `gain` scales it. `filter` is `lowpass`, `highpass` or `bandpass`, with a bound `cutoff` and an optional `q`.
+
+**Events** are one-shots on a `trigger`: `countdown` (each second of the race countdown), `go`, `gate`, `lap`, `finish` and `personalBest`.
+
+**Sources** (any cue layer or event):
+
+| `kind`   | What it is                                                                                                                                                                                                                                                                                                                                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`   | A sound file (`.wav`, `.ogg`, `.opus`) under `content/audio/`. `loop` gives loop points in seconds (default: the whole file). `fallback` lists other encodings tried in turn when the browser can't decode the first: Safari before 18.4 has no Ogg Opus, so give an `.m4a`. Every file needs a `licence` and a credit in [DATA_SOURCES.md](../../DATA_SOURCES.md). |
+| `synth`  | A declarative synth graph, rendered at load: oscillators, harmonics, noise, filters, envelopes, mixing (see docs/audio.md). `seconds` is the loop length.                                                                                                                                                                                                           |
+| `preset` | A built-in generator: `engine` (with `cylinders`), `squeal`, or `noise` (with `colour` white, pink or brown). Shorthand for a one-node synth graph.                                                                                                                                                                                                                 |
+| `sfxr`   | sfxr / jsfxr parameters (as jsfxr exports them), rendered at load. Made for short effects.                                                                                                                                                                                                                                                                          |
+
+Today the car's cues are all presets (the sounds from before version 2) and its race sounds are sfxr. Version 1 banks still load: they are migrated on load to the same sound.
 
 ## In the game
 

@@ -25,7 +25,7 @@ import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
 import carSounds from '../../../content/audio/car.json' with { type: 'json' };
 import heroCarSpec from '../../../crates/vehicle/cars/hero-gt.json?raw';
 import type { VolumeState } from './audio/audio-controls.ts';
-import { parseSoundBank } from './audio/bank.ts';
+import { parseSoundBank } from '@meridian/audio';
 import { WebAudioOutput } from './audio/web-audio.ts';
 import { Game } from './game.ts';
 import { HudView } from './hud/hud-view.ts';
@@ -153,11 +153,18 @@ async function main(): Promise<void> {
 
 const VOLUME_KEY = 'meridian.volume';
 
+/** Sound files the banks name (content/audio/…), as the URLs the build serves them at. */
+const SOUND_FILES = import.meta.glob<string>('../../../content/audio/**/*.{wav,ogg,opus,m4a,mp3}', {
+  query: '?url',
+  import: 'default',
+  eager: true,
+});
+
 /** The car's sounds, with the saved volume; none when the browser has no Web Audio. */
 function startAudio(input: InputSource) {
   try {
     const bank = parseSoundBank(carSounds);
-    const sink = new WebAudioOutput(bank);
+    const sink = new WebAudioOutput(bank, (path) => SOUND_FILES[`../../../content/audio/${path}`] ?? path);
     // Browsers start audio only after a user gesture.
     const resume = () => sink.resume();
     for (const type of ['keydown', 'pointerdown'] as const) window.addEventListener(type, resume);

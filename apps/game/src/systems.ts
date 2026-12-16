@@ -9,7 +9,8 @@
 import { indexOf, Phase, System, type Query, type SystemContext } from '@meridian/ecs';
 import { CAR_HEADER, WHEEL_FIELDS } from '@meridian/physics';
 import { fromTRS, mat4, quatFromAxisAngle, quatMultiply, worldMatrices, type Quat } from '@meridian/render';
-import { audioInput, audioMix, type AudioMix } from './audio/mix.ts';
+import { bankMix, carSignals, type BankMix, type SignalValues } from '@meridian/audio';
+import { audioInput } from './audio/car-input.ts';
 import { hudReadout, nextLevel, type HudReadout } from './hud/readout.ts';
 import {
   AudioControlsService,
@@ -26,6 +27,7 @@ import {
   PlayerControlled,
   Pose,
   TerrainService,
+  SoundTriggersService,
 } from './components.ts';
 
 /** Samples the local controls into the player's car input. */
@@ -274,14 +276,16 @@ export class HudSystem extends System {
 }
 
 /**
- * The player car's sounds (Audio phase): maps its state and telemetry to the bank's cue
- * parameters (audio/mix.ts) and hands them to the sink; applies the mute and volume keys.
+ * The player car's sounds (Audio phase): turns its state and telemetry into the bank's
+ * signals and the signals into every cue's mix (@meridian/audio), hands that to the sink,
+ * plays the one-shot events triggered this frame, and applies the mute and volume keys.
  * Telemetry `drive` is the one the HUD system refreshed last frame (16 ms old at most).
  */
 export class AudioSystem extends System {
   readonly phase = Phase.Audio;
-  /** The last mix sent (for tests and tools). */
-  last?: AudioMix;
+  /** The last signals and mix sent (for tests and tools). */
+  signals?: SignalValues;
+  last?: BankMix;
   private query!: Query;
 
   init({ world, services }: SystemContext): void {
@@ -299,9 +303,13 @@ export class AudioSystem extends System {
       const controls = services.get(AudioControlsService);
       if (controls.sample()) sink.setVolume(controls.state.volume, controls.state.muted);
     }
+    if (services.has(SoundTriggersService))
+      for (const trigger of services.get(SoundTriggersService).drain())
+        for (const [id, event] of Object.entries(bank.events ?? {})) if (event.trigger === trigger) sink.play(id);
     if (this.query.size === 0) return;
     const t = world.get(this.query.entities[0], CarTelemetry)!;
-    this.last = audioMix(bank, audioInput(t.state, t.drive));
+    this.signals = carSignals(bank, audioInput(t.state, t.drive));
+    this.last = bankMix(bank, this.signals);
     sink.apply(this.last);
   }
 }

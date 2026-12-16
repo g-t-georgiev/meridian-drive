@@ -1,0 +1,22 @@
+{
+  "name": "@meridian/audio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sound banks as data: the schema (Zod, exported as JSON Schema), car signals, declarative synth graphs, presets, the mixer, sfxr and WAV import. No audio API: the game plays the result with Web Audio.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "schema": "node scripts/write-schema.ts",
+    "audio": "node tools/audio.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,12 +1,12 @@
 /**
- * Procedural loops for the sound bank's `procedural` sources: an engine at a given rpm, a
+ * The built-in generators (the presets' building blocks, see presets.ts): an engine at a given rpm, a
  * tyre squeal, coloured noise. Each returns mono samples that loop without a click (whole
  * periods of every tone), so the output just plays them looped and changes their speed.
  * Deterministic: the noise comes from a seeded generator.
  */
 
 /** Small seeded PRNG (mulberry32), -1..1. */
-function noise(seed: number): () => number {
+export function noise(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;

@@ -13,6 +13,7 @@
     "budget": "node scripts/download-budget.ts"
   },
   "dependencies": {
+    "@meridian/audio": "workspace:*",
     "@meridian/ecs": "workspace:*",
     "@meridian/perf": "workspace:*",
     "@meridian/physics": "workspace:*",

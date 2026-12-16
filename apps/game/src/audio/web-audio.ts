@@ -1,17 +1,20 @@
 /**
- * Plays a sound bank with Web Audio. One looped source per engine band (crossfaded by gain,
- * pitched by playback rate) through a low-pass that opens with the throttle; squeal, wind and
- * rumble loops through their own gains and filters; everything into a master gain.
+ * Plays a sound bank with Web Audio. Each cue is a set of looped layers (one source and
+ * gain each) into the cue's filter, if it has one, into the master gain; the mix sets every
+ * layer's gain and playback rate and the filter's cutoff each frame, gliding so nothing
+ * clicks. Events are one-shots, played on their trigger.
  *
- * Parameters glide to their targets (`setTargetAtTime`), so a frame-rate update never clicks.
+ * Made sources (synth graphs, presets, sfxr) are rendered at start; file sources (WAV, OGG,
+ * Opus) are fetched and decoded in the background, trying each fallback encoding in turn,
+ * and join silently when ready. A file that fails to load is reported once and stays silent.
  */
-import type { SoundBank, SoundSource } from './bank.ts';
-import type { AudioMix } from './mix.ts';
-import { engineLoop, noiseLoop, squealLoop } from './synth.ts';
+import { renderSource, type BankMix, type SoundBank, type SoundSource } from '@meridian/audio';
 
 /** What the audio system drives: the game's Web Audio output, or a test double. */
 export interface AudioSink {
-  apply(mix: AudioMix): void;
+  apply(mix: BankMix): void;
+  /** Plays an event (a key of the bank's `events`). */
+  play(event: string): void;
   /** Master volume 0..1, and mute. */
   setVolume(volume: number, muted: boolean): void;
 }
@@ -20,83 +23,119 @@ export interface AudioSink {
 const GLIDE = 0.03;
 
 interface Voice {
-  source: AudioBufferSourceNode;
   gain: GainNode;
+  source?: AudioBufferSourceNode;
+}
+
+interface CueVoices {
+  layers: Voice[];
+  filter?: BiquadFilterNode;
 }
 
 export class WebAudioOutput implements AudioSink {
   readonly context: AudioContext;
   private readonly master: GainNode;
-  private readonly engine: Voice[];
-  private readonly engineFilter: BiquadFilterNode;
-  private readonly squeal: Voice;
-  private readonly wind: Voice & { filter: BiquadFilterNode };
-  private readonly rumble: Voice & { filter: BiquadFilterNode };
+  private readonly cues = new Map<string, CueVoices>();
+  private readonly events = new Map<string, { buffer?: AudioBuffer; gain: number }>();
 
-  constructor(bank: SoundBank, context = new AudioContext()) {
+  /** `resolve`: a bank file path (relative to content/audio) to the URL it is served at. */
+  private readonly bank: SoundBank;
+  private readonly resolve: (path: string) => string;
+
+  constructor(bank: SoundBank, resolve: (path: string) => string = (path) => path, context = new AudioContext()) {
+    this.bank = bank;
+    this.resolve = resolve;
     this.context = context;
-    const ctx = context;
-    this.master = ctx.createGain();
+    this.master = context.createGain();
     this.master.gain.value = bank.master;
-    this.master.connect(ctx.destination);
+    this.master.connect(context.destination);
 
-    const { engine, tyreSqueal, wind, rumble } = bank.cues;
-    this.engineFilter = ctx.createBiquadFilter();
-    this.engineFilter.type = 'lowpass';
-    this.engineFilter.Q.value = 0.8;
-    this.engineFilter.connect(this.master);
-    this.engine = engine.bands.map((b) => this.voice(this.buffer(engine.source, b.rpm), this.engineFilter));
-
-    this.squeal = this.voice(this.buffer(tyreSqueal.source), this.master);
-    const filtered = (src: SoundSource) => {
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.connect(this.master);
-      return { ...this.voice(this.buffer(src), filter), filter };
-    };
-    this.wind = filtered(wind.source);
-    this.rumble = filtered(rumble.source);
+    for (const [id, cue] of Object.entries(bank.cues)) {
+      let into: AudioNode = this.master;
+      let filter: BiquadFilterNode | undefined;
+      if (cue.filter) {
+        filter = context.createBiquadFilter();
+        filter.type = cue.filter.mode;
+        if (cue.filter.q) filter.Q.value = cue.filter.q;
+        filter.connect(this.master);
+        into = filter;
+      }
+      const layers = cue.layers.map((layer) => {
+        const gain = context.createGain();
+        gain.gain.value = 0;
+        gain.connect(into);
+        const voice: Voice = { gain };
+        void this.buffer(layer.source, layer.at).then((loaded) => {
+          if (!loaded) return;
+          const source = context.createBufferSource();
+          source.buffer = loaded.buffer;
+          source.loop = true;
+          if (loaded.loop) [source.loopStart, source.loopEnd] = [loaded.loop.start, loaded.loop.end];
+          source.connect(gain);
+          source.start();
+          voice.source = source;
+        });
+        return voice;
+      });
+      this.cues.set(id, { layers, filter });
+    }
+    for (const [id, event] of Object.entries(bank.events ?? {})) {
+      const slot: { buffer?: AudioBuffer; gain: number } = { gain: event.gain ?? 1 };
+      this.events.set(id, slot);
+      void this.buffer(event.source).then((loaded) => (slot.buffer = loaded?.buffer));
+    }
   }
 
-  private buffer(src: SoundSource, rpm = 0): AudioBuffer {
-    const rate = this.context.sampleRate;
-    if (src.kind === 'file') throw new Error(`sound files aren't supported yet (${src.path})`);
-    const samples =
-      src.generator === 'engine'
-        ? engineLoop(rate, rpm, src.cylinders, src.seconds)
-        : src.generator === 'squeal'
-          ? squealLoop(rate, src.seconds)
-          : noiseLoop(rate, src.colour, src.seconds);
-    const buf = this.context.createBuffer(1, samples.length, rate);
-    buf.copyToChannel(samples as Float32Array<ArrayBuffer>, 0);
-    return buf;
+  private async buffer(
+    src: SoundSource,
+    at?: number,
+  ): Promise<{ buffer: AudioBuffer; loop?: { start: number; end: number } } | undefined> {
+    const ctx = this.context;
+    const made = renderSource(src, ctx.sampleRate, at);
+    if (made) {
+      const buffer = ctx.createBuffer(1, made.samples.length, made.sampleRate);
+      buffer.copyToChannel(made.samples as Float32Array<ArrayBuffer>, 0);
+      return { buffer };
+    }
+    if (src.kind !== 'file') return undefined;
+    for (const path of [src.path, ...(src.fallback ?? [])]) {
+      try {
+        const response = await fetch(this.resolve(path));
+        if (!response.ok) throw new Error(`${response.status}`);
+        return { buffer: await ctx.decodeAudioData(await response.arrayBuffer()), loop: src.loop };
+      } catch (e) {
+        if (path === (src.fallback ?? []).at(-1) || !src.fallback?.length)
+          console.warn(`sound bank ${this.bank.id}: could not load ${path}:`, e);
+      }
+    }
+    return undefined;
   }
 
-  private voice(buffer: AudioBuffer, to: AudioNode): Voice {
-    const source = this.context.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    const gain = this.context.createGain();
-    gain.gain.value = 0;
-    source.connect(gain).connect(to);
-    source.start();
-    return { source, gain };
-  }
-
-  apply(mix: AudioMix): void {
+  apply(mix: BankMix): void {
     const now = this.context.currentTime;
     const to = (p: AudioParam, v: number) => p.setTargetAtTime(v, now, GLIDE);
-    mix.engine.forEach((m, i) => {
-      to(this.engine[i].gain.gain, m.gain);
-      if (m.rate > 0) to(this.engine[i].source.playbackRate, m.rate);
-    });
-    to(this.engineFilter.frequency, mix.engineCutoff);
-    to(this.squeal.gain.gain, mix.squeal.gain);
-    to(this.squeal.source.playbackRate, mix.squeal.rate);
-    to(this.wind.gain.gain, mix.wind.gain);
-    to(this.wind.filter.frequency, mix.wind.cutoff);
-    to(this.rumble.gain.gain, mix.rumble.gain);
-    to(this.rumble.filter.frequency, mix.rumble.cutoff);
+    for (const [id, m] of Object.entries(mix)) {
+      const cue = this.cues.get(id);
+      if (!cue) continue;
+      m.layers.forEach((l, k) => {
+        const voice = cue.layers[k];
+        to(voice.gain.gain, l.gain);
+        if (voice.source && l.rate > 0) to(voice.source.playbackRate, l.rate);
+      });
+      if (cue.filter && m.cutoff !== undefined) to(cue.filter.frequency, m.cutoff);
+    }
+  }
+
+  play(event: string): void {
+    const slot = this.events.get(event);
+    if (!slot?.buffer || this.context.state !== 'running') return;
+    const source = this.context.createBufferSource();
+    source.buffer = slot.buffer;
+    const gain = this.context.createGain();
+    gain.gain.value = slot.gain;
+    source.connect(gain).connect(this.master);
+    source.onended = () => gain.disconnect();
+    source.start();
   }
 
   setVolume(volume: number, muted: boolean): void {
