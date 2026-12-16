@@ -37,3 +37,21 @@ When a tile first loads, `src/world/tile-content.ts` builds what stands on it, o
 - **Ground colour** (`terrain-texture.ts`): one texel per 4 m cell, dry grass on the flat, scrub on slopes, dirt where it's steep, and the land-use areas (parks, lawns, parking, water) painted over it.
 
 `bun run --filter @meridian/game smoke` builds the game and drives it in headless Chromium for 4 seconds of simulation. It uses SwiftShader as on CI; `SMOKE_GPU=1` uses the machine's GPU instead.
+
+## Play-test preview
+
+`.github/workflows/pages.yml` builds the game from every push to `dev` and publishes it to GitHub Pages at `https://<owner>.github.io/<repo>/`. Open it on any device with WebGPU; without WebGPU the page says which browsers to use.
+
+The Hollywood world is git-ignored (12 MB, OpenStreetMap and elevation data), so the workflow downloads it from the release `world-hollywood-v1` (asset `hollywood.tar.gz`, about 2.7 MB) and unpacks it into the build. This keeps the repository lean: a world update is a new asset, not 12 MB in git history. Without the asset the preview falls back to the generated test world (`?world=test`).
+
+To publish or update the world (from the repository root, after `bun run --filter @meridian/world-import area hollywood`):
+
+```sh
+tar -czf hollywood.tar.gz -C data/world hollywood
+gh release create world-hollywood-v1 hollywood.tar.gz --title "World data: Hollywood + Mulholland" --notes "Map data © OpenStreetMap contributors (ODbL). Elevation: Terrain Tiles (Mapzen / Tilezen) from USGS 3DEP, SRTM, GMTED2010, ETOPO1 and others."
+# later updates: gh release upload world-hollywood-v1 hollywood.tar.gz --clobber
+```
+
+Then rerun the workflow (Actions → Play-test preview → Run workflow). Pages must use GitHub Actions as its source (Settings → Pages → Build and deployment → Source: GitHub Actions).
+
+Build the same thing locally with `GAME_BASE=/meridian-drive/ VITE_DEFAULT_WORLD=hollywood vp run --filter @meridian/game build` (in Git Bash also set `MSYS_NO_PATHCONV=1`, or the base path is rewritten as a Windows path).

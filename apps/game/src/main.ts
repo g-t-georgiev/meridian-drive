@@ -13,7 +13,7 @@
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
-import { initWebGpu, Renderer } from '@meridian/render';
+import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
 import { Game } from './game.ts';
 import { HudView } from './hud/hud-view.ts';
 import { DriverControls, KeyboardSource } from './input.ts';
@@ -34,7 +34,7 @@ const credit = document.querySelector<HTMLDivElement>('#credit')!;
 const params = new URLSearchParams(location.search);
 
 async function loadWorld(): Promise<WorldSource> {
-  const area = params.get('world') ?? 'hollywood';
+  const area = params.get('world') ?? (import.meta.env.VITE_DEFAULT_WORLD || 'hollywood');
   if (area === 'test') return new SyntheticWorld();
   return HttpWorld.load(
     new URL(`world/${encodeURIComponent(area)}/`, new URL(import.meta.env.BASE_URL, location.href)).href,
@@ -94,6 +94,20 @@ main().catch((e: unknown) => {
   window.__error = message;
   const box = document.querySelector<HTMLDivElement>('#error')!;
   box.style.display = 'grid';
-  box.textContent = `Can't start the game: ${message}`;
+  status.textContent = '';
+  if (e instanceof WebGpuUnavailableError) {
+    const panel = document.createElement('div');
+    const title = document.createElement('h2');
+    title.textContent = 'This browser can’t run Meridian Drive yet';
+    const body = document.createElement('p');
+    body.textContent =
+      `The game draws with WebGPU, and here it isn’t available (${message.replace(/\.$/, '')}). ` +
+      'Try a current Chrome or Edge on Windows, macOS or Android, or Safari 26 on macOS, iOS or iPadOS. ' +
+      'On Linux, Chrome needs WebGPU switched on in chrome://flags. Check that hardware acceleration is on.';
+    panel.append(title, body);
+    box.replaceChildren(panel);
+  } else {
+    box.textContent = `Can't start the game: ${message}`;
+  }
   console.error(e);
 });
