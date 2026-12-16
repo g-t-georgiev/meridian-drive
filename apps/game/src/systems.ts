@@ -3,13 +3,17 @@
  *
  * - fixed 120 Hz: `PlayerInputSystem` (Input) → `PhysicsSystem` (Simulation) →
  *   `TerrainSystem` (PostSimulation);
- * - per frame: `CarRenderSystem` then `ChaseCameraSystem` (Render), `HudSystem` (Ui).
+ * - per frame: `CarRenderSystem` then `ChaseCameraSystem` (Render), `AudioSystem` (Audio),
+ *   `HudSystem` (Ui).
  */
 import { indexOf, Phase, System, type Query, type SystemContext } from '@meridian/ecs';
 import { CAR_HEADER, WHEEL_FIELDS } from '@meridian/physics';
 import { fromTRS, mat4, quatFromAxisAngle, quatMultiply, worldMatrices, type Quat } from '@meridian/render';
+import { audioInput, audioMix, type AudioMix } from './audio/mix.ts';
 import { hudReadout, nextLevel, type HudReadout } from './hud/readout.ts';
 import {
+  AudioControlsService,
+  AudioService,
   CameraService,
   CarBody,
   CarModel,
@@ -232,5 +236,38 @@ export class HudSystem extends System {
     telemetry.drive = physics.car_telemetry(car);
     this.last = hudReadout(telemetry.state, telemetry.drive);
     if (services.has(HudService)) services.get(HudService).show(this.last, this.overlay);
+  }
+}
+
+/**
+ * The player car's sounds (Audio phase): maps its state and telemetry to the bank's cue
+ * parameters (audio/mix.ts) and hands them to the sink; applies the mute and volume keys.
+ * Telemetry `drive` is the one the HUD system refreshed last frame (16 ms old at most).
+ */
+export class AudioSystem extends System {
+  readonly phase = Phase.Audio;
+  /** The last mix sent (for tests and tools). */
+  last?: AudioMix;
+  private query!: Query;
+
+  init({ world, services }: SystemContext): void {
+    this.query = world.query([CarBody, CarTelemetry, PlayerControlled]);
+    if (services.has(AudioService) && services.has(AudioControlsService)) {
+      const { volume, muted } = services.get(AudioControlsService).state;
+      services.get(AudioService).sink.setVolume(volume, muted);
+    }
+  }
+
+  update({ world, services }: SystemContext): void {
+    if (!services.has(AudioService)) return;
+    const { bank, sink } = services.get(AudioService);
+    if (services.has(AudioControlsService)) {
+      const controls = services.get(AudioControlsService);
+      if (controls.sample()) sink.setVolume(controls.state.volume, controls.state.muted);
+    }
+    if (this.query.size === 0) return;
+    const t = world.get(this.query.entities[0], CarTelemetry)!;
+    this.last = audioMix(bank, audioInput(t.state, t.drive));
+    sink.apply(this.last);
   }
 }

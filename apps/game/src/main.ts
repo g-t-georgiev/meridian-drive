@@ -8,12 +8,17 @@
  *   can't present WebGPU canvases).
  *
  * Drive with W A S D or the arrow keys, Space for the handbrake, or a gamepad. T shows the
- * telemetry overlay; 1, 2, 3 step ABS, TCS and ESC through off / low / high.
+ * telemetry overlay; 1, 2, 3 step ABS, TCS and ESC through off / low / high. M mutes the
+ * sound, - and = change its volume; sound starts with the first key press or click.
  */
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
 import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
+import carSounds from '../../../content/audio/car.json' with { type: 'json' };
+import type { VolumeState } from './audio/audio-controls.ts';
+import { parseSoundBank } from './audio/bank.ts';
+import { WebAudioOutput } from './audio/web-audio.ts';
 import { Game } from './game.ts';
 import { HudView } from './hud/hud-view.ts';
 import { DriverControls, KeyboardSource } from './input.ts';
@@ -56,7 +61,8 @@ async function main(): Promise<void> {
   const keyboard = new KeyboardSource(window);
   const controls = new DriverControls(keyboard);
   const hud = { view: new HudView(document), input: keyboard };
-  const game = await Game.create({ physics, world, controls, renderer, hud });
+  const audio = startAudio(keyboard);
+  const game = await Game.create({ physics, world, controls, renderer, hud, audio });
   window.__game = game;
   credit.textContent = world.attribution;
 
@@ -87,10 +93,34 @@ async function main(): Promise<void> {
     status.textContent =
       `${world.name} · ${fps.toFixed(0)} fps\n` +
       `terrain ${t.full} full + ${t.loaded - t.full} coarse tiles${t.pending ? ` · ${t.pending} loading` : ''}\n` +
-      'W A S D / arrows drive · Space handbrake · T telemetry · 1 2 3 assists';
+      'W A S D / arrows drive · Space handbrake · T telemetry · 1 2 3 assists · M sound';
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+}
+
+const VOLUME_KEY = 'meridian.volume';
+
+/** The car's sounds, with the saved volume; none when the browser has no Web Audio. */
+function startAudio(input: KeyboardSource) {
+  try {
+    const bank = parseSoundBank(carSounds);
+    const sink = new WebAudioOutput(bank);
+    // Browsers start audio only after a user gesture.
+    const resume = () => sink.resume();
+    for (const type of ['keydown', 'pointerdown'] as const) window.addEventListener(type, resume);
+    let volume: VolumeState = { volume: bank.master, muted: false };
+    try {
+      volume = { ...volume, ...(JSON.parse(localStorage.getItem(VOLUME_KEY) ?? '{}') as Partial<VolumeState>) };
+    } catch {
+      // A bad saved value: keep the default.
+    }
+    const onVolume = (v: VolumeState) => localStorage.setItem(VOLUME_KEY, JSON.stringify(v));
+    return { bank, sink, input, volume, onVolume };
+  } catch (e) {
+    console.warn('No sound:', e);
+    return undefined;
+  }
 }
 
 main().catch((e: unknown) => {

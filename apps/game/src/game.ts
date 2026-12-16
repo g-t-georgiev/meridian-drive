@@ -8,6 +8,8 @@ import type { Physics, PhysicsModule } from '@meridian/physics';
 import { findNode, loadGltf, placeholderCarGlb, Renderer, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
 import { ChaseCamera } from './chase-camera.ts';
 import {
+  AudioControlsService,
+  AudioService,
   CameraService,
   CarBody,
   CarModel,
@@ -21,10 +23,14 @@ import {
   RendererService,
   TerrainService,
 } from './components.ts';
+import { AudioControls, type VolumeState } from './audio/audio-controls.ts';
+import type { SoundBank } from './audio/bank.ts';
+import type { AudioSink } from './audio/web-audio.ts';
 import type { DriverControls, InputSource } from './input.ts';
 import { HudControls } from './hud/hud-controls.ts';
 import type { HudSink } from './hud/hud-view.ts';
 import {
+  AudioSystem,
   ChaseCameraSystem,
   CarRenderSystem,
   HudSystem,
@@ -47,6 +53,14 @@ export interface GameOptions {
   carSpec?: string;
   /** The HUD and where its keys come from; left out, there's no HUD. */
   hud?: { view: HudSink; input: InputSource };
+  /** The car's sounds, the mute/volume keys and their saved setting; left out, the game is silent. */
+  audio?: {
+    bank: SoundBank;
+    sink: AudioSink;
+    input: InputSource;
+    volume: VolumeState;
+    onVolume?: (v: VolumeState) => void;
+  };
 }
 
 export class Game {
@@ -60,6 +74,7 @@ export class Game {
   private readonly renderer?: Renderer;
   private readonly cameraSystem = new ChaseCameraSystem();
   readonly hudSystem = new HudSystem();
+  readonly audioSystem = new AudioSystem();
   private readonly cars: DrawItem[] = [];
   player: Entity = -1;
 
@@ -82,6 +97,13 @@ export class Game {
       this.services
         .provide(HudService, options.hud.view)
         .provide(HudControlsService, new HudControls(options.hud.input));
+    if (options.audio) {
+      const controls = new AudioControls(options.audio.input, options.audio.volume);
+      if (options.audio.onVolume) controls.onChange = options.audio.onVolume;
+      this.services
+        .provide(AudioService, { bank: options.audio.bank, sink: options.audio.sink })
+        .provide(AudioControlsService, controls);
+    }
     this.scheduler = new Scheduler(this.world, this.services, { tickRate: options.physics.Physics.tick_rate() });
     this.scheduler.add(
       new PlayerInputSystem(),
@@ -89,6 +111,7 @@ export class Game {
       new TerrainSystem(),
       new CarRenderSystem(),
       this.cameraSystem,
+      this.audioSystem,
       this.hudSystem,
     );
   }
