@@ -65,3 +65,7 @@ Edited and added roads are stored as control points, not as dense polylines: the
 The build warns (manifest `overlay.warnings`) when an edited profile is steeper than its class allows: 6 % motorway and trunk, 8 % primary and secondary, 12 % tertiary and residential, 15 % service, 20 % track. A smooth profile is steepest between its points, so it can exceed the grade its points suggest. The game's clearance rule still applies to every bridge deck, edited or not.
 
 Unedited OSM roads keep exactly the geometry they had: an empty overlay builds the same world as none.
+
+## Editing in the editor
+
+The world editor (`apps/editor`, [docs/editor.md](editor.md)) reads and writes this file: it shows the edits over the map before a rebuild, runs the build, and lists the overlay report.

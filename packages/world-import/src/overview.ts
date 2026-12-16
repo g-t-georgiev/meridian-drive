@@ -19,11 +19,10 @@
  * Files: `overview/index.json` (levels and their nodes) and `overview/<L>/<nx>_<nz>.json`.
  */
 import type { GraphFile, TileData } from './importer.ts';
-import { HEIGHT_RES } from './importer.ts';
 import { pointInPolygon, simplifyPolyline } from './overlay.ts';
 import type { Vec2 } from './projection.ts';
 import type { RoadClass } from './tags.ts';
-import { splitByTiles, TILE_SIZE } from './tiles.ts';
+import { HEIGHT_RES, splitByTiles, TILE_SIZE } from './tiles.ts';
 
 export const OVERVIEW_SCHEMA_VERSION = 1;
 /** Height samples per node side (32 cells). */

@@ -9,6 +9,19 @@
         "vite-plus": "catalog:",
       },
     },
+    "apps/editor": {
+      "name": "@meridian/editor",
+      "version": "0.1.0",
+      "dependencies": {
+        "@meridian/world-import": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "^22.10.0",
+        "typescript": "^5.9.0",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "apps/game": {
       "name": "@meridian/game",
       "version": "0.1.0",
@@ -16,9 +29,9 @@
         "@meridian/ecs": "workspace:*",
         "@meridian/physics": "workspace:*",
         "@meridian/render": "workspace:*",
+        "@meridian/world-import": "workspace:*",
       },
       "devDependencies": {
-        "@meridian/world-import": "workspace:*",
         "@types/node": "^22.10.0",
         "@webgpu/types": "^0.1.74",
         "playwright": "1.63.0",
@@ -117,6 +130,8 @@
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
     "@meridian/ecs": ["@meridian/ecs@workspace:packages/ecs"],
+
+    "@meridian/editor": ["@meridian/editor@workspace:apps/editor"],
 
     "@meridian/game": ["@meridian/game@workspace:apps/game"],
 

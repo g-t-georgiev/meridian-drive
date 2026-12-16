@@ -51,6 +51,28 @@ function along(points: [number, number, number][], t: number): Spawn {
 
 const SPAWN_CLASSES = new Set(['primary', 'secondary', 'tertiary']);
 
+/** The point of the roads (not tunnels) nearest (x, z), heading along its segment. */
+export function nearestOnRoads(
+  edges: readonly { tunnel: boolean; points: [number, number, number][] }[],
+  [x, z]: [number, number],
+): Spawn {
+  let best: Spawn = { position: [x, 0, z], yaw: 0 };
+  let bestD = Infinity;
+  for (const e of edges) {
+    if (e.tunnel) continue;
+    for (let i = 0; i + 1 < e.points.length; i++) {
+      const [a, b] = [e.points[i], e.points[i + 1]];
+      const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
+      const len2 = dx * dx + dz * dz;
+      const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / len2)) : 0;
+      const p: [number, number, number] = [a[0] + dx * t, a[1] + (b[1] - a[1]) * t, a[2] + dz * t];
+      const d = Math.hypot(p[0] - x, p[2] - z);
+      if (d < bestD) [bestD, best] = [d, { position: p, yaw: Math.atan2(dx, dz) }];
+    }
+  }
+  return best;
+}
+
 /** The importer's output served at `base` (`manifest.json`, `graph.json`, `tiles/<tx>_<tz>.json`). */
 export class HttpWorld implements WorldSource {
   readonly name: string;
@@ -59,6 +81,8 @@ export class HttpWorld implements WorldSource {
   private readonly graph: GraphFile;
   private readonly known: Set<string>;
   readonly roads: RoadNetwork;
+  /** Where to start instead of the default spawn (the editor's "drive here"), x and z. */
+  near?: [number, number];
 
   private constructor(base: string, manifest: WorldManifest, graph: GraphFile) {
     this.base = base;
@@ -91,8 +115,12 @@ export class HttpWorld implements WorldSource {
     return res.ok ? ((await res.json()) as TileData) : null;
   }
 
-  /** The middle of the main road edge nearest the world origin. */
+  /**
+   * On the road nearest `near`, facing along it, when set; otherwise the middle of the main
+   * road edge nearest the world origin.
+   */
   spawn(): Spawn {
+    if (this.near) return nearestOnRoads(this.graph.edges, this.near);
     let best: GraphFile['edges'][number] | undefined;
     let bestD = Infinity;
     for (const e of this.graph.edges) {

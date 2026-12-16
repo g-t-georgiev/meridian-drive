@@ -188,7 +188,8 @@ function distanceToPolygon(p: Vec2, poly: Vec2[]): number {
   return best;
 }
 
-const centroidOf = (pts: Vec2[]): Vec2 => ({
+/** The vertex average of an outline: what land cover tests to clear a building or area. */
+export const centroidOf = (pts: Vec2[]): Vec2 => ({
   x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
   z: pts.reduce((s, p) => s + p.z, 0) / pts.length,
 });
@@ -227,6 +228,16 @@ export function parseOverlay(json: unknown): WorldOverlay {
     seen.add(e.id);
   }
   return doc as WorldOverlay;
+}
+
+/**
+ * The overlay as the edits file is written: one edit per block, points kept on one line
+ * each, so a diff of the file shows which edits changed.
+ */
+export function stringifyOverlay(overlay: WorldOverlay): string {
+  const json = JSON.stringify(overlay, null, 2);
+  // Collapse arrays of plain numbers ([x, z] points) onto one line.
+  return `${json.replace(/\[\s*(-?[\d.e+-]+(?:,\s*-?[\d.e+-]+)*)\s*\]/g, (_, nums: string) => `[${nums.split(/,\s*/).join(', ')}]`)}\n`;
 }
 
 /** Applies the overlay's edits to `model` in place and reports what happened. */

@@ -14,10 +14,10 @@
   "dependencies": {
     "@meridian/ecs": "workspace:*",
     "@meridian/physics": "workspace:*",
-    "@meridian/render": "workspace:*"
+    "@meridian/render": "workspace:*",
+    "@meridian/world-import": "workspace:*"
   },
   "devDependencies": {
-    "@meridian/world-import": "workspace:*",
     "@types/node": "^22.10.0",
     "@webgpu/types": "^0.1.74",
     "playwright": "1.63.0",
