@@ -1,0 +1,97 @@
+/**
+ * Meridian Drive's game client.
+ *
+ * - `?world=<area>` loads `/world/<area>/` (the importer's output, served from
+ *   `data/world/<area>` by the dev and preview servers; default `hollywood`).
+ * - `?world=test` uses a generated world instead (no data needed; the CI smoke test).
+ * - `?offscreen` renders into an offscreen texture instead of the canvas (headless browsers
+ *   can't present WebGPU canvases).
+ *
+ * Drive with W A S D or the arrow keys, Space for the handbrake, or a gamepad.
+ */
+import { loadPhysics } from '@meridian/physics';
+import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
+import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
+import { initWebGpu, Renderer } from '@meridian/render';
+import { Game } from './game.ts';
+import { DriverControls, KeyboardSource } from './input.ts';
+import { HttpWorld, SyntheticWorld, type WorldSource } from './world-source.ts';
+
+declare global {
+  interface Window {
+    __game?: Game;
+    __frames: number;
+    __error?: string;
+  }
+}
+window.__frames = 0;
+
+const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
+const status = document.querySelector<HTMLDivElement>('#status')!;
+const credit = document.querySelector<HTMLDivElement>('#credit')!;
+const params = new URLSearchParams(location.search);
+
+async function loadWorld(): Promise<WorldSource> {
+  const area = params.get('world') ?? 'hollywood';
+  if (area === 'test') return new SyntheticWorld();
+  return HttpWorld.load(
+    new URL(`world/${encodeURIComponent(area)}/`, new URL(import.meta.env.BASE_URL, location.href)).href,
+  );
+}
+
+async function main(): Promise<void> {
+  status.textContent = 'Loading physics and world…';
+  const [physics, world, gpu] = await Promise.all([
+    loadPhysics({ moduleUrl: new URL(physicsGlueUrl, location.href), wasmUrl: physicsWasmUrl }),
+    loadWorld(),
+    initWebGpu(canvas),
+  ]);
+  const renderer = new Renderer(gpu.device, gpu.format, { sampleCount: 4 });
+  const controls = new DriverControls(new KeyboardSource(window));
+  const game = await Game.create({ physics, world, controls, renderer });
+  window.__game = game;
+  credit.textContent = world.attribution;
+
+  const offscreen = params.has('offscreen');
+  let target: GPUTexture | undefined;
+  const offscreenTarget = () => {
+    if (!target)
+      target = gpu.device.createTexture({
+        size: [960, 540],
+        format: gpu.format,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+    return target;
+  };
+
+  let last = performance.now();
+  let fps = 60;
+  const frame = (now: number) => {
+    const dt = Math.min(0.25, (now - last) / 1000);
+    last = now;
+    fps = fps * 0.95 + (dt > 0 ? 1 / dt : 60) * 0.05;
+    if (!offscreen) gpu.resize();
+    const [w, h] = offscreen ? [960, 540] : [canvas.width, canvas.height];
+    game.frame(dt, w / h);
+    game.render(offscreen ? offscreenTarget() : gpu.context.getCurrentTexture());
+    window.__frames++;
+    const s = game.playerState;
+    const t = game.terrain.stats;
+    status.textContent =
+      `${world.name} · ${fps.toFixed(0)} fps\n` +
+      `${(s.speed * 3.6).toFixed(0)} km/h · gear ${s.gear < 0 ? 'R' : s.gear} · ${s.rpm.toFixed(0)} rpm\n` +
+      `terrain ${t.full} full + ${t.loaded - t.full} coarse tiles${t.pending ? ` · ${t.pending} loading` : ''}\n` +
+      'W A S D / arrows to drive · Space handbrake · gamepad works too';
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+main().catch((e: unknown) => {
+  const message = e instanceof Error ? e.message : String(e);
+  window.__error = message;
+  const box = document.querySelector<HTMLDivElement>('#error')!;
+  box.style.display = 'grid';
+  box.textContent = `Can't start the game: ${message}`;
+  console.error(e);
+});

@@ -1,0 +1,197 @@
+/**
+ * The game's systems, in the order the scheduler runs them each tick and frame:
+ *
+ * - fixed 120 Hz: `PlayerInputSystem` (Input) → `PhysicsSystem` (Simulation) →
+ *   `TerrainSystem` (PostSimulation);
+ * - per frame: `CarRenderSystem` then `ChaseCameraSystem` (Render).
+ */
+import { indexOf, Phase, System, type Query, type SystemContext } from '@meridian/ecs';
+import { CAR_HEADER, WHEEL_FIELDS } from '@meridian/physics';
+import { fromTRS, mat4, quatFromAxisAngle, quatMultiply, worldMatrices, type Quat } from '@meridian/render';
+import {
+  CameraService,
+  CarBody,
+  CarModel,
+  CarTelemetry,
+  ControlsService,
+  PhysicsService,
+  PlayerControlled,
+  Pose,
+  TerrainService,
+} from './components.ts';
+
+/** Samples the local controls and hands them to the player's car. */
+export class PlayerInputSystem extends System {
+  readonly phase = Phase.Input;
+  private query!: Query;
+
+  init({ world }: SystemContext): void {
+    this.query = world.query([CarBody, PlayerControlled]);
+  }
+
+  update({ world, services, dt }: SystemContext): void {
+    const physics = services.get(PhysicsService);
+    const input = services.get(ControlsService).sample(dt);
+    const body = world.store(CarBody);
+    for (let k = 0; k < this.query.size; k++) {
+      const car = body.id[indexOf(this.query.entities[k])];
+      physics.set_input(car, input.throttle, input.brake, input.steer, input.handbrake, input.shift);
+    }
+  }
+}
+
+/** Steps the physics one tick and copies every car's state back into the world. */
+export class PhysicsSystem extends System {
+  readonly phase = Phase.Simulation;
+  private query!: Query;
+
+  init({ world }: SystemContext): void {
+    this.query = world.query([CarBody, Pose]);
+  }
+
+  update({ world, services }: SystemContext): void {
+    const physics = services.get(PhysicsService);
+    physics.step();
+    const body = world.store(CarBody);
+    const pose = world.store(Pose);
+    for (let k = 0; k < this.query.size; k++) {
+      const e = this.query.entities[k];
+      const i = indexOf(e);
+      const state = physics.car_state(body.id[i]);
+      if (state.length < CAR_HEADER) continue;
+      pose.px[i] = pose.x[i];
+      pose.py[i] = pose.y[i];
+      pose.pz[i] = pose.z[i];
+      pose.pqx[i] = pose.qx[i];
+      pose.pqy[i] = pose.qy[i];
+      pose.pqz[i] = pose.qz[i];
+      pose.pqw[i] = pose.qw[i];
+      pose.x[i] = state[0];
+      pose.y[i] = state[1];
+      pose.z[i] = state[2];
+      pose.qx[i] = state[3];
+      pose.qy[i] = state[4];
+      pose.qz[i] = state[5];
+      pose.qw[i] = state[6];
+      const telemetry = world.get(e, CarTelemetry);
+      if (telemetry) telemetry.state = state;
+    }
+  }
+}
+
+/** Streams terrain around the cars every `interval` ticks. */
+export class TerrainSystem extends System {
+  readonly phase = Phase.PostSimulation;
+  interval = 15;
+  private query!: Query;
+  private busy = false;
+  private readonly points = new Float32Array(64);
+
+  init({ world }: SystemContext): void {
+    this.query = world.query([CarBody, Pose]);
+  }
+
+  update({ world, services, tick }: SystemContext): void {
+    if (this.busy || tick % this.interval !== 0) return;
+    const pose = world.store(Pose);
+    const n = Math.min(this.query.size, this.points.length / 2);
+    for (let k = 0; k < n; k++) {
+      const i = indexOf(this.query.entities[k]);
+      this.points[2 * k] = pose.x[i];
+      this.points[2 * k + 1] = pose.z[i];
+    }
+    this.busy = true;
+    void services
+      .get(TerrainService)
+      .update(this.points.subarray(0, 2 * n))
+      .finally(() => (this.busy = false));
+  }
+}
+
+/** Interpolated chassis pose, as a position and unit quaternion (scratch, reused). */
+const scratch = { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as Quat };
+
+export function interpolatedPose(world: SystemContext['world'], i: number, alpha: number): typeof scratch {
+  const p = world.store(Pose);
+  const a = alpha;
+  scratch.position[0] = p.px[i] + (p.x[i] - p.px[i]) * a;
+  scratch.position[1] = p.py[i] + (p.y[i] - p.py[i]) * a;
+  scratch.position[2] = p.pz[i] + (p.z[i] - p.pz[i]) * a;
+  // Normalised lerp, taking the short way round.
+  const sign = p.pqx[i] * p.qx[i] + p.pqy[i] * p.qy[i] + p.pqz[i] * p.qz[i] + p.pqw[i] * p.qw[i] < 0 ? -1 : 1;
+  const q: Quat = [
+    p.pqx[i] + (sign * p.qx[i] - p.pqx[i]) * a,
+    p.pqy[i] + (sign * p.qy[i] - p.pqy[i]) * a,
+    p.pqz[i] + (sign * p.qz[i] - p.pqz[i]) * a,
+    p.pqw[i] + (sign * p.qw[i] - p.pqw[i]) * a,
+  ];
+  const len = Math.hypot(...q) || 1;
+  for (let k = 0; k < 4; k++) scratch.rotation[k] = q[k] / len;
+  return scratch;
+}
+
+/** Heading of a rotation: radians about +Y of its forward (+Z) axis. */
+export function headingOf(q: Quat): number {
+  const [x, y, z, w] = q;
+  // Forward axis (0, 0, 1) rotated: x and z components.
+  const fx = 2 * (x * z + w * y);
+  const fz = 1 - 2 * (x * x + y * y);
+  return Math.atan2(fx, fz);
+}
+
+/** Poses each car's model between the last two ticks and turns its wheels. */
+export class CarRenderSystem extends System {
+  readonly phase = Phase.Render;
+  private query!: Query;
+  private readonly root = mat4();
+  private readonly axisX: [number, number, number] = [1, 0, 0];
+  private readonly axisY: [number, number, number] = [0, 1, 0];
+
+  init({ world }: SystemContext): void {
+    this.query = world.query([CarBody, Pose, CarModel]);
+  }
+
+  update({ world, alpha }: SystemContext): void {
+    for (let k = 0; k < this.query.size; k++) {
+      const e = this.query.entities[k];
+      const visual = world.get(e, CarModel)!;
+      const state = world.get(e, CarTelemetry)?.state;
+      const pose = interpolatedPose(world, indexOf(e), alpha);
+      fromTRS(this.root, pose.position, pose.rotation, [1, 1, 1]);
+      if (state) {
+        visual.wheels.forEach((node, w) => {
+          if (node < 0) return;
+          const o = CAR_HEADER + w * WHEEL_FIELDS;
+          const steer = quatFromAxisAngle(this.axisY, state[o]);
+          const roll = quatFromAxisAngle(this.axisX, state[o + 1]);
+          const n = visual.asset.nodes[node];
+          n.rotation = quatMultiply(quatMultiply(steer, roll), visual.restRotation[w]);
+          const rest = visual.restTranslation[w];
+          // The wheel centre sits `compression` metres above its fully extended position.
+          n.translation = [rest[0], rest[1] + state[o + 2], rest[2]];
+        });
+      }
+      worldMatrices(visual.asset, this.root, visual.item.matrices);
+    }
+  }
+}
+
+/** Points the chase camera at the player's car. */
+export class ChaseCameraSystem extends System {
+  readonly phase = Phase.Render;
+  readonly order = 1;
+  aspect = 16 / 9;
+  private query!: Query;
+
+  init({ world }: SystemContext): void {
+    this.query = world.query([CarBody, Pose, PlayerControlled]);
+  }
+
+  update({ world, services, dt, alpha }: SystemContext): void {
+    if (this.query.size === 0) return;
+    const e = this.query.entities[0];
+    const pose = interpolatedPose(world, indexOf(e), alpha);
+    const speed = world.get(e, CarTelemetry)?.state[10] ?? 0;
+    services.get(CameraService).follow(pose.position, headingOf(pose.rotation), speed, dt, this.aspect);
+  }
+}
