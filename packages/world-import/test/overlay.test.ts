@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { deckSpans, Earthworks, GROUND_BELOW_ROAD } from '../src/earthworks.ts';
 import { FlatElevation } from '../src/elevation.ts';
 import { HEIGHT_RES, importWorld, type TileData } from '../src/importer.ts';
 import type { OsmDocument, OsmWay } from '../src/osm.ts';
@@ -356,4 +357,124 @@ test('the edits file keeps points on one line and parses back', () => {
   assert.ok(text.includes('[1.5, -2],'), text);
   assert.ok(text.includes('[3, 4e-7],'), text);
   assert.deepEqual(parseOverlay(JSON.parse(text)), overlay);
+});
+
+test('earthworks: an edited road gets fill or cut, a deck where it is high, or what its mode asks', () => {
+  // w1:1 runs from (0, 0) to (200, 0) on flat ground at 80 m.
+  const raise = (peak: number, mode?: 'auto' | 'embankment' | 'bridge') =>
+    build(
+      overlay([
+        {
+          op: 'editRoad',
+          id: 'r',
+          target: 'w1:1',
+          curve: {
+            plan: [
+              [0, 0],
+              [200, 0],
+            ],
+            profile: [[100, peak]],
+            ...(mode ? { mode } : {}),
+          },
+        },
+      ]),
+    );
+  const edgeOf = (r: ReturnType<typeof build>) => r.graph.edges.find((e) => e.id === 'w1:1')!;
+
+  // 3 m up: all embankment. The ground sits just under the road across its width and
+  // shoulder, then slopes back down to 80 m.
+  const fill = raise(83);
+  assert.equal(edgeOf(fill).graded, true);
+  assert.equal(edgeOf(fill).decks, undefined);
+  assert.ok(Math.abs(heightAt(fill.tiles, 100, 0) - (83 - GROUND_BELOW_ROAD)) < 0.05);
+  assert.ok(Math.abs(heightAt(fill.tiles, 100, 4) - (83 - GROUND_BELOW_ROAD)) < 0.05);
+  assert.ok(heightAt(fill.tiles, 100, 8) < 82.9 && heightAt(fill.tiles, 100, 8) > 80);
+  assert.equal(heightAt(fill.tiles, 100, 20), 80);
+  // The road's other end and the untouched road w2 stay on the original ground.
+  assert.equal(heightAt(fill.tiles, 0, -100), 80);
+
+  // 3 m down: a cut.
+  const cut = raise(77);
+  assert.ok(Math.abs(heightAt(cut.tiles, 100, 0) - (77 - GROUND_BELOW_ROAD)) < 0.05);
+  assert.equal(heightAt(cut.tiles, 100, 20), 80);
+
+  // 10 m up: a deck over the middle, where it is more than 4 m above the ground, on
+  // embankment either side; the ground under the deck is left alone.
+  const high = raise(90);
+  const [deck] = edgeOf(high).decks!;
+  assert.equal(edgeOf(high).decks!.length, 1);
+  assert.ok(deck[0] > 20 && deck[0] < 80 && deck[1] > 120 && deck[1] < 180, `deck ${deck.join('–')}`);
+  assert.equal(heightAt(high.tiles, 100, 0), 80);
+  const ramp = edgeOf(high).points.find((p) => p[0] >= deck[0] - 12)!;
+  assert.ok(Math.abs(heightAt(high.tiles, ramp[0], 0) - ramp[1] + GROUND_BELOW_ROAD) < 0.3);
+
+  // Forced: embankment all the way up, or a bridge with no fill at all.
+  const bank = raise(90, 'embankment');
+  assert.equal(edgeOf(bank).decks, undefined);
+  assert.ok(Math.abs(heightAt(bank.tiles, 100, 0) - (90 - GROUND_BELOW_ROAD)) < 0.05);
+  const bridge = raise(83, 'bridge');
+  assert.deepEqual(edgeOf(bridge).decks, [[0, 200]]);
+  assert.equal(heightAt(bridge.tiles, 100, 0), 80);
+
+  // An unknown mode is refused with the reason.
+  const bad = raise(83, 'viaduct' as never);
+  assert.match(bad.manifest.overlay!.invalid[0].reason, /unknown earthworks mode viaduct/);
+});
+
+test('deck spans: crossings interpolated, short gaps joined, stubs dropped', () => {
+  const st = [0, 10, 20, 30, 40, 50, 60, 70, 80];
+  assert.deepEqual(deckSpans(st, [0, 2, 6, 6, 6, 2, 0, 0, 0]), [[15, 45]]);
+  // Two decks 10 m apart join; a deck shorter than 8 m becomes embankment.
+  const joined = deckSpans(st, [0, 6, 6, 2, 6, 6, 0, 0, 0]);
+  assert.equal(joined.length, 1);
+  assert.ok(Math.abs(joined[0][0] - 20 / 3) < 1e-9 && Math.abs(joined[0][1] - 160 / 3) < 1e-9);
+  assert.deepEqual(deckSpans(st, [0, 0, 0, 5, 0, 0, 0, 0, 0]), []);
+  assert.deepEqual(deckSpans(st, [6, 6, 2, 0, 0, 0, 0, 0, 0]), [[0, 15]]);
+  assert.deepEqual(
+    deckSpans(
+      st,
+      st.map(() => 1),
+      'bridge',
+    ),
+    [[0, 80]],
+  );
+  assert.deepEqual(
+    deckSpans(
+      st,
+      st.map(() => 9),
+      'embankment',
+    ),
+    [],
+  );
+});
+
+test('earthworks blend: the nearer road wins where two meet, slopes are monotone', () => {
+  const works = new Earthworks(
+    [
+      {
+        points: [
+          [0, 83, 0],
+          [100, 83, 0],
+        ],
+        halfWidth: 3,
+      },
+      {
+        points: [
+          [50, 78, -100],
+          [50, 78, -6],
+        ],
+        halfWidth: 3,
+      },
+    ],
+    () => 80,
+  );
+  let last = Infinity;
+  for (let z = 0; z <= 30; z += 0.5) {
+    const h = works.heightAt(20, z);
+    assert.ok(h <= last + 1e-9, `rises at z=${z}`);
+    last = h;
+  }
+  assert.ok(Math.abs(works.heightAt(50, -40) - (78 - GROUND_BELOW_ROAD)) < 1e-9);
+  assert.ok(Math.abs(works.heightAt(50, 0) - (83 - GROUND_BELOW_ROAD)) < 1e-9);
+  assert.equal(works.heightAt(500, 500), 80);
 });

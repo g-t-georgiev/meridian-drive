@@ -39,6 +39,10 @@ export interface RoadEdgeInfo {
   points: V3[];
   /** Distance along `points` of each point. */
   stations: number[];
+  /** Has its own height profile, with the ground shaped to it (earthworks.ts). */
+  graded?: boolean;
+  /** Deck stretches of a graded road, [start, end] metres along it. */
+  decks?: [number, number][];
 }
 
 export interface ClearanceClash {
@@ -110,6 +114,7 @@ export class RoadNetwork {
         from: e.from,
         to: e.to,
         points: e.points,
+        ...(e.graded ? { graded: true, decks: e.decks } : {}),
       })),
     );
     net.solveClearance();

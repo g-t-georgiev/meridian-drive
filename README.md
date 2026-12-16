@@ -31,6 +31,16 @@ Status: pre-alpha. The first region is Los Angeles.
 | `packages/`             | Engine and tool packages (TypeScript); the Rust crates live in `crates/`                                                                  |
 | `apps/`                 | Game client, level editor, server (to come)                                                                                               |
 
+## Tools
+
+Each tool is its own app; the pieces they share (render, audio, the world format, a UI kit to come) live in `packages/`.
+
+| Tool              | App                 | Status                                                                                                   |
+| ----------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
+| Level editor      | `apps/editor`       | The world in 3D: roads, heights and earthworks, buildings, land cover ([docs/editor.md](docs/editor.md)) |
+| Sound editor      | `apps/sound-editor` | Planned: sound banks, synth graphs, live audition ([docs/audio.md](docs/audio.md))                       |
+| Animation sandbox | `apps/anim-sandbox` | Future                                                                                                   |
+
 ## Development
 
 Requires Node 22.18+ and Bun 1.4. The physics crates need Rust (stable), the

@@ -201,6 +201,31 @@ describe('road meshes', () => {
     for (let i = 0; i < p.length; i += 3) expect(p[i + 1]).toBeCloseTo(10 + 0.1 * p[i] + ROAD_LIFT, 4);
   });
 
+  test('a graded road keeps its own heights; only its deck span gets barriers and pillars', () => {
+    // Ground at 10 m. The road rises to 18 m: embankment from x = 20 to 80, deck 80-160.
+    const tile = flatTile();
+    const pts: [number, number, number][] = [
+      [20, 10, 100],
+      [80, 15, 100],
+      [120, 18, 100],
+      [160, 15, 100],
+      [220, 10, 100],
+    ];
+    tile.roads.push({ edge: 'g', points: pts });
+    const net = new RoadNetwork([edge('g', pts, { graded: true, decks: [[60, 140]] })]);
+    const m = buildRoads(tile, net, tile.heights);
+    const p = m.asphalt.positions;
+    // Not draped: at x = 50 the surface is on the profile (12.5 m), not on the 10 m ground.
+    for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i] - 50) < 0.5) expect(p[i + 1]).toBeCloseTo(12.5, 1);
+    // Structure only over the deck span (station 60-140 is x = 80-160, padded 1 m).
+    const c = m.concrete.positions;
+    expect(c.length).toBeGreaterThan(0);
+    for (let i = 0; i < c.length; i += 3) expect(c[i] > 78 && c[i] < 162, `concrete at x=${c[i]}`).toBe(true);
+    // Embankment-only: no structure at all.
+    const plain = buildRoads(tile, new RoadNetwork([edge('g', pts, { graded: true })]), tile.heights);
+    expect(plain.concrete.empty).toBe(true);
+  });
+
   test('a deck blends into the draped road at its ends', () => {
     const tile = flatTile();
     const pts: [number, number, number][] = [

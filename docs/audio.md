@@ -92,7 +92,7 @@ Working with outside tools:
 
 ## Later: a sound editor
 
-The bank is built for a sound editor in `apps/editor` (not built yet). Its plan:
+The sound editor will be a separate app, `apps/sound-editor` (not built yet). `apps/editor` stays the level and world editor, the same split as the separate tools in Unity, Godot or Unreal. Its plan:
 
 - edit a bank against its JSON Schema;
 - draw synth graphs as node boxes;
@@ -100,4 +100,4 @@ The bank is built for a sound editor in `apps/editor` (not built yet). Its plan:
 - audition everything live with the car's signals faked by sliders, or from a recorded drive (a race ghost replays the exact signals);
 - import WAVs and sfxr exports through the same functions as the CLI.
 
-Everything it needs is already in `@meridian/audio`, which uses no audio API.
+Everything it needs is already in `@meridian/audio`, which uses no audio API, so the game and every tool share the same engine.
