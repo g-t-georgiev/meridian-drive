@@ -11,6 +11,7 @@ import { ChaseCamera } from './chase-camera.ts';
 import {
   AudioControlsService,
   AudioService,
+  SoundTriggersService,
   CameraService,
   CarBody,
   CarInput,
@@ -29,7 +30,8 @@ import {
   TerrainService,
 } from './components.ts';
 import { AudioControls, type VolumeState } from './audio/audio-controls.ts';
-import type { SoundBank } from './audio/bank.ts';
+import type { SoundBank, Trigger } from '@meridian/audio';
+import { SoundTriggers } from './audio/triggers.ts';
 import type { AudioSink } from './audio/web-audio.ts';
 import type { DriverControls, InputSource } from './input.ts';
 import { HudControls } from './hud/hud-controls.ts';
@@ -132,7 +134,8 @@ export class Game implements RaceHost {
       if (options.audio.onVolume) controls.onChange = options.audio.onVolume;
       this.services
         .provide(AudioService, { bank: options.audio.bank, sink: options.audio.sink })
-        .provide(AudioControlsService, controls);
+        .provide(AudioControlsService, controls)
+        .provide(SoundTriggersService, new SoundTriggers());
     }
     if (options.race) {
       this.race = new RaceDirector(this, options.race.store, options.race.world, options.race.courses);
@@ -249,6 +252,10 @@ export class Game implements RaceHost {
 
   endRace(): void {
     this.terrain.anchors = new Float32Array(0);
+  }
+
+  sound(trigger: Trigger): void {
+    this.services.tryGet(SoundTriggersService)?.fire(trigger);
   }
 
   groundHeight(x: number, z: number): number {

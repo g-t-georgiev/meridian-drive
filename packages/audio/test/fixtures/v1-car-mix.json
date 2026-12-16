@@ -1,0 +1,2627 @@
+[
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 0,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 0,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 0,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 0,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.03320682358773684, "rate": 0.9347585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 0,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.10158744132734653, "rate": 0.9651499739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 0,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 0,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 0,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 0,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.03525162358773684, "rate": 0.9356673882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 0,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.10363224132734651, "rate": 0.9660587739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 0,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 0,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 0,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 0,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.13400682358773686, "rate": 0.9795585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 0,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 },
+        { "gain": 0, "rate": 0 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.20238744132734654, "rate": 1.0099499739232651 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.03320682358773684, "rate": 0.9347585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.10158744132734653, "rate": 0.9651499739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.03525162358773684, "rate": 0.9356673882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.10363224132734651, "rate": 0.9660587739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.13400682358773686, "rate": 0.9795585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 0.6666666666666666 },
+        { "gain": 0, "rate": 0.23076923076923078 },
+        { "gain": 0, "rate": 0.13043478260869565 },
+        { "gain": 0, "rate": 0.08823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.20238744132734654, "rate": 1.0099499739232651 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 900,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 900,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 900,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 900,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.03320682358773684, "rate": 0.9347585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 900,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.35, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.10158744132734653, "rate": 0.9651499739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 900,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 900,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 900,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 900,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.03525162358773684, "rate": 0.9356673882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 900,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.5700000000000001, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.10363224132734651, "rate": 0.9660587739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 900,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 900,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 900,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 900,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.13400682358773686, "rate": 0.9795585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 900,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.9, "rate": 1 },
+        { "gain": 0, "rate": 0.34615384615384615 },
+        { "gain": 0, "rate": 0.1956521739130435 },
+        { "gain": 0, "rate": 0.1323529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.20238744132734654, "rate": 1.0099499739232651 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 1800,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.23579347527629502, "rate": 2 },
+        { "gain": 0.25865312102723065, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 1800,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.23579347527629502, "rate": 2 },
+        { "gain": 0.25865312102723065, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 1800,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.23579347527629502, "rate": 2 },
+        { "gain": 0.25865312102723065, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 1800,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.23579347527629502, "rate": 2 },
+        { "gain": 0.25865312102723065, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.03320682358773684, "rate": 0.9347585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 1800,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.23579347527629502, "rate": 2 },
+        { "gain": 0.25865312102723065, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.10158744132734653, "rate": 0.9651499739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 1800,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.38400651687853765, "rate": 2 },
+        { "gain": 0.4212350828157757, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 1800,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.38400651687853765, "rate": 2 },
+        { "gain": 0.4212350828157757, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 1800,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.38400651687853765, "rate": 2 },
+        { "gain": 0.4212350828157757, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 1800,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.38400651687853765, "rate": 2 },
+        { "gain": 0.4212350828157757, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.03525162358773684, "rate": 0.9356673882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 1800,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.38400651687853765, "rate": 2 },
+        { "gain": 0.4212350828157757, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.10363224132734651, "rate": 0.9660587739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 1800,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.6063260792819015, "rate": 2 },
+        { "gain": 0.6651080254985932, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 1800,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.6063260792819015, "rate": 2 },
+        { "gain": 0.6651080254985932, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 1800,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.6063260792819015, "rate": 2 },
+        { "gain": 0.6651080254985932, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 1800,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.6063260792819015, "rate": 2 },
+        { "gain": 0.6651080254985932, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.13400682358773686, "rate": 0.9795585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 1800,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0.6063260792819015, "rate": 2 },
+        { "gain": 0.6651080254985932, "rate": 0.6923076923076923 },
+        { "gain": 0, "rate": 0.391304347826087 },
+        { "gain": 0, "rate": 0.2647058823529412 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.20238744132734654, "rate": 1.0099499739232651 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 3600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.24748737341529164, "rate": 1.3846153846153846 },
+        { "gain": 0.24748737341529164, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 3600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.24748737341529164, "rate": 1.3846153846153846 },
+        { "gain": 0.24748737341529164, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 3600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.24748737341529164, "rate": 1.3846153846153846 },
+        { "gain": 0.24748737341529164, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 3600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.24748737341529164, "rate": 1.3846153846153846 },
+        { "gain": 0.24748737341529164, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.03320682358773684, "rate": 0.9347585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 3600,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.24748737341529164, "rate": 1.3846153846153846 },
+        { "gain": 0.24748737341529164, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.10158744132734653, "rate": 0.9651499739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 3600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.40305086527633216, "rate": 1.3846153846153846 },
+        { "gain": 0.40305086527633216, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 3600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.40305086527633216, "rate": 1.3846153846153846 },
+        { "gain": 0.40305086527633216, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 3600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.40305086527633216, "rate": 1.3846153846153846 },
+        { "gain": 0.40305086527633216, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 3600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.40305086527633216, "rate": 1.3846153846153846 },
+        { "gain": 0.40305086527633216, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.03525162358773684, "rate": 0.9356673882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 3600,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.40305086527633216, "rate": 1.3846153846153846 },
+        { "gain": 0.40305086527633216, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.10363224132734651, "rate": 0.9660587739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 3600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.6363961030678928, "rate": 1.3846153846153846 },
+        { "gain": 0.6363961030678928, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 3600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.6363961030678928, "rate": 1.3846153846153846 },
+        { "gain": 0.6363961030678928, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 3600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.6363961030678928, "rate": 1.3846153846153846 },
+        { "gain": 0.6363961030678928, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 3600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.6363961030678928, "rate": 1.3846153846153846 },
+        { "gain": 0.6363961030678928, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.13400682358773686, "rate": 0.9795585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 3600,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 4 },
+        { "gain": 0.6363961030678928, "rate": 1.3846153846153846 },
+        { "gain": 0.6363961030678928, "rate": 0.782608695652174 },
+        { "gain": 0, "rate": 0.5294117647058824 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.20238744132734654, "rate": 1.0099499739232651 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 6000,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.18922428610945918, "rate": 1.3043478260869565 },
+        { "gain": 0.29443873649091334, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 6000,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.18922428610945918, "rate": 1.3043478260869565 },
+        { "gain": 0.29443873649091334, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 6000,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.18922428610945918, "rate": 1.3043478260869565 },
+        { "gain": 0.29443873649091334, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 6000,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.18922428610945918, "rate": 1.3043478260869565 },
+        { "gain": 0.29443873649091334, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.03320682358773684, "rate": 0.9347585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 6000,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.18922428610945918, "rate": 1.3043478260869565 },
+        { "gain": 0.29443873649091334, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.10158744132734653, "rate": 0.9651499739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 6000,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.3081652659496907, "rate": 1.3043478260869565 },
+        { "gain": 0.4795145137137733, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 6000,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.3081652659496907, "rate": 1.3043478260869565 },
+        { "gain": 0.4795145137137733, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 6000,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.3081652659496907, "rate": 1.3043478260869565 },
+        { "gain": 0.4795145137137733, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 6000,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.3081652659496907, "rate": 1.3043478260869565 },
+        { "gain": 0.4795145137137733, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.03525162358773684, "rate": 0.9356673882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 6000,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.3081652659496907, "rate": 1.3043478260869565 },
+        { "gain": 0.4795145137137733, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.10363224132734651, "rate": 0.9660587739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 6000,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.4865767357100379, "rate": 1.3043478260869565 },
+        { "gain": 0.757128179548063, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 6000,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.4865767357100379, "rate": 1.3043478260869565 },
+        { "gain": 0.757128179548063, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 6000,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.4865767357100379, "rate": 1.3043478260869565 },
+        { "gain": 0.757128179548063, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 6000,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.4865767357100379, "rate": 1.3043478260869565 },
+        { "gain": 0.757128179548063, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.13400682358773686, "rate": 0.9795585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 6000,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 6.666666666666667 },
+        { "gain": 0, "rate": 2.3076923076923075 },
+        { "gain": 0.4865767357100379, "rate": 1.3043478260869565 },
+        { "gain": 0.757128179548063, "rate": 0.8823529411764706 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.20238744132734654, "rate": 1.0099499739232651 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 7400,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.35, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 7400,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.35, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 7400,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.35, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 7400,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.35, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.03320682358773684, "rate": 0.9347585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 7400,
+      "throttle": 0,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.35, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 900,
+      "squeal": { "gain": 0.10158744132734653, "rate": 0.9651499739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 7400,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.5700000000000001, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 7400,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.5700000000000001, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 7400,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.5700000000000001, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.0020447999999999985, "rate": 0.9209088000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 7400,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.5700000000000001, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.03525162358773684, "rate": 0.9356673882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 7400,
+      "throttle": 0.4,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.12, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.5700000000000001, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 2220,
+      "squeal": { "gain": 0.10363224132734651, "rate": 0.9660587739232652 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 0,
+      "rpm": 7400,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.9, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0, "rate": 0.92 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0, "cutoff": 90 }
+    }
+  },
+  {
+    "input": {
+      "speed": 3,
+      "rpm": 7400,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.0075, "load": 3500, "inContact": false, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.9, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0, "cutoff": 350 },
+      "rumble": { "gain": 0.002613067372277631, "cutoff": 93.59047425198453 }
+    }
+  },
+  {
+    "input": {
+      "speed": 20,
+      "rpm": 7400,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.05, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.9, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.10080000000000001, "rate": 0.9648000000000001 },
+      "wind": { "gain": 0.0490478515625, "cutoff": 674.9420166015625 },
+      "rumble": { "gain": 0.16106492977813963, "cutoff": 301.61815591288416 }
+    }
+  },
+  {
+    "input": {
+      "speed": 55,
+      "rpm": 7400,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.1375, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.9, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.13400682358773686, "rate": 0.9795585882612164 },
+      "wind": { "gain": 0.3443817138671875, "cutoff": 2631.528854370117 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  },
+  {
+    "input": {
+      "speed": 80,
+      "rpm": 7400,
+      "throttle": 1,
+      "wheels": [
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 0 },
+        { "slipRatio": 0, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 2 },
+        { "slipRatio": 0.3, "slipAngle": 0, "load": 3500, "inContact": true, "surface": 9 },
+        { "slipRatio": 0, "slipAngle": 0.2, "load": 3500, "inContact": true, "surface": 0 }
+      ]
+    },
+    "mix": {
+      "engine": [
+        { "gain": 0, "rate": 8.222222222222221 },
+        { "gain": 0, "rate": 2.8461538461538463 },
+        { "gain": 0, "rate": 1.608695652173913 },
+        { "gain": 0.9, "rate": 1.088235294117647 }
+      ],
+      "engineCutoff": 4200,
+      "squeal": { "gain": 0.20238744132734654, "rate": 1.0099499739232651 },
+      "wind": { "gain": 0.4, "cutoff": 3000 },
+      "rumble": { "gain": 0.274, "cutoff": 450 }
+    }
+  }
+]

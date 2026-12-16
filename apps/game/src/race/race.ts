@@ -20,7 +20,8 @@ export interface Split {
 }
 
 export interface RaceEvent {
-  kind: 'go' | 'gate' | 'lap' | 'finish';
+  /** `countdown`: each whole second before the green light (3, 2, 1). */
+  kind: 'countdown' | 'go' | 'gate' | 'lap' | 'finish';
   split?: Split;
 }
 
@@ -92,6 +93,8 @@ export class Race {
     if (this.phase === 'finished') return [];
     this.ticks++;
     const events: RaceEvent[] = [];
+    // A beep as each of the countdown's seconds begins.
+    if (this.ticks < this.countdownTicks && (this.ticks - 1) % this.tickRate === 0) events.push({ kind: 'countdown' });
     if (this.ticks === this.countdownTicks) events.push({ kind: 'go' });
     if (this.phase !== 'running' || this.ticks <= this.countdownTicks) return events;
     const s = this.sequence[this.splits.length];

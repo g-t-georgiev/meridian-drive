@@ -1,40 +1,17 @@
 {
-  "schemaVersion": 1,
+  "$schema": "./sound-bank.schema.json",
+  "schemaVersion": 2,
   "id": "car",
-  "description": "Sounds of a road car: a procedural engine in four rpm bands, tyre squeal, wind and surface rumble.",
+  "description": "Sounds of a road car: an engine in four rpm bands, tyre squeal, wind and surface rumble, all made from presets; race beeps made in sfxr.",
   "master": 0.8,
-  "cues": {
-    "engine": {
-      "source": { "kind": "procedural", "generator": "engine", "cylinders": 6, "seconds": 0.5 },
-      "bands": [
-        { "id": "low", "rpm": 900 },
-        { "id": "mid", "rpm": 2600 },
-        { "id": "high", "rpm": 4600 },
-        { "id": "top", "rpm": 6800 }
-      ],
-      "gain": { "offThrottle": 0.35, "fullThrottle": 0.9 },
-      "brightness": { "offThrottleHz": 900, "fullThrottleHz": 4200 }
-    },
-    "tyreSqueal": {
-      "source": { "kind": "procedural", "generator": "squeal", "seconds": 1 },
+  "signals": {
+    "slide": {
       "slipRatio": [0.1, 0.35],
       "slipAngleDeg": [5, 13],
       "minSpeed": 2,
-      "gain": 0.45,
-      "pitch": [0.92, 1.12],
       "surfaces": ["asphalt", "concrete", "kerb"]
     },
-    "wind": {
-      "source": { "kind": "procedural", "generator": "noise", "colour": "pink", "seconds": 2 },
-      "speed": [6, 70],
-      "gain": [0, 0.4],
-      "cutoffHz": [350, 3000]
-    },
-    "rumble": {
-      "source": { "kind": "procedural", "generator": "noise", "colour": "brown", "seconds": 2 },
-      "speed": [1, 35],
-      "gain": 0.8,
-      "cutoffHz": [90, 450],
+    "roughness": {
       "surfaces": {
         "asphalt": 0.06,
         "concrete": 0.1,
@@ -47,6 +24,343 @@
         "ice": 0.03,
         "kerb": 0.7
       }
+    }
+  },
+  "cues": {
+    "engine": {
+      "layers": [
+        {
+          "source": {
+            "kind": "preset",
+            "preset": "engine",
+            "cylinders": 6,
+            "seconds": 0.5
+          },
+          "at": 900
+        },
+        {
+          "source": {
+            "kind": "preset",
+            "preset": "engine",
+            "cylinders": 6,
+            "seconds": 0.5
+          },
+          "at": 2600
+        },
+        {
+          "source": {
+            "kind": "preset",
+            "preset": "engine",
+            "cylinders": 6,
+            "seconds": 0.5
+          },
+          "at": 4600
+        },
+        {
+          "source": {
+            "kind": "preset",
+            "preset": "engine",
+            "cylinders": 6,
+            "seconds": 0.5
+          },
+          "at": 6800
+        }
+      ],
+      "crossfade": {
+        "signal": "rpm"
+      },
+      "gain": {
+        "signal": "throttle",
+        "to": [0.35, 0.9]
+      },
+      "filter": {
+        "mode": "lowpass",
+        "cutoff": {
+          "signal": "throttle",
+          "to": [900, 4200]
+        },
+        "q": 0.8
+      }
+    },
+    "tyreSqueal": {
+      "layers": [
+        {
+          "source": {
+            "kind": "preset",
+            "preset": "squeal",
+            "seconds": 1
+          }
+        }
+      ],
+      "gain": [
+        0.45,
+        {
+          "signal": "slide"
+        }
+      ],
+      "rate": {
+        "signal": "slide",
+        "to": [0.92, 1.12]
+      }
+    },
+    "wind": {
+      "layers": [
+        {
+          "source": {
+            "kind": "preset",
+            "preset": "noise",
+            "colour": "pink",
+            "seconds": 2
+          }
+        }
+      ],
+      "gain": {
+        "signal": "speed",
+        "from": [6, 70],
+        "to": [0, 0.4],
+        "curve": "smooth"
+      },
+      "filter": {
+        "mode": "lowpass",
+        "cutoff": {
+          "signal": "speed",
+          "from": [6, 70],
+          "to": [350, 3000],
+          "curve": "smooth"
+        }
+      }
+    },
+    "rumble": {
+      "layers": [
+        {
+          "source": {
+            "kind": "preset",
+            "preset": "noise",
+            "colour": "brown",
+            "seconds": 2
+          }
+        }
+      ],
+      "gain": [
+        0.8,
+        {
+          "signal": "roughness"
+        },
+        {
+          "signal": "speed",
+          "from": [1, 35],
+          "curve": "smooth"
+        }
+      ],
+      "filter": {
+        "mode": "lowpass",
+        "cutoff": {
+          "signal": "speed",
+          "from": [1, 35],
+          "to": [90, 450],
+          "curve": "smooth"
+        }
+      }
+    }
+  },
+  "events": {
+    "countdown": {
+      "trigger": "countdown",
+      "source": {
+        "kind": "sfxr",
+        "params": {
+          "wave_type": 0,
+          "p_env_attack": 0,
+          "p_env_sustain": 0.3,
+          "p_env_punch": 0,
+          "p_env_decay": 0.25,
+          "p_base_freq": 0.42,
+          "p_freq_limit": 0,
+          "p_freq_ramp": 0,
+          "p_freq_dramp": 0,
+          "p_vib_strength": 0,
+          "p_vib_speed": 0,
+          "p_arp_mod": 0,
+          "p_arp_speed": 0,
+          "p_duty": 0.5,
+          "p_duty_ramp": 0,
+          "p_repeat_speed": 0,
+          "p_pha_offset": 0,
+          "p_pha_ramp": 0,
+          "p_lpf_freq": 0.6,
+          "p_lpf_ramp": 0,
+          "p_lpf_resonance": 0,
+          "p_hpf_freq": 0.05,
+          "p_hpf_ramp": 0,
+          "sound_vol": 0.5
+        }
+      },
+      "gain": 0.7
+    },
+    "go": {
+      "trigger": "go",
+      "source": {
+        "kind": "sfxr",
+        "params": {
+          "wave_type": 0,
+          "p_env_attack": 0,
+          "p_env_sustain": 0.3,
+          "p_env_punch": 0,
+          "p_env_decay": 0.25,
+          "p_base_freq": 0.56,
+          "p_freq_limit": 0,
+          "p_freq_ramp": 0,
+          "p_freq_dramp": 0,
+          "p_vib_strength": 0,
+          "p_vib_speed": 0,
+          "p_arp_mod": 0,
+          "p_arp_speed": 0,
+          "p_duty": 0.5,
+          "p_duty_ramp": 0,
+          "p_repeat_speed": 0,
+          "p_pha_offset": 0,
+          "p_pha_ramp": 0,
+          "p_lpf_freq": 0.6,
+          "p_lpf_ramp": 0,
+          "p_lpf_resonance": 0,
+          "p_hpf_freq": 0.05,
+          "p_hpf_ramp": 0,
+          "sound_vol": 0.5
+        }
+      },
+      "gain": 0.8
+    },
+    "gate": {
+      "trigger": "gate",
+      "source": {
+        "kind": "sfxr",
+        "params": {
+          "wave_type": 2,
+          "p_env_attack": 0,
+          "p_env_sustain": 0.2,
+          "p_env_punch": 0,
+          "p_env_decay": 0.25,
+          "p_base_freq": 0.5,
+          "p_freq_limit": 0,
+          "p_freq_ramp": 0,
+          "p_freq_dramp": 0,
+          "p_vib_strength": 0,
+          "p_vib_speed": 0,
+          "p_arp_mod": -0.35,
+          "p_arp_speed": 0.55,
+          "p_duty": 0.5,
+          "p_duty_ramp": 0,
+          "p_repeat_speed": 0,
+          "p_pha_offset": 0,
+          "p_pha_ramp": 0,
+          "p_lpf_freq": 0.6,
+          "p_lpf_ramp": 0,
+          "p_lpf_resonance": 0,
+          "p_hpf_freq": 0.05,
+          "p_hpf_ramp": 0,
+          "sound_vol": 0.5
+        }
+      },
+      "gain": 0.6
+    },
+    "lap": {
+      "trigger": "lap",
+      "source": {
+        "kind": "sfxr",
+        "params": {
+          "wave_type": 2,
+          "p_env_attack": 0,
+          "p_env_sustain": 0.12,
+          "p_env_punch": 0,
+          "p_env_decay": 0.3,
+          "p_base_freq": 0.48,
+          "p_freq_limit": 0,
+          "p_freq_ramp": 0,
+          "p_freq_dramp": 0,
+          "p_vib_strength": 0,
+          "p_vib_speed": 0,
+          "p_arp_mod": -0.45,
+          "p_arp_speed": 0.6,
+          "p_duty": 0.5,
+          "p_duty_ramp": 0,
+          "p_repeat_speed": 0,
+          "p_pha_offset": 0,
+          "p_pha_ramp": 0,
+          "p_lpf_freq": 0.6,
+          "p_lpf_ramp": 0,
+          "p_lpf_resonance": 0,
+          "p_hpf_freq": 0.05,
+          "p_hpf_ramp": 0,
+          "sound_vol": 0.5
+        }
+      },
+      "gain": 0.7
+    },
+    "finish": {
+      "trigger": "finish",
+      "source": {
+        "kind": "sfxr",
+        "params": {
+          "wave_type": 0,
+          "p_env_attack": 0,
+          "p_env_sustain": 0.18,
+          "p_env_punch": 0,
+          "p_env_decay": 0.45,
+          "p_base_freq": 0.44,
+          "p_freq_limit": 0,
+          "p_freq_ramp": 0,
+          "p_freq_dramp": 0,
+          "p_vib_strength": 0.05,
+          "p_vib_speed": 0.4,
+          "p_arp_mod": -0.55,
+          "p_arp_speed": 0.62,
+          "p_duty": 0.5,
+          "p_duty_ramp": 0,
+          "p_repeat_speed": 0,
+          "p_pha_offset": 0,
+          "p_pha_ramp": 0,
+          "p_lpf_freq": 0.6,
+          "p_lpf_ramp": 0,
+          "p_lpf_resonance": 0,
+          "p_hpf_freq": 0.05,
+          "p_hpf_ramp": 0,
+          "sound_vol": 0.5
+        }
+      },
+      "gain": 0.8
+    },
+    "personalBest": {
+      "trigger": "personalBest",
+      "source": {
+        "kind": "sfxr",
+        "params": {
+          "wave_type": 1,
+          "p_env_attack": 0,
+          "p_env_sustain": 0.25,
+          "p_env_punch": 0,
+          "p_env_decay": 0.5,
+          "p_base_freq": 0.5,
+          "p_freq_limit": 0,
+          "p_freq_ramp": 0,
+          "p_freq_dramp": 0,
+          "p_vib_strength": 0,
+          "p_vib_speed": 0,
+          "p_arp_mod": -0.6,
+          "p_arp_speed": 0.7,
+          "p_duty": 0.5,
+          "p_duty_ramp": 0,
+          "p_repeat_speed": 0.55,
+          "p_pha_offset": 0,
+          "p_pha_ramp": 0,
+          "p_lpf_freq": 0.5,
+          "p_lpf_ramp": 0,
+          "p_lpf_resonance": 0,
+          "p_hpf_freq": 0.05,
+          "p_hpf_ramp": 0,
+          "sound_vol": 0.5
+        }
+      },
+      "gain": 0.6
     }
   }
 }

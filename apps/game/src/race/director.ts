@@ -9,6 +9,7 @@ import { coursePoints, type Course } from './course.ts';
 import { carId, type Ghost } from './ghost.ts';
 import { bestKey, type GhostStore } from './ghost-store.ts';
 import { formatTime, type RaceEvent } from './race.ts';
+import type { Trigger } from '@meridian/audio';
 import { gatesGlb, GHOST_OPACITY, nextGateGlb } from './race-scene.ts';
 import { RaceRun } from './run.ts';
 
@@ -28,6 +29,8 @@ export interface RaceHost {
   /** Lets the terrain stream around the car only again (the race is over). */
   endRace(): void;
   groundHeight(x: number, z: number): number;
+  /** Plays a race sound (the bank's event for this trigger), if the game has sound. */
+  sound?(trigger: Trigger): void;
   /** The model the ghost car is drawn with. */
   ghostGlb(): Uint8Array;
   /** The physics state hash now. */
@@ -137,6 +140,7 @@ export class RaceDirector {
   onEvents(events: RaceEvent[]): void {
     if (!events.length) return;
     this.events.push(...events);
+    for (const e of events) this.host.sound?.(e.kind);
     const run = this.run;
     if (!run?.ghost || !events.some((e) => e.kind === 'finish')) return;
     run.ghost.hash = this.host.stateHash();
@@ -153,6 +157,7 @@ export class RaceDirector {
       improved: run.improved,
     };
     if (run.improved) {
+      this.host.sound?.('personalBest');
       const ghost = run.ghost;
       this.store.save(bestKey(this.world, ghost.course, this.car), ghost).catch((e: unknown) => {
         console.warn(`Could not save the personal best (${formatTime(time)}):`, e);

@@ -92,7 +92,7 @@ describe('race rules', () => {
     expect(race.phase).toBe('countdown');
     expect(race.countdown).toBe(3);
     const events = drive(race, 0.5);
-    expect(events[0].kind).toBe('go');
+    expect(events.slice(0, 4).map((e) => e.kind)).toEqual(['countdown', 'countdown', 'countdown', 'go']);
     expect(events.filter((e) => e.kind === 'gate').map((e) => e.split!.ticks)).toEqual([20, 40, 60]);
     expect(events[events.length - 1].kind).toBe('finish');
     expect(race.time).toBe(0.5);

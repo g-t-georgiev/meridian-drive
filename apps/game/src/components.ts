@@ -6,7 +6,8 @@ import { defineComponent, defineObject, defineTag, token } from '@meridian/ecs';
 import type { Physics } from '@meridian/physics';
 import type { DrawItem, GltfAsset, Model, Quat, Renderer, Vec3 } from '@meridian/render';
 import type { AudioControls } from './audio/audio-controls.ts';
-import type { SoundBank } from './audio/bank.ts';
+import type { SoundBank } from '@meridian/audio';
+import type { SoundTriggers } from './audio/triggers.ts';
 import type { AudioSink } from './audio/web-audio.ts';
 import type { ChaseCamera } from './chase-camera.ts';
 import type { HudControls } from './hud/hud-controls.ts';
@@ -91,6 +92,8 @@ export const HudControlsService = token<HudControls>('hudControls');
 export const HudService = token<HudSink>('hud');
 /** The player car's sounds: the bank and where they play; absent when silent (tests, headless). */
 export const AudioService = token<{ bank: SoundBank; sink: AudioSink }>('audio');
+/** One-shot sound triggers raised this frame; the audio system plays and clears them. */
+export const SoundTriggersService = token<SoundTriggers>('sound-triggers');
 /** Mute and volume keys; absent when silent. */
 export const AudioControlsService = token<AudioControls>('audioControls');
 /** Races: courses, the current attempt, personal bests; absent when the world has none. */
