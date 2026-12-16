@@ -39,6 +39,13 @@ export interface Physics {
     surface: Surface,
   ): void;
   add_trimesh(vertices: Float32Array, indices: Uint32Array, surface: Surface): void;
+  /** Terrain tile as a heightfield: res x res heights, row-major from the tile's -x, -z corner. */
+  add_terrain_tile(tx: number, tz: number, heights: Float32Array, res: number, coarse: boolean, surface: Surface): void;
+  remove_terrain_tile(tx: number, tz: number): boolean;
+  /** Streaming plan for car positions (x0, z0, x1, z1, ...): triples (op, tx, tz), op 0 unload, 1 full, 2 coarse. */
+  terrain_plan(xz: Float32Array, near: number, far: number): Int32Array;
+  /** Static ground height under (x, z), NaN where there is none. */
+  ground_height(x: number, z: number): number;
   spawn_car(specJson: string, x: number, y: number, z: number, yaw: number): number;
   remove_car(car: number): void;
   set_input(car: number, throttle: number, brake: number, steer: number, handbrake: number, shift: number): void;
@@ -53,6 +60,8 @@ export interface Physics {
 export interface PhysicsModule {
   Physics: { new (): Physics; tick_rate(): number };
   reference_scenario_hash(): string;
+  /** Combined hash of the reference handling scenarios (skidpad, step steer, braking, jump). */
+  handling_scenarios_hash(): string;
   sample_car_json(): string;
 }
 

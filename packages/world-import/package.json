@@ -12,6 +12,7 @@
   },
   "scripts": {
     "import": "node src/cli.ts",
+    "area": "node src/area-cli.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

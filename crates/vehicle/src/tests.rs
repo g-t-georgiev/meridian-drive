@@ -133,10 +133,19 @@ fn json_schema_matches_the_spec_and_the_surface_table() {
         k
     };
     // Every field a spec serialises is in the schema, and nothing else.
-    let spec = serde_json::to_value(spec()).unwrap();
+    // With every optional block filled in, so the optional keys are serialised too.
+    let mut full = spec();
+    full.tyre.load_sensitivity = 0.1;
+    full.tyre.nominal_load = Some(3500.0);
+    full.tyre.thermal = Some(TyreThermal::default());
+    full.tyre.wear = Some(TyreWear::default());
+    let spec = serde_json::to_value(full).unwrap();
+    for field in ["thermal", "wear"] {
+        assert_eq!(keys(&schema["properties"]["tyre"]["properties"][field]["properties"]), keys(&spec["tyre"][field]));
+    }
     assert_eq!(keys(&schema["properties"]), keys(&spec));
     assert_eq!(keys(&schema["properties"]["wheels"]["items"]["properties"]), keys(&spec["wheels"][0]));
-    for field in ["chassis", "steering", "engine", "gearbox", "brakes", "tyre", "aero"] {
+    for field in ["chassis", "steering", "engine", "gearbox", "brakes", "tyre", "aero", "assists"] {
         assert_eq!(keys(&schema["properties"][field]["properties"]), keys(&spec[field]), "{field}");
     }
     assert_eq!(schema["properties"]["wheels"]["maxItems"], MAX_WHEELS);

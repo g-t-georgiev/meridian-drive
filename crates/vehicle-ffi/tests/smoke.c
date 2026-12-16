@@ -231,6 +231,27 @@ int main(int argc, char **argv) {
   MvVec3 ue = mv_ue_inertia(inertia);
   EXPECT(ue.x == 2502500.0f && ue.y == 6005000.0f && ue.z == 8200000.0f);
 
+  /* Assists (1.1): set, read back, reject bad levels. */
+  EXPECT(mv_abi_minor() >= 1);
+  CHECK(mv_vehicle_create((const uint8_t *)spec, len, &car));
+  CHECK(mv_vehicle_set_assists(car, 2, 1, 2));
+  EXPECT(mv_vehicle_set_assists(car, 0, 0, 7) == MV_ERR_ARG);
+  MvAssistState as = {sizeof as};
+  CHECK(mv_vehicle_assist_state(car, &as));
+  EXPECT(as.abs_level == 2 && as.tcs_level == 1 && as.esc_level == 2 && as.abs_active == 0);
+
+  /* Tyre state (1.2): the sample car has no thermal or wear model, so neutral values. */
+  EXPECT(mv_abi_minor() >= 2);
+  MvTyreState tyres[8];
+  for (int i = 0; i < 8; i++) {
+    memset(&tyres[i], 0, sizeof tyres[i]);
+    tyres[i].size = sizeof tyres[i];
+  }
+  CHECK(mv_vehicle_tyre_state(car, tyres, 8));
+  EXPECT(tyres[0].surface_temp == 0.0f && tyres[0].wear == 0.0f && tyres[0].grip == 1.0f);
+  CHECK(mv_vehicle_fit_tyres(car));
+  CHECK(mv_vehicle_destroy(car));
+
   fprintf(stderr, "final position (%f, %f, %f)\n", end.p.x, end.p.y, end.p.z);
   printf("%016llx\n", (unsigned long long)reference);
   return 0;

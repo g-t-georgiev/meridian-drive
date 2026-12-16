@@ -10,7 +10,8 @@
   "scripts": {
     "build:wasm": "cargo build -p physics-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir pkg ../../target/wasm32-unknown-unknown/release/physics_wasm.wasm",
     "test:wasm": "node --test test/*.test.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "hashes:wasm": "node scripts/hashes.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

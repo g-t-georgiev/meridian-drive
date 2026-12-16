@@ -427,7 +427,9 @@ dependencies = [
 name = "physics-core"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "rapier3d",
+ "serde_json",
  "vehicle",
 ]
 
@@ -771,6 +773,7 @@ dependencies = [
  "coords",
  "libm",
  "physics-core",
+ "serde_json",
  "vehicle",
 ]
 

@@ -440,3 +440,67 @@ fn inertia_converts_for_unreal() {
     assert_eq!(got, MvVec3 { x: 2502500.0, y: 6005000.0, z: 8200000.0 });
     assert_eq!(mv_ue_inertia_from(got), MvVec3 { x: 600.5, y: 820.0, z: 250.25 });
 }
+
+#[test]
+fn assists_set_and_report_through_the_abi() {
+    assert_eq!(mv_abi_minor(), MV_ABI_MINOR);
+    const { assert!(MV_ABI_MINOR >= 1) };
+    let h = create();
+    let mut st = MvAssistState { size: sz::<MvAssistState>(), ..Default::default() };
+    assert_eq!(unsafe { mv_vehicle_assist_state(h, &mut st) }, MV_OK);
+    assert_eq!((st.abs_level, st.tcs_level, st.esc_level), (0, 0, 0), "the sample car ships with assists off");
+    assert_eq!(unsafe { mv_vehicle_set_assists(h, 2, 1, 0) }, MV_OK);
+    assert_eq!(unsafe { mv_vehicle_set_assists(h, 3, 0, 0) }, MV_ERR_ARG);
+    // Launch at full throttle: traction control cuts in.
+    let mut host = Host::new_on(h);
+    let mut tcs_seen = false;
+    for _ in 0..120 {
+        host.tick(1.0, 0.0, 0.0, DT);
+        assert_eq!(unsafe { mv_vehicle_assist_state(h, &mut st) }, MV_OK);
+        tcs_seen |= st.tcs_active == 1;
+    }
+    assert!(tcs_seen);
+    assert_eq!((st.abs_level, st.tcs_level, st.esc_level), (2, 1, 0));
+    // Levels survive a respawn.
+    let pose = mv_state(&start());
+    assert_eq!(unsafe { mv_vehicle_reset(h, &pose) }, MV_OK);
+    assert_eq!(unsafe { mv_vehicle_assist_state(h, &mut st) }, MV_OK);
+    assert_eq!((st.abs_level, st.tcs_level, st.tcs_active), (2, 1, 0));
+}
+
+#[test]
+fn tyre_temperature_and_wear_through_the_abi() {
+    assert!(MV_ABI_MINOR >= 2 && mv_abi_minor() == MV_ABI_MINOR);
+    let mut spec = vehicle::CarSpec::from_json(SAMPLE_CAR).unwrap();
+    spec.tyre.thermal = Some(vehicle::TyreThermal { friction_heat: 0.5, ..Default::default() });
+    spec.tyre.wear = Some(vehicle::TyreWear::default());
+    let json = serde_json::to_string(&spec).unwrap();
+    let mut h = core::ptr::null_mut();
+    assert_eq!(unsafe { mv_vehicle_create(json.as_ptr(), json.len(), &mut h) }, MV_OK);
+    let mut tyres = [MvTyreState { size: sz::<MvTyreState>(), ..Default::default() }; 4];
+    assert_eq!(unsafe { mv_vehicle_tyre_state(h, tyres.as_mut_ptr(), 4) }, MV_OK);
+    assert!(tyres.iter().all(|t| t.surface_temp == 20.0 && t.core_temp == 20.0 && t.wear == 0.0 && t.grip < 0.95));
+    assert_eq!(unsafe { mv_vehicle_tyre_state(h, tyres.as_mut_ptr(), 2) }, MV_ERR_CAPACITY);
+    // A hard launch heats and wears the driven tyres.
+    let mut host = Host::new_on(h);
+    for _ in 0..180 {
+        host.tick(1.0, 0.0, 0.0, DT);
+    }
+    host.h = core::ptr::null_mut();
+    assert_eq!(unsafe { mv_vehicle_tyre_state(h, tyres.as_mut_ptr(), 4) }, MV_OK);
+    assert!(tyres[2].surface_temp > 25.0 && tyres[2].wear > 0.0, "{:?}", tyres[2]);
+    let mut tel = MvTelemetry { size: sz::<MvTelemetry>(), ..Default::default() };
+    let mut w = [MvWheelTelemetry { size: sz::<MvWheelTelemetry>(), ..Default::default() }; 4];
+    assert_eq!(unsafe { mv_vehicle_telemetry(h, &mut tel, w.as_mut_ptr(), 4) }, MV_OK);
+    assert_eq!(w[2].temperature, tyres[2].surface_temp);
+    // Same tyres after a respawn; new ones after a pit stop.
+    let pose = mv_state(&start());
+    assert_eq!(unsafe { mv_vehicle_reset(h, &pose) }, MV_OK);
+    let mut after = tyres;
+    assert_eq!(unsafe { mv_vehicle_tyre_state(h, after.as_mut_ptr(), 4) }, MV_OK);
+    assert_eq!(after[2].wear, tyres[2].wear);
+    assert_eq!(unsafe { mv_vehicle_fit_tyres(h) }, MV_OK);
+    assert_eq!(unsafe { mv_vehicle_tyre_state(h, after.as_mut_ptr(), 4) }, MV_OK);
+    assert!(after.iter().all(|t| t.wear == 0.0 && t.surface_temp == 20.0));
+    unsafe { mv_vehicle_destroy(h) };
+}

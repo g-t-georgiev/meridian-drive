@@ -51,6 +51,8 @@ jobs:
       - run: cargo test --locked
       - name: Native reference hash
         run: cargo run --release --locked -p physics-core --example reference > target/native-reference.txt
+      - name: Native handling scenarios (skidpad, step steer, braking, jump)
+        run: cargo run --release --locked -p physics-core --example handling > target/native-handling.txt
       - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: .nvmrc
@@ -72,6 +74,30 @@ jobs:
           cargo run --locked -p vehicle-ffi --profile ffi --example reference > target/ffi-native.txt
           cat target/ffi-c.txt target/ffi-native.txt
           diff target/ffi-c.txt target/ffi-native.txt
+      - name: Determinism matrix (native, WASM in Node, FFI from Rust and from C)
+        run: |
+          vp run --filter @meridian/physics hashes:wasm | grep -E '^(reference|handling) ' > target/wasm-hashes.txt
+          wasm_ref=$(awk '$1=="reference"{print $2}' target/wasm-hashes.txt)
+          wasm_hand=$(awk '$1=="handling"{print $2}' target/wasm-hashes.txt)
+          native_ref=$(cat target/native-reference.txt)
+          native_hand=$(cat target/native-handling.txt)
+          ffi_rust=$(tail -n1 target/ffi-native.txt)
+          ffi_c=$(tail -n1 target/ffi-c.txt)
+          {
+            echo "### Determinism matrix"
+            echo
+            echo "| Scenario | Native | WASM (Node) | FFI from Rust | FFI from C |"
+            echo "| --- | --- | --- | --- | --- |"
+            echo "| Physics reference | \`$native_ref\` | \`$wasm_ref\` | | |"
+            echo "| Handling scenarios | \`$native_hand\` | \`$wasm_hand\` | | |"
+            echo "| Vehicle FFI reference | | | \`$ffi_rust\` | \`$ffi_c\` |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          same() { [ -n "$2" ] && [ "$2" = "$3" ] || { echo "::error::$1 differs: $2 vs $3"; return 1; }; }
+          ok=0
+          same "physics reference" "$native_ref" "$wasm_ref" || ok=1
+          same "handling scenarios" "$native_hand" "$wasm_hand" || ok=1
+          same "vehicle FFI reference" "$ffi_rust" "$ffi_c" || ok=1
+          exit $ok
 
   render-smoke:
     name: Render smoke test

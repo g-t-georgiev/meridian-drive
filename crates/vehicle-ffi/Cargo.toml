@@ -17,6 +17,7 @@ coords.workspace = true
 
 [dev-dependencies]
 physics-core.workspace = true
+serde_json.workspace = true
 
 [build-dependencies]
 cbindgen = { version = "0.29", default-features = false }

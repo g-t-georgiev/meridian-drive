@@ -24,8 +24,14 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use forces::{Contact, ForcesOnly};
 use vehicle::{CarSpec, ChassisState, DriverInput, Quat, Vec3};
 
-/// Bumped on any change to the ABI: functions, struct layouts or meanings.
+/// Bumped on any breaking change to the ABI: a changed function, struct layout or meaning.
+/// Additions bump `MV_ABI_MINOR` instead.
 pub const MV_ABI_VERSION: u32 = 1;
+
+/// Additions within ABI version 1 (see CHANGELOG.md): 0 = 1.0.0, 1 = 1.1.0 (assists),
+/// 2 = 1.2.0 (tyre temperature and wear).
+/// A host built against a newer header can check `mv_abi_minor()` before calling newer exports.
+pub const MV_ABI_MINOR: u32 = 2;
 
 pub const MV_OK: i32 = 0;
 /// A required pointer was null.
@@ -176,7 +182,7 @@ pub struct MvWheelTelemetry {
     pub slip_ratio: f32,
     /// rad
     pub slip_angle: f32,
-    /// °C; 0 until the thermal tyre model lands.
+    /// °C, tread surface; 0 when the car spec has no tyre thermal model.
     pub temperature: f32,
     pub surface: u32,
     pub in_contact: u32,
@@ -188,6 +194,37 @@ pub struct MvWheelTelemetry {
     pub steer_angle: f32,
     /// rad, wrapped to [0, 2π), integrated per substep: the angle to draw the wheel at.
     pub spin_angle: f32,
+}
+
+/// A tyre's temperatures, wear and resulting grip. Since 1.2.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvTyreState {
+    pub size: u32,
+    /// °C, tread surface (0 without a thermal model).
+    pub surface_temp: f32,
+    /// °C, carcass (0 without a thermal model).
+    pub core_temp: f32,
+    /// 0 new .. 1 worn out (0 without a wear model).
+    pub wear: f32,
+    /// Grip factor from temperature and wear, 0..1 (1 without either model).
+    pub grip: f32,
+}
+
+/// Assist levels (0 off, 1 low, 2 high) and which assists acted on the last substep.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvAssistState {
+    pub size: u32,
+    pub abs_level: u32,
+    pub tcs_level: u32,
+    pub esc_level: u32,
+    /// 1 if ABS released a brake on the last substep.
+    pub abs_active: u32,
+    /// 1 if traction control cut the throttle.
+    pub tcs_active: u32,
+    /// 1 if stability control braked a wheel.
+    pub esc_active: u32,
 }
 
 /// A wheel as the car spec describes it (static; read once to set up the wheel meshes).
@@ -280,6 +317,12 @@ unsafe fn handle<'a>(h: *mut MvVehicle) -> Result<&'a mut MvVehicle, i32> {
 #[unsafe(no_mangle)]
 pub extern "C" fn mv_abi_version() -> u32 {
     MV_ABI_VERSION
+}
+
+/// The minor version within `MV_ABI_VERSION` (`MV_ABI_MINOR`): which additive exports exist.
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_abi_minor() -> u32 {
+    MV_ABI_MINOR
 }
 
 /// Creates a car from its spec JSON (UTF-8, `len` bytes, no terminator needed).
@@ -399,6 +442,83 @@ pub unsafe extern "C" fn mv_vehicle_set_weather(h: *mut MvVehicle, wetness: f32,
             return MV_ERR_ARG;
         }
         v.sim.vehicle.weather = vehicle::Weather { wetness, air_density };
+        MV_OK
+    })
+}
+
+/// Sets the driver assists: ABS, traction control and stability control, each 0 (off),
+/// 1 (low) or 2 (high). They start from the car spec's `assists` block and are kept across
+/// `mv_vehicle_reset`. Since 1.1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_set_assists(h: *mut MvVehicle, abs: u32, tcs: u32, esc: u32) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        let (Some(abs), Some(tcs), Some(esc)) = (
+            vehicle::AssistLevel::from_id(abs),
+            vehicle::AssistLevel::from_id(tcs),
+            vehicle::AssistLevel::from_id(esc),
+        ) else {
+            "assist levels are 0 (off), 1 (low) or 2 (high)".clone_into(&mut v.error);
+            return MV_ERR_ARG;
+        };
+        v.sim.vehicle.assists.levels = vehicle::AssistLevels { abs, tcs, esc };
+        MV_OK
+    })
+}
+
+/// The assist levels and which assists acted on the last substep (HUD lights). Since 1.1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_assist_state(h: *mut MvVehicle, out: *mut MvAssistState) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        let Some(out) = (unsafe { out.as_mut() }) else { return MV_ERR_NULL };
+        tri!(sized::<MvAssistState>(out.size));
+        let a = &v.sim.vehicle.assists;
+        out.abs_level = a.levels.abs as u32;
+        out.tcs_level = a.levels.tcs as u32;
+        out.esc_level = a.levels.esc as u32;
+        out.abs_active = a.active.abs as u32;
+        out.tcs_active = a.active.tcs as u32;
+        out.esc_active = a.active.esc as u32;
+        MV_OK
+    })
+}
+
+/// Each tyre's temperatures, wear and grip factor, in wheel order. `tyres` holds `capacity`
+/// elements with their `size` set. Since 1.2.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_tyre_state(h: *mut MvVehicle, tyres: *mut MvTyreState, capacity: u32) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        if tyres.is_null() {
+            return MV_ERR_NULL;
+        }
+        let veh = &v.sim.vehicle;
+        if (capacity as usize) < veh.wheels.len() {
+            return MV_ERR_CAPACITY;
+        }
+        let out = unsafe { core::slice::from_raw_parts_mut(tyres, veh.wheels.len()) };
+        if out.iter().any(|t| sized::<MvTyreState>(t.size).is_err()) {
+            return MV_ERR_SIZE;
+        }
+        let spec = &veh.spec.tyre;
+        for (o, w) in out.iter_mut().zip(&veh.wheels) {
+            o.surface_temp = w.tyre.surface_temp;
+            o.core_temp = w.tyre.core_temp;
+            o.wear = w.tyre.wear;
+            o.grip = spec.thermal.map_or(1.0, |t| t.grip(&w.tyre)) * spec.wear.map_or(1.0, |t| t.grip(&w.tyre));
+        }
+        MV_OK
+    })
+}
+
+/// New tyres at ambient temperature (a pit stop). `mv_vehicle_reset` keeps temperatures
+/// and wear: a respawned car still has the same tyres. Since 1.2.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_fit_tyres(h: *mut MvVehicle) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        v.sim.vehicle.fit_new_tyres();
         MV_OK
     })
 }
@@ -572,7 +692,7 @@ pub unsafe extern "C" fn mv_vehicle_telemetry(
             o.load = w.load;
             o.slip_ratio = w.slip_ratio;
             o.slip_angle = w.slip_angle;
-            o.temperature = 0.0;
+            o.temperature = w.tyre.surface_temp;
             o.surface = w.surface as u32;
             o.in_contact = w.in_contact as u32;
             o.compression = w.compression;
@@ -710,6 +830,8 @@ mod tests {
         assert_eq!(size_of::<MvWheelContact>(), 4 + 4 + 12 + 12 + 4 + 4 + 12);
         assert_eq!(size_of::<MvStepResult>(), 4 + 36 + 4);
         assert_eq!(size_of::<MvMassProperties>(), 4 + 4 + 36);
+        assert_eq!(size_of::<MvAssistState>(), 7 * 4);
+        assert_eq!(size_of::<MvTyreState>(), 5 * 4);
         assert_eq!(size_of::<MvWheelTelemetry>(), 4 + 10 * 4);
         assert_eq!(size_of::<MvWheelDesc>(), 4 + 32 + 12 + 4 * 6);
         assert_eq!(MV_MAX_WHEELS as usize, vehicle::MAX_WHEELS);

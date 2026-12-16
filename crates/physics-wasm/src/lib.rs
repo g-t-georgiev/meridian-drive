@@ -1,6 +1,6 @@
 //! JavaScript bindings. The game and the Node server load the same `.wasm`.
 
-use physics_core::{CarId, Simulation};
+use physics_core::{CarId, Lod, Simulation, TerrainRings, TileKey};
 use vehicle::{CarSpec, DriverInput, Surface};
 use wasm_bindgen::prelude::*;
 
@@ -42,6 +42,50 @@ impl Physics {
 
     pub fn add_trimesh(&mut self, vertices: &[f32], indices: &[u32], surface: u8) -> Result<(), JsError> {
         self.sim.add_trimesh(vertices, indices, Surface::from_id(surface)).map_err(|e| JsError::new(&e))
+    }
+
+    /// Loads (or replaces) terrain tile (tx, tz) as a heightfield: `heights` is `res` x `res`
+    /// metres, row-major from the tile's -x, -z corner (the importer's tile `heights`; 65 x 65
+    /// for full resolution, 17 x 17 for the coarse ring: every 4th sample).
+    pub fn add_terrain_tile(
+        &mut self,
+        tx: i32,
+        tz: i32,
+        heights: &[f32],
+        res: usize,
+        coarse: bool,
+        surface: u8,
+    ) -> Result<(), JsError> {
+        let lod = if coarse { Lod::Coarse } else { Lod::Full };
+        self.sim
+            .insert_terrain_tile(TileKey::new(tx, tz), lod, heights, res, Surface::from_id(surface))
+            .map_err(|e| JsError::new(&e))
+    }
+
+    pub fn remove_terrain_tile(&mut self, tx: i32, tz: i32) -> bool {
+        self.sim.remove_terrain_tile(TileKey::new(tx, tz))
+    }
+
+    /// The streaming plan for points `xz` (x0, z0, x1, z1, ...; the cars' positions):
+    /// triples (op, tx, tz) in key order, op 0 = unload, 1 = load full, 2 = load coarse. The
+    /// caller fetches the tiles and calls `add_terrain_tile` / `remove_terrain_tile`.
+    pub fn terrain_plan(&self, xz: &[f32], near: i32, far: i32) -> Vec<i32> {
+        let points: Vec<[f32; 2]> = xz.as_chunks::<2>().0.to_vec();
+        let mut out = Vec::new();
+        for (k, lod) in self.sim.terrain_plan(&TerrainRings { near, far }, &points) {
+            let op = match lod {
+                None => 0,
+                Some(Lod::Full) => 1,
+                Some(Lod::Coarse) => 2,
+            };
+            out.extend_from_slice(&[op, k.tx, k.tz]);
+        }
+        out
+    }
+
+    /// Height of the static ground under (x, z), or NaN where there is none.
+    pub fn ground_height(&self, x: f32, z: f32) -> f32 {
+        self.sim.ground_height(x, z).map_or(f32::NAN, |g| g.0)
     }
 
     /// Spawns a car from its JSON spec; returns its id.
@@ -126,6 +170,14 @@ impl Default for Physics {
 #[wasm_bindgen]
 pub fn reference_scenario_hash() -> String {
     format!("{:016x}", physics_core::reference_scenario().0)
+}
+
+/// Runs the reference handling scenarios and returns their combined hash (compare with the
+/// native build's `--example handling`).
+#[wasm_bindgen]
+pub fn handling_scenarios_hash() -> String {
+    let results = physics_core::handling::run_all();
+    format!("{:016x}", physics_core::handling::handling_hash(&results))
 }
 
 /// The sample car's JSON.

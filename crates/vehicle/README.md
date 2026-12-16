@@ -6,6 +6,59 @@ The car model: driver input, car spec JSON, suspension, Pacejka tyres, drivetrai
 
 `cars/*.json`, validated by `CarSpec::from_json`. Their JSON Schema is [`cars/car.schema.json`](cars/car.schema.json), and a test keeps it in step with `spec.rs`. A car has 1 to 8 wheels (`MAX_WHEELS`).
 
+## Driver assists
+
+`assists.rs` sits between `DriverInput` and the tyre model. Each substep it reads the previous substep's wheel slip, yaw rate and speed, and returns a throttle cut, a per-wheel scale on the brake pedal's torque and extra per-wheel brake torque. Levels are `off`, `low` and `high`, set by the car spec's `assists` block (all off if missing) and changeable at runtime (`Vehicle::assists.levels`, `mv_vehicle_set_assists`).
+
+- **ABS** holds each braked wheel near a target slip (low 18 %, high 12 %) by releasing and reapplying that wheel's pedal torque. Off below 2 m/s, so the car can stop. The handbrake is never modulated.
+- **TCS** cuts the throttle while a driven wheel spins past a target slip (low 25 %, high 12 %), and restores it gradually.
+- **ESC** compares the yaw rate with a reference: the kinematic rate for the steering angle and speed, with a mild understeer gradient, capped at what the tyres' grip allows. Past a deadband it brakes one wheel: the outer front when oversteering, the inner rear when understeering. When oversteering it also halves the throttle. Active above 5 m/s.
+
+With all assists off, results are bit-identical to the model without them; the reference hashes didn't change. `physics-core/tests/assists.rs` checks each assist on the full simulation:
+
+- ABS: no wheel lock, and at least 15 % shorter stops from 100 km/h.
+- TCS: less wheelspin and a quicker 0–50 km/h.
+- ESC: less yaw-rate overshoot and body slip in a 90 km/h step steer.
+
+## Differentials
+
+`differential.rs` splits the gearbox's output torque over the driven wheels. The car spec's optional `differentials` block sets `front`, `rear` and `centre` (for cars driving both axles), each with a `type`:
+
+| Type             | Behaviour                                                                                                                                                                   | Settings                                    |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `open` (default) | Equal torque to both sides, any speed difference. A wheel on ice spins and the other gets no more than it.                                                                  |                                             |
+| `lsd`            | Clutch limited slip: a coupling torque from the faster to the slower side up to `preload + ramp × input`.                                                                   | `preload` (N·m), `power_ramp`, `coast_ramp` |
+| `torsen`         | The slower side carries at most `bias_ratio` × the faster side's torque, limited by the faster wheel's tyre reaction (so a lifted or iced wheel leaves little to multiply). | `bias_ratio` ≥ 1                            |
+| `locked`         | Coupled until both sides turn at the same speed.                                                                                                                            |                                             |
+
+`front_share` (0..1) sets the centre's split to the front axle. If it's missing, torque is split by driven-wheel count. Each coupling is capped at the torque that would equalise both sides' speeds within one substep, which keeps even a locked differential stable in the explicit integration. Wheel telemetry has `drive_torque` and `long_force`. With all differentials open and no `front_share`, the per-wheel torque is computed exactly as before differentials existed, so the reference hashes didn't change.
+
+`physics-core/tests/differential.rs` covers:
+
+- one rear wheel on ice: torque to the wheel with grip, and the speed reached;
+- turn-in off and on the throttle for each rear differential;
+- an AWD car's 40/60 centre split.
+
+## Tyres: load sensitivity, temperature and wear
+
+`tyre.rs` adds three optional effects in the car spec's `tyre` block. All are off if missing, so existing car files behave exactly as before and the reference hashes are unchanged.
+
+- **`load_sensitivity`** (k, 0..1) with **`nominal_load`** (N; defaults to the car's weight shared by its wheels): μ(Fz) = μ·(1 − k·(Fz − Fz₀)/Fz₀), floored at 40 % of μ. A tyre's peak force still rises with load, but less than linearly, so weight transfer costs an axle grip overall.
+- **`thermal`**: two nodes per tyre.
+  - The tread heats from the contact patch's sliding power (`friction_heat` share), conducts to the core, and cools to the air more with speed.
+  - The core heats from rolling (`rolling_heat` × load × speed).
+  - Grip follows a blend of tread and core (`surface_weight`). It's full inside `optimal ± window` and falls off quadratically outside it (`falloff`, at most `max_loss`), for cold and overheated tyres alike. Tyres start at `ambient`.
+- **`wear`**: the tread wears with the sliding energy (`rate` per MJ), and grip falls linearly to `1 − grip_loss` when worn out.
+
+`WheelState::tyre` holds the temperatures and wear. `Vehicle::reset` keeps them (same tyres) and `Vehicle::fit_new_tyres` replaces them.
+
+`physics-core/tests/tyres.rs` covers:
+
+- a load sweep;
+- the temperature window;
+- 12 laps of a 14 m/s skidpad from 20 °C: tread and core warm every lap, thermal grip climbs from under 0.92 to over 0.98, lap times drop by over 8 %, and wear grows steadily;
+- braking distance from 90 km/h with ABS: new 29.9 m, half worn 34.3 m, worn out 39.8 m.
+
 ## Surface ids (stable)
 
 Colliders, world files, the C ABI (`MV_SURFACE_*` in `vehicle-ffi`) and the Unreal plugin all refer to ground surfaces by these ids. **The table is a public contract: never renumber or reuse a value; only append new ones.** Unknown ids read as asphalt.
