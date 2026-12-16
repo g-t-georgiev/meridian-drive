@@ -292,7 +292,7 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
     translation: n.translation ?? [0, 0, 0],
     rotation: n.rotation ?? [0, 0, 0, 1],
     scale: n.scale ?? [1, 1, 1],
-    matrix: n.matrix ? Float32Array.from(n.matrix) : undefined,
+    matrix: n.matrix ? Float64Array.from(n.matrix) : undefined,
     parent: -1,
   }));
   nodes.forEach((n, i) => n.children.forEach((c) => (nodes[c].parent = i)));

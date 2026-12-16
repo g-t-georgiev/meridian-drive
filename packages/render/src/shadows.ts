@@ -144,7 +144,7 @@ export function cascadeMatrix(
   // sun, depth 0) down to lz - r (depth 1).
   const zNear = lz + radius + casterReach;
   const zFar = lz - radius;
-  const ortho = new Float32Array(16);
+  const ortho = new Float64Array(16);
   ortho[0] = 1 / radius;
   ortho[5] = 1 / radius;
   ortho[10] = -1 / (zNear - zFar);
