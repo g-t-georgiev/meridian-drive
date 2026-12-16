@@ -15,6 +15,7 @@ import {
   type Renderer,
   type WriterPrimitive,
 } from '@meridian/render';
+import { buildTileContent, SURFACE, type TileContent } from './world/tile-content.ts';
 import { HEIGHT_RES, TILE_SIZE, type WorldSource } from './world-source.ts';
 
 /** The physics calls the streamer uses (the WASM `Physics` class). */
@@ -22,6 +23,8 @@ export interface TerrainPhysics {
   terrain_plan(xz: Float32Array, near: number, far: number): Int32Array;
   add_terrain_tile(tx: number, tz: number, heights: Float32Array, res: number, coarse: boolean, surface: number): void;
   remove_terrain_tile(tx: number, tz: number): boolean;
+  add_tile_mesh(tx: number, tz: number, vertices: Float32Array, indices: Uint32Array, surface: number): void;
+  remove_tile_meshes(tx: number, tz: number): number;
   ground_height(x: number, z: number): number;
 }
 
@@ -33,18 +36,22 @@ const COARSE_RES = (HEIGHT_RES - 1) / COARSE_STEP + 1;
 const UNLOAD = 0;
 const FULL = 1;
 
-/** Until roads have their own colliders, the ground is asphalt so the roads drive right. */
-const TERRAIN_SURFACE = 0;
+/** Off-road ground. Roads, bridge decks and building walls have their own colliders. */
+const TERRAIN_SURFACE = SURFACE.grass;
 
+/** The ground: its colour comes from the tile's colour map (terrain-texture.ts). */
 const GROUND: Material = {
   name: 'ground',
-  baseColor: [0.34, 0.33, 0.24, 1],
+  baseColor: [1, 1, 1, 1],
   metallic: 0,
   roughness: 0.95,
   emissive: [0, 0, 0],
   clearcoat: 0,
   clearcoatRoughness: 0,
+  baseColorTexture: { index: 0 },
 };
+/** GL enums: linear filtering, clamped at the tile's edges so neighbours don't bleed in. */
+const CLAMPED_LINEAR = { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 };
 
 /** The samples of a tile at a level of detail (row-major, `res` x `res`). */
 export function lodHeights(heights: ArrayLike<number>, coarse: boolean): { heights: Float32Array; res: number } {
@@ -78,7 +85,8 @@ export function terrainPrimitive(heights: Float32Array, res: number, material = 
       const dz = (h(i, j + 1) - h(i, j - 1)) / ((Math.min(res - 1, j + 1) - Math.max(0, j - 1)) * step);
       const len = Math.hypot(dx, 1, dz);
       normals.set([-dx / len, 1 / len, -dz / len], v * 3);
-      uvs.set([(i * step) / 8, (j * step) / 8], v * 2);
+      // The tile's colour map spans it once.
+      uvs.set([i / (res - 1), j / (res - 1)], v * 2);
     }
   }
   const indices = new Uint32Array((res - 1) * (res - 1) * 6);
@@ -99,6 +107,9 @@ export function terrainPrimitive(heights: Float32Array, res: number, material = 
 interface LoadedTile {
   coarse: boolean;
   item: DrawItem;
+  /** Roads and buildings, built once when the tile first loads. */
+  content: TileContent;
+  contentItem?: DrawItem;
 }
 
 export interface StreamStats {
@@ -129,7 +140,12 @@ export class TerrainStreamer {
 
   /** The ground meshes to draw this frame. */
   drawItems(): DrawItem[] {
-    return [...this.tiles.values()].map((t) => t.item);
+    const out: DrawItem[] = [];
+    for (const t of this.tiles.values()) {
+      out.push(t.item);
+      if (t.contentItem) out.push(t.contentItem);
+    }
+    return out;
   }
 
   get stats(): StreamStats {
@@ -198,7 +214,10 @@ export class TerrainStreamer {
 
   private unload(key: string, tx: number, tz: number): void {
     this.physics.remove_terrain_tile(tx, tz);
-    this.tiles.get(key)?.item.model.destroy();
+    this.physics.remove_tile_meshes(tx, tz);
+    const t = this.tiles.get(key);
+    t?.item.model.destroy();
+    t?.contentItem?.model.destroy();
     this.tiles.delete(key);
     this.fetching.delete(key);
   }
@@ -213,20 +232,27 @@ export class TerrainStreamer {
         this.missing.add(key);
         continue;
       }
-      if (this.tiles.get(key)?.coarse === coarse) continue;
+      const old = this.tiles.get(key);
+      if (old?.coarse === coarse) continue;
       const { heights, res } = lodHeights(tile.heights, coarse);
       this.physics.add_terrain_tile(tx, tz, heights, res, coarse, TERRAIN_SURFACE);
-      const old = this.tiles.get(key);
-      const item = await this.mesh(tx, tz, heights, res);
+      let content = old?.content;
+      let contentItem = old?.contentItem;
+      if (!content) {
+        content = buildTileContent(tile, this.source.roads);
+        for (const c of content.colliders) this.physics.add_tile_mesh(tx, tz, c.vertices, c.indices, c.surface);
+        if (content.glb) contentItem = await this.model(content.glb);
+      }
+      const item = await this.mesh(tx, tz, heights, res, content.groundPng);
       old?.item.model.destroy();
-      this.tiles.set(key, { coarse, item });
+      this.tiles.set(key, { coarse, item, content, contentItem });
       applied++;
     }
     return applied;
   }
 
-  private async mesh(tx: number, tz: number, heights: Float32Array, res: number): Promise<DrawItem> {
-    const asset = await loadGltf(
+  private mesh(tx: number, tz: number, heights: Float32Array, res: number, png: Uint8Array): Promise<DrawItem> {
+    return this.model(
       writeGlb(
         {
           name: `terrain_${tx}_${tz}`,
@@ -234,8 +260,13 @@ export class TerrainStreamer {
           mesh: { name: 'terrain', primitives: [terrainPrimitive(heights, res)] },
         },
         [GROUND],
+        [{ image: png, mimeType: 'image/png', sampler: CLAMPED_LINEAR }],
       ),
     );
+  }
+
+  private async model(glb: Uint8Array): Promise<DrawItem> {
+    const asset = await loadGltf(glb);
     if (!this.renderer) return { model: { asset, meshes: [], destroy() {} }, matrices: worldMatrices(asset) };
     return { model: await this.renderer.createModel(asset), matrices: worldMatrices(asset) };
   }

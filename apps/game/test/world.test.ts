@@ -1,0 +1,335 @@
+import type { TileData } from '@meridian/world-import';
+import { describe, expect, test } from 'vite-plus/test';
+import { buildBuildings, materialFor, signedArea2, triangulate } from '../src/world/buildings.ts';
+import { MeshBuilder, tileHeightAt } from '../src/world/mesh-builder.ts';
+import { CLEARANCE, DECK_THICKNESS, RoadNetwork, roadWidth, type RoadEdgeInfo } from '../src/world/road-network.ts';
+import { buildRoads, ROAD_LIFT } from '../src/world/roads.ts';
+import { terrainColours, TEXTURE_SIZE, valueNoise } from '../src/world/terrain-texture.ts';
+import { buildTileContent } from '../src/world/tile-content.ts';
+import { HEIGHT_RES, SyntheticWorld, TILE_SIZE } from '../src/world-source.ts';
+
+type Edge = Omit<RoadEdgeInfo, 'stations'>;
+const edge = (id: string, points: [number, number, number][], extra: Partial<Edge> = {}): Edge => ({
+  id,
+  roadClass: 'primary',
+  lanesForward: 1,
+  lanesBackward: 1,
+  laneWidth: 3.5,
+  bridge: false,
+  tunnel: false,
+  layer: 0,
+  from: `${id}a`,
+  to: `${id}b`,
+  points,
+  ...extra,
+});
+
+const flatTile = (tx = 0, tz = 0, h = 10): TileData => ({
+  schemaVersion: 4,
+  tx,
+  tz,
+  heights: Array.from({ length: HEIGHT_RES * HEIGHT_RES }, () => h),
+  roads: [],
+  footpaths: [],
+  buildings: [],
+  areas: [],
+});
+
+describe('road network clearance', () => {
+  test('raises a bridge over a crossing road to the clearance plus deck thickness', () => {
+    // A 400 m bridge along x at ground level, crossing a road along z at x = 200.
+    const net = new RoadNetwork([
+      edge(
+        'bridge',
+        [
+          [0, 10, 50],
+          [400, 10, 50],
+        ],
+        { bridge: true, layer: 1 },
+      ),
+      edge('below', [
+        [200, 10, 0],
+        [200, 10, 100],
+      ]),
+    ]);
+    net.solveClearance();
+    const top = net.heightAt('bridge', 200, 50, 0);
+    expect(top).toBeCloseTo(10 + CLEARANCE + DECK_THICKNESS, 3);
+    // The ends stay put and the grade stays within primary's 8 %.
+    const e = net.edge('bridge')!;
+    expect(e.points[0][1]).toBe(10);
+    expect(e.points.at(-1)![1]).toBe(10);
+    for (let k = 1; k < e.points.length; k++) {
+      const run = e.stations[k] - e.stations[k - 1];
+      expect(Math.abs(e.points[k][1] - e.points[k - 1][1]) / run).toBeLessThanOrEqual(0.08 + 1e-9);
+    }
+    expect(net.clashes).toEqual([]);
+    // Solving again changes nothing.
+    net.solveClearance();
+    expect(net.heightAt('bridge', 200, 50, 0)).toBeCloseTo(top, 6);
+  });
+
+  test('reports a deck too short to clear its crossing', () => {
+    const net = new RoadNetwork([
+      edge(
+        'bridge',
+        [
+          [0, 10, 50],
+          [60, 10, 50],
+        ],
+        { bridge: true, layer: 1 },
+      ),
+      edge('below', [
+        [30, 10, 0],
+        [30, 10, 100],
+      ]),
+    ]);
+    net.solveClearance();
+    expect(net.clashes).toHaveLength(1);
+    expect(net.clashes[0].headroom).toBeLessThan(CLEARANCE);
+    expect(net.clashes[0]).toMatchObject({ upper: 'bridge', lower: 'below' });
+  });
+
+  test('ignores roads that meet at a junction or run on top', () => {
+    const net = new RoadNetwork([
+      edge(
+        'bridge',
+        [
+          [0, 10, 50],
+          [400, 10, 50],
+        ],
+        { bridge: true, layer: 1, from: 'j' },
+      ),
+      edge(
+        'joins',
+        [
+          [0, 10, 50],
+          [0, 10, 200],
+        ],
+        { to: 'j' },
+      ),
+      edge(
+        'above',
+        [
+          [200, 30, 0],
+          [200, 30, 100],
+        ],
+        { layer: 2, bridge: true },
+      ),
+    ]);
+    net.solveClearance();
+    expect(net.heightAt('bridge', 200, 50, 0)).toBe(10);
+  });
+
+  test('road width counts lanes and a motorway shoulder', () => {
+    expect(roadWidth({ lanesForward: 2, lanesBackward: 1, laneWidth: 3.5, roadClass: 'primary' })).toBe(10.5);
+    expect(roadWidth({ lanesForward: 3, lanesBackward: 0, laneWidth: 3.6, roadClass: 'motorway' })).toBeCloseTo(12.8);
+  });
+});
+
+describe('road meshes', () => {
+  test('a road sits just above the ground, faces up, and carries lane markings', () => {
+    const tile = flatTile();
+    tile.roads.push({
+      edge: 'r',
+      points: [
+        [20, 10, 128],
+        [200, 10, 128],
+      ],
+    });
+    const net = new RoadNetwork([
+      edge('r', [
+        [20, 10, 128],
+        [200, 10, 128],
+      ]),
+    ]);
+    const m = buildRoads(tile, net, tile.heights);
+    for (let i = 1; i < m.asphalt.positions.length; i += 3)
+      expect(m.asphalt.positions[i]).toBeCloseTo(10 + ROAD_LIFT, 6);
+    for (let i = 1; i < m.asphalt.normals.length; i += 3) expect(m.asphalt.normals[i]).toBeCloseTo(1, 6);
+    // Up-facing winding: each triangle's geometric normal points up.
+    const p = m.asphalt.positions;
+    for (let t = 0; t < m.asphalt.indices.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => m.asphalt.indices[t + k] * 3);
+      const [ux, uz, vx, vz] = [p[b] - p[a], p[b + 2] - p[a + 2], p[c] - p[a], p[c + 2] - p[a + 2]];
+      expect(uz * vx - ux * vz).toBeGreaterThan(0);
+    }
+    // Two-way primary: a double yellow centre line and white edge lines.
+    expect(m.yellow.empty).toBe(false);
+    expect(m.white.empty).toBe(false);
+    expect(m.concrete.empty).toBe(true);
+  });
+
+  test('a road climbs over terrain that rises above its centreline', () => {
+    const tile = flatTile();
+    tile.roads.push({
+      edge: 'r',
+      points: [
+        [20, 5, 128],
+        [200, 5, 128],
+      ],
+    });
+    const net = new RoadNetwork([
+      edge('r', [
+        [20, 5, 128],
+        [200, 5, 128],
+      ]),
+    ]);
+    const m = buildRoads(tile, net, tile.heights);
+    expect(Math.min(...m.asphalt.positions.filter((_, i) => i % 3 === 1))).toBeCloseTo(10 + ROAD_LIFT, 6);
+  });
+
+  test('elevated roads get decks, barriers and pillars; tunnels are skipped', () => {
+    const tile = flatTile();
+    tile.roads.push({
+      edge: 'deck',
+      points: [
+        [20, 30, 100],
+        [220, 30, 100],
+      ],
+    });
+    tile.roads.push({
+      edge: 'tunnel',
+      points: [
+        [20, 0, 160],
+        [220, 0, 160],
+      ],
+    });
+    const net = new RoadNetwork([
+      edge(
+        'deck',
+        [
+          [20, 30, 100],
+          [220, 30, 100],
+        ],
+        { bridge: true, layer: 1 },
+      ),
+      edge(
+        'tunnel',
+        [
+          [20, 0, 160],
+          [220, 0, 160],
+        ],
+        { tunnel: true, layer: -1 },
+      ),
+    ]);
+    const m = buildRoads(tile, net, tile.heights);
+    expect(m.concrete.empty).toBe(false);
+    const ys = m.concrete.positions.filter((_, i) => i % 3 === 1);
+    // Barriers above the deck, pillars down to (below) the ground.
+    expect(Math.max(...ys)).toBeGreaterThan(30 + ROAD_LIFT + 0.5);
+    expect(Math.min(...ys)).toBeLessThan(10);
+    const zs = m.asphalt.positions.filter((_, i) => i % 3 === 2);
+    expect(zs.every((z) => z < 130)).toBe(true);
+  });
+});
+
+describe('buildings', () => {
+  test('triangulates a concave footprint into its area', () => {
+    // An L shape, clockwise in XZ seen from above (negative signed area).
+    const l: [number, number][] = [
+      [0, 0],
+      [0, 20],
+      [10, 20],
+      [10, 10],
+      [20, 10],
+      [20, 0],
+    ];
+    expect(signedArea2(l)).toBeLessThan(0);
+    const tris = triangulate(l);
+    expect(tris).toHaveLength(12);
+    let area = 0;
+    for (let t = 0; t < tris.length; t += 3) {
+      const [a, b, c] = [l[tris[t]], l[tris[t + 1]], l[tris[t + 2]]];
+      area += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
+    }
+    expect(area).toBeCloseTo(300, 6);
+  });
+
+  test('extrudes walls and a roof, with a stable material per building', () => {
+    const tile = flatTile();
+    tile.buildings.push({
+      id: 'w1',
+      kind: 'house',
+      base: 10,
+      height: 6,
+      outline: [
+        [10, 10],
+        [20, 10],
+        [20, 20],
+        [10, 20],
+        [10, 10],
+      ],
+    });
+    const b = buildBuildings(tile);
+    expect(b.walls.indices).toHaveLength(4 * 6);
+    const mesh = b.byMaterial[materialFor('w1', 'house')];
+    expect(mesh.indices).toHaveLength(4 * 6 + 2 * 3);
+    const ys = mesh.positions.filter((_, i) => i % 3 === 1);
+    expect(Math.max(...ys)).toBe(16);
+    expect(Math.min(...ys)).toBeLessThan(10);
+    expect(materialFor('w1', 'house')).toBe(materialFor('w1', 'house'));
+    // Roof normals face up.
+    const roofNormals = mesh.normals.slice(-4 * 3).filter((_, i) => i % 3 === 1);
+    expect(roofNormals).toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe('ground', () => {
+  test('heights follow the physics triangles', () => {
+    const h = Array.from({ length: HEIGHT_RES * HEIGHT_RES }, () => 0);
+    h[1] = 4; // (i 1, j 0)
+    const step = TILE_SIZE / (HEIGHT_RES - 1);
+    expect(tileHeightAt(h, 0, 0, step, 0)).toBeCloseTo(4);
+    expect(tileHeightAt(h, 0, 0, step / 2, step / 2)).toBeCloseTo(2);
+    expect(tileHeightAt(h, 0, 0, step * 0.9, step * 0.9)).toBeCloseTo(4 * 0.1);
+  });
+
+  test('colour map: steep ground is browner than flat, areas paint over it', () => {
+    const tile = flatTile();
+    // A steep ramp in the tile's last quarter (x).
+    for (let j = 0; j < HEIGHT_RES; j++)
+      for (let i = 48; i < HEIGHT_RES; i++) tile.heights[j * HEIGHT_RES + i] = 10 + (i - 48) * 4;
+    tile.areas.push({
+      id: 'p',
+      kind: 'water',
+      outline: [
+        [0, 0],
+        [60, 0],
+        [60, 60],
+        [0, 60],
+      ],
+    });
+    const c = terrainColours(tile, tile.heights);
+    expect(c).toHaveLength(TEXTURE_SIZE * TEXTURE_SIZE * 4);
+    const at = (col: number, row: number) =>
+      Array.from(c.slice((row * TEXTURE_SIZE + col) * 4, (row * TEXTURE_SIZE + col) * 4 + 3));
+    const water = at(2, 2);
+    expect(water[2]).toBeGreaterThan(water[0]);
+    const steep = at(60, 40);
+    const flat = at(30, 40);
+    expect(steep[0] - steep[1]).toBeGreaterThanOrEqual(flat[0] - flat[1] - 2);
+    expect(valueNoise(3, 4, 10)).toBe(valueNoise(3, 4, 10));
+  });
+});
+
+describe('tile content', () => {
+  test('the synthetic world builds a road model and colliders on tile 0 only', () => {
+    const world = new SyntheticWorld();
+    return Promise.all([world.tile(0, 0), world.tile(1, 0)]).then(([t0, t1]) => {
+      const c0 = buildTileContent(t0!, world.roads);
+      expect(c0.glb).toBeDefined();
+      expect(c0.colliders.length).toBeGreaterThan(0);
+      expect(c0.colliders[0].surface).toBe(0);
+      const c1 = buildTileContent(t1!, world.roads);
+      expect(c1.glb).toBeUndefined();
+      expect(c1.groundPng.subarray(1, 4)).toEqual(new Uint8Array([80, 78, 71]));
+    });
+  });
+
+  test('mesh builder offsets primitives to the tile origin', () => {
+    const m = new MeshBuilder();
+    m.quad([256, 0, 0], [257, 0, 0], [257, 0, 1], [256, 0, 1]);
+    expect(Array.from(m.primitive(0, [256, 0, 0]).positions.slice(0, 3))).toEqual([0, 0, 0]);
+  });
+});
