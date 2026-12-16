@@ -3,7 +3,9 @@
  * zoom. `?model=<url>` loads any .glb instead; `?still` stops the animation; `?cascades`
  * tints the shadow cascades; `?night` switches to a moonlit night with street lamps and the
  * car's head and tail lights; `?probes` tints surfaces by reflection-probe weight (red the
- * probe, blue the sky); `?env=sky` lights from the sky alone, without the probe; `?offscreen`
+ * probe, blue the sky); `?env=sky` lights from the sky alone, without the probe; `?stress`
+ * scatters 5,000 crates (2 instanced batches) and shows how many the GPU cull keeps,
+ * `?nocull` draws everything; `?offscreen`
  * renders only on request through `window.__capture` (headless smoke test).
  * The wheels spin and steer through their named nodes, as the game will drive them.
  */
@@ -14,6 +16,8 @@ import {
   vehicleLights,
   type Light,
   type ReflectionProbe,
+  cullReference,
+  frustumPlanes,
   findNode,
   initWebGpu,
   loadGltf,
@@ -36,6 +40,8 @@ declare global {
     __error?: string;
     /** Renders one frame offscreen and returns its RGBA pixels (smoke tests). */
     __capture?: (width: number, height: number) => Promise<Uint8Array>;
+    /** GPU vs CPU-reference visible instance counts per culled view (camera, cascades). */
+    __cullStats?: () => Promise<{ total: number; gpu: number[]; cpu: number[] }>;
   }
 }
 window.__frames = 0;
@@ -154,6 +160,83 @@ async function main(): Promise<void> {
         });
       }
   }
+  // `?stress`: crates scattered over 400 x 400 m, all one mesh, drawn as instanced batches.
+  const stressItems: DrawItem[] = [];
+  if (params.has('stress')) {
+    const crate = await loadGltf(
+      writeGlb(
+        {
+          name: 'crate',
+          mesh: { name: 'crate', primitives: [box(0, 0.5, 0, 0.5, 0.5, 0.5, 0), box(0, 1.05, 0, 0.3, 0.05, 0.3, 1)] },
+        },
+        [
+          {
+            name: 'wood',
+            baseColor: [0.45, 0.3, 0.16, 1],
+            metallic: 0,
+            roughness: 0.8,
+            emissive: [0, 0, 0],
+            clearcoat: 0,
+            clearcoatRoughness: 0,
+          },
+          {
+            name: 'lid',
+            baseColor: [0.2, 0.35, 0.5, 1],
+            metallic: 0.6,
+            roughness: 0.4,
+            emissive: [0, 0, 0],
+            clearcoat: 0,
+            clearcoatRoughness: 0,
+          },
+        ],
+      ),
+    );
+    const crateModel = await renderer.createModel(crate);
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 5000; i++) {
+      const root = mat4();
+      const x = rnd() * 400 - 200;
+      const z = rnd() * 400 - 200;
+      if (Math.abs(x) < 4 && Math.abs(z) < 5) continue;
+      const a = rnd() * Math.PI * 2;
+      const s = 0.6 + rnd() * 0.8;
+      root.set([
+        Math.cos(a) * s,
+        0,
+        -Math.sin(a) * s,
+        0,
+        0,
+        s,
+        0,
+        0,
+        Math.sin(a) * s,
+        0,
+        Math.cos(a) * s,
+        0,
+        x,
+        -0.53,
+        z,
+        1,
+      ]);
+      stressItems.push({ model: crateModel, matrices: worldMatrices(crate, root), inProbes: false });
+    }
+  }
+  renderer.gpuCulling = !params.has('nocull');
+  let cullText = '';
+  // GPU visible counts against the CPU reference of the same frame (camera and cascades).
+  window.__cullStats = async () => {
+    const gpuStats = await renderer.cullStats();
+    const cpu = renderer.cullViews.map(
+      (m) =>
+        cullReference(
+          renderer.batchInstances.map((instances) => ({ key: 0, instances, offset: 0 })),
+          renderer.spheres,
+          frustumPlanes(m),
+        ).flat().length,
+    );
+    return { total: gpuStats.total, gpu: gpuStats.visible, cpu };
+  };
   const sceneLights = () => (night ? [...lampLights, ...vehicleLights(car, carItem.matrices)] : []);
 
   const wheels = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']
@@ -206,9 +289,13 @@ async function main(): Promise<void> {
     gpu.resize();
     camera.update(canvas.width / canvas.height);
     renderer.lights = sceneLights();
-    renderer.render(gpu.context.getCurrentTexture(), camera, [groundItem, carItem, ...lampItems]);
+    renderer.render(gpu.context.getCurrentTexture(), camera, [groundItem, carItem, ...lampItems, ...stressItems]);
     window.__frames++;
-    hud.textContent = `Meridian Drive renderer sandbox · ${canvas.width}x${canvas.height} · ${fps.toFixed(0)} fps · drag to orbit, scroll to zoom`;
+    if (stressItems.length && window.__frames % 30 === 0)
+      void renderer.cullStats().then((s) => {
+        cullText = ` · drawn ${s.visible[0]} / ${s.total} instances${renderer.gpuCulling ? '' : ' (culling off)'}`;
+      });
+    hud.textContent = `Meridian Drive renderer sandbox · ${canvas.width}x${canvas.height} · ${fps.toFixed(0)} fps${cullText} · drag to orbit, scroll to zoom`;
     requestAnimationFrame(frame);
   };
   // `?offscreen` skips the canvas loop: headless test browsers can't present WebGPU canvases.

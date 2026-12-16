@@ -3,6 +3,7 @@
  * cascade), the depth-only pipeline with slope-scaled bias, per-cascade light matrices, and
  * the comparison sampler the PBR shader filters with (PCF).
  */
+import { DRAW_LIST_WGSL } from './cull-pass.ts';
 import { CascadeCache, DEFAULT_SHADOW_SETTINGS, type Cascade, type ShadowSettings } from './shadows.ts';
 import type { CameraFrustum } from './shadows.ts';
 import type { Vec3 } from './math.ts';
@@ -11,12 +12,12 @@ const LIGHT_STRIDE = 256;
 
 const SHADOW_WGSL = /* wgsl */ `
 @group(0) @binding(0) var<uniform> lightViewProj: mat4x4f;
-struct Draw { model: mat4x4f };
-@group(1) @binding(0) var<uniform> draw: Draw;
+${DRAW_LIST_WGSL}
 
 @vertex
-fn vs(@location(0) position: vec3f) -> @builtin(position) vec4f {
-  return lightViewProj * draw.model * vec4f(position, 1.0);
+fn vs(@location(0) position: vec3f, @builtin(instance_index) i: u32) -> @builtin(position) vec4f {
+  let inst = instances[visible[drawBatch.offset + i]];
+  return lightViewProj * inst.model * vec4f(position, 1.0);
 }
 `;
 

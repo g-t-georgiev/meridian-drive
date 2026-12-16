@@ -1,4 +1,5 @@
 /** WGSL sources. Kept as strings so the package needs no bundler plugin. */
+import { DRAW_LIST_WGSL } from './cull-pass.ts';
 import { IBL_WGSL } from './ibl-gpu.ts';
 import { CLUSTER_WGSL } from './light-pass.ts';
 
@@ -34,17 +35,9 @@ ${CLUSTER_WGSL}
 @group(3) @binding(0) var<storage, read> lights: array<Light>;
 @group(3) @binding(1) var<storage, read> clusterGrid: array<vec2u>;
 @group(3) @binding(2) var<storage, read> clusterLights: array<u32>;
-struct Draw {
-  model: mat4x4f,
-  normalMatrix: mat4x4f,
-  baseColor: vec4f,
-  emissive: vec4f,
-  // x metallic, y roughness, z clearcoat, w clearcoat roughness
-  surface: vec4f,
-  // x normal scale, y occlusion strength
-  maps: vec4f,
-};
-@group(1) @binding(0) var<uniform> draw: Draw;
+${DRAW_LIST_WGSL}
+// The fragment's instance (its material factors), loaded at the top of fs.
+var<private> draw: Instance;
 
 // Material textures (TEXTURE_SLOTS order). Empty slots hold 1x1 defaults.
 @group(2) @binding(0) var baseColorTex: texture_2d<f32>;
@@ -64,6 +57,7 @@ struct VsOut {
   @location(1) normal: vec3f,
   @location(2) uv: vec2f,
   @location(3) tangent: vec4f,
+  @location(4) @interpolate(flat) instance: u32,
 };
 
 @vertex
@@ -72,12 +66,17 @@ fn vs(
   @location(1) normal: vec3f,
   @location(2) uv: vec2f,
   @location(3) tangent: vec4f,
+  @builtin(instance_index) instanceIndex: u32,
 ) -> VsOut {
   var out: VsOut;
-  let world = draw.model * vec4f(position, 1.0);
+  // The batch's visible list (filled by the cull pass) maps instance_index to the instance.
+  let id = visible[drawBatch.offset + instanceIndex];
+  let inst = instances[id];
+  out.instance = id;
+  let world = inst.model * vec4f(position, 1.0);
   out.worldPos = world.xyz;
-  out.normal = normalize((draw.normalMatrix * vec4f(normal, 0.0)).xyz);
-  out.tangent = vec4f((draw.model * vec4f(tangent.xyz, 0.0)).xyz, tangent.w);
+  out.normal = normalize((inst.normalMatrix * vec4f(normal, 0.0)).xyz);
+  out.tangent = vec4f((inst.model * vec4f(tangent.xyz, 0.0)).xyz, tangent.w);
   out.uv = uv;
   out.position = frame.viewProj * world;
   return out;
@@ -191,6 +190,7 @@ fn clusterOf(fragXY: vec2f, depth: f32) -> i32 {
 
 @fragment
 fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  draw = instances[in.instance];
   // Sample everything up front (uniform control flow).
   let baseTexel = textureSample(baseColorTex, baseColorSmp, in.uv);
   let mr = textureSample(metalRoughTex, metalRoughSmp, in.uv);

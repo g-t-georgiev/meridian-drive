@@ -18,3 +18,5 @@ export * from './light-pass.ts';
 export * from './vehicle-lights.ts';
 export * from './ibl.ts';
 export * from './ibl-gpu.ts';
+export * from './culling.ts';
+export * from './cull-pass.ts';
