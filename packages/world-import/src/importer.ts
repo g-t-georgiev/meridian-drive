@@ -1,8 +1,9 @@
-import type { ElevationSource } from './elevation.ts';
+import { FlatElevation, type ElevationSource } from './elevation.ts';
 import { extractAreas, extractBuildings, extractFootpaths, type Area, type Building } from './features.ts';
 import { buildRoadGraph, connectedComponents, type RoadGraph } from './graph.ts';
 import { parseOsm, type LatLon, type OsmDocument } from './osm.ts';
 import { LocalProjection, type Vec2 } from './projection.ts';
+import { attributionFor, type DatasetCredit, type DatasetId } from './provenance.ts';
 import { SCHEMA_VERSION } from './schema.ts';
 import { centroid, splitByTiles, tileKey, TILE_SIZE } from './tiles.ts';
 
@@ -31,7 +32,14 @@ export interface WorldManifest {
   origin: LatLon;
   tileSize: number;
   heightRes: number;
-  source: { osm: string; elevation: string; attribution: string };
+  source: {
+    osm: string;
+    elevation: string;
+    /** One line to show in the game, built from `datasets`. */
+    attribution: string;
+    /** Every dataset this world was built from, with its licence and credit line. */
+    datasets: DatasetCredit[];
+  };
   bounds: { minX: number; minZ: number; maxX: number; maxZ: number };
   tiles: { key: string; tx: number; tz: number; roads: number; buildings: number }[];
   stats: Record<string, number>;
@@ -51,6 +59,8 @@ export interface ImportOptions {
   elevation: ElevationSource;
   elevationLabel: string;
   osmLabel: string;
+  /** Datasets the inputs came from (default: OSM and the terrain tiles; OSM alone for flat ground). */
+  datasets?: DatasetId[];
 }
 
 export interface ImportResult {
@@ -182,7 +192,7 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
     source: {
       osm: opts.osmLabel,
       elevation: opts.elevationLabel,
-      attribution: '© OpenStreetMap contributors (ODbL); elevation: AWS Terrain Tiles (USGS 3DEP, SRTM and others)',
+      ...credits(opts.datasets ?? (opts.elevation instanceof FlatElevation ? ['osm'] : ['osm', 'terrain-tiles'])),
     },
     bounds: {
       minX: Math.min(...keys.map((t) => t.tx * TILE_SIZE)),
@@ -225,4 +235,10 @@ function buildingOut(b: Building, base: number): TileData['buildings'][number] {
 
 function areaOut(a: Area): TileData['areas'][number] {
   return { id: a.id, kind: a.kind, outline: a.outline.map((p) => [r2(p.x), r2(p.z)]) };
+}
+
+/** The attribution step: credit lines and licences of the datasets used, for the manifest. */
+function credits(ids: DatasetId[]): { attribution: string; datasets: DatasetCredit[] } {
+  const { text, datasets } = attributionFor(ids);
+  return { attribution: text, datasets };
 }

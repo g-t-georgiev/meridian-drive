@@ -9,3 +9,4 @@ export * from './importer.ts';
 export * from './preview.ts';
 export * from './ue-export.ts';
 export * from './schema.ts';
+export * from './provenance.ts';

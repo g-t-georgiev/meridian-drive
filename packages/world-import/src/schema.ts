@@ -4,11 +4,13 @@
  * versions newer than they know and step older ones up through `MIGRATIONS`.
  *
  * Version 1 files called the field `format` and used array positions as road and junction
- * ids. Version 2 has stable ids (see graph.ts).
+ * ids. Version 2 has stable ids (see graph.ts). Version 3 adds the datasets used, with
+ * their licences, to the manifests (`source.datasets`, see provenance.ts).
  */
 import { compareEdgeIds, edgeId, junctionId } from './graph.ts';
+import { attributionFor, type DatasetId } from './provenance.ts';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export type SchemaKind = 'manifest' | 'graph' | 'tile' | 'ue-manifest';
 
@@ -63,15 +65,35 @@ const migrateGraphV1: Migration = (doc) => {
   };
 };
 
+const bump =
+  (to: number): Migration =>
+  (doc) => ({ ...doc, schemaVersion: to });
+
+/** v2 manifests named OSM and the terrain tiles in their attribution text only. */
+const v2Datasets = (attribution: unknown): DatasetId[] =>
+  typeof attribution === 'string' && !/terrain/i.test(attribution) ? ['osm'] : ['osm', 'terrain-tiles'];
+
+const addDatasets: Migration = (doc) => {
+  const source = (doc.source ?? {}) as Json;
+  const { datasets } = attributionFor(v2Datasets(source.attribution));
+  return { ...doc, schemaVersion: 3, source: { ...source, datasets } };
+};
+
+const addUeDatasets: Migration = (doc) => ({
+  ...doc,
+  schemaVersion: 3,
+  datasets: attributionFor(v2Datasets(doc.attribution)).datasets,
+});
+
 const rejectTileV1: Migration = () => {
   throw new SchemaError('tile schema 1 refers to roads by array position, which no longer exists: re-import the world');
 };
 
 export const MIGRATIONS: Record<SchemaKind, Record<number, Migration>> = {
-  manifest: { 1: renameFormat },
-  'ue-manifest': { 1: renameFormat },
-  graph: { 1: migrateGraphV1 },
-  tile: { 1: rejectTileV1 },
+  manifest: { 1: renameFormat, 2: addDatasets },
+  'ue-manifest': { 1: renameFormat, 2: addUeDatasets },
+  graph: { 1: migrateGraphV1, 2: bump(3) },
+  tile: { 1: rejectTileV1, 2: bump(3) },
 };
 
 /** The schema version of a parsed document (`format` in version 1 files). */

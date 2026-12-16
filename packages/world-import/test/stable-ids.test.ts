@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { connectedComponents, edgeId, junctionId } from '../src/graph.ts';
+import { FlatElevation } from '../src/elevation.ts';
 import { HEIGHT_RES, importWorld, type ImportResult } from '../src/importer.ts';
 import type { OsmDocument, OsmWay } from '../src/osm.ts';
 import { LocalProjection } from '../src/projection.ts';
+import { attributionFor, DATA_SOURCES } from '../src/provenance.ts';
 import { contentId, readVersioned, SCHEMA_VERSION, SchemaError } from '../src/schema.ts';
 import { exportUnreal } from '../src/ue-export.ts';
 
@@ -192,7 +194,11 @@ test('every output carries the schema version; readers migrate old and refuse ne
 
   // Version 1 files: `format` and positional ids.
   const v1Manifest = { format: 1, name: 'Old' };
-  assert.deepEqual(readVersioned('manifest', v1Manifest), { schemaVersion: 2, name: 'Old' });
+  assert.deepEqual(readVersioned('manifest', v1Manifest), {
+    schemaVersion: 3,
+    name: 'Old',
+    source: { datasets: attributionFor(['osm', 'terrain-tiles']).datasets },
+  });
   const v1Graph = {
     format: 1,
     junctions: [
@@ -225,4 +231,37 @@ test('content ids are stable and ignore key order', () => {
   assert.equal(a, contentId('g', { at: [1, 2], kind: 'cone' }));
   assert.notEqual(a, contentId('g', { kind: 'cone', at: [1, 3] }));
   assert.match(a, /^g[0-9a-f]{13}$/);
+});
+
+test('manifests credit every dataset used, with its licence', () => {
+  const r = run(elements);
+  assert.deepEqual(
+    r.manifest.source.datasets.map((d) => [d.id, d.licence, d.shareAlike]),
+    [
+      ['osm', 'ODbL-1.0', true],
+      ['terrain-tiles', DATA_SOURCES['terrain-tiles'].licence, false],
+    ],
+  );
+  assert.match(r.manifest.source.attribution, /^© OpenStreetMap contributors; Elevation: Terrain Tiles/);
+  assert.deepEqual(exportUnreal(r, hills).manifest.datasets, r.manifest.source.datasets);
+  // Flat ground uses no elevation data, so it isn't credited.
+  const flat = importWorld({ elements } as OsmDocument, {
+    name: 'Flat',
+    origin,
+    elevation: new FlatElevation(0),
+    elevationLabel: 'flat',
+    osmLabel: 'fixture',
+  });
+  assert.deepEqual(
+    flat.manifest.source.datasets.map((d) => d.id),
+    ['osm'],
+  );
+  // A v2 manifest gains the datasets its attribution named.
+  const v2 = { schemaVersion: 2, source: { attribution: '© OpenStreetMap contributors (ODbL)' } };
+  const migrated = readVersioned<typeof r.manifest>('manifest', v2);
+  assert.equal(migrated.schemaVersion, 3);
+  assert.deepEqual(
+    migrated.source.datasets.map((d) => d.id),
+    ['osm'],
+  );
 });

@@ -2,6 +2,7 @@ import { PNG } from 'pngjs';
 import type { ElevationSource } from './elevation.ts';
 import type { ImportResult } from './importer.ts';
 import { LocalProjection } from './projection.ts';
+import type { DatasetCredit } from './provenance.ts';
 import { SCHEMA_VERSION } from './schema.ts';
 
 /**
@@ -50,6 +51,7 @@ export interface UeExport {
       landscapeLocation: { x: number; y: number; z: number };
     };
     attribution: string;
+    datasets: DatasetCredit[];
   };
   heightmap: Buffer;
   roads: UeRoad[];
@@ -145,6 +147,7 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
         landscapeLocation: { x: cm(minX), y: cm(minZ), z: cm((lo + hi) / 2) },
       },
       attribution: manifest.source.attribution,
+      datasets: manifest.source.datasets,
     },
     heightmap,
     roads,
