@@ -2,6 +2,7 @@ import { PNG } from 'pngjs';
 import type { ElevationSource } from './elevation.ts';
 import type { ImportResult } from './importer.ts';
 import { LocalProjection } from './projection.ts';
+import { SCHEMA_VERSION } from './schema.ts';
 
 /**
  * Unreal Engine export. Unreal is Z-up, left-handed, in centimetres; with X = east and
@@ -13,7 +14,8 @@ import { LocalProjection } from './projection.ts';
 export const UE_LANDSCAPE_SIZES = [505, 1009, 2017, 4033] as const;
 
 export interface UeRoad {
-  edge: number;
+  /** Stable edge id (`w<way>:<split>`), the same as in graph.json. */
+  edge: string;
   roadClass: string;
   lanesForward: number;
   lanesBackward: number;
@@ -31,7 +33,7 @@ export interface UeRoad {
 
 export interface UeExport {
   manifest: {
-    format: 1;
+    schemaVersion: number;
     units: 'cm';
     axes: 'X east, Y south, Z up';
     origin: { lat: number; lon: number };
@@ -125,7 +127,7 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
 
   return {
     manifest: {
-      format: 1,
+      schemaVersion: SCHEMA_VERSION,
       units: 'cm',
       axes: 'X east, Y south, Z up',
       origin: manifest.origin,

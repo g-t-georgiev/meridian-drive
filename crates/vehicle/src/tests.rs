@@ -39,6 +39,22 @@ fn bad_specs_are_rejected() {
 }
 
 #[test]
+fn car_files_are_versioned() {
+    assert_eq!(spec().schema_version, CAR_SCHEMA_VERSION);
+    // A file from before versioning loads as the current version.
+    let mut doc: serde_json::Value = serde_json::from_str(SPEC).unwrap();
+    doc.as_object_mut().unwrap().remove("schema_version");
+    let old = CarSpec::from_json(&doc.to_string()).expect("unversioned file migrates");
+    assert_eq!(old.schema_version, CAR_SCHEMA_VERSION);
+    // A file from a newer build is refused with a clear message.
+    doc["schema_version"] = (CAR_SCHEMA_VERSION + 1).into();
+    let err = CarSpec::from_json(&doc.to_string()).unwrap_err();
+    assert!(err.contains("newer than this build"), "{err}");
+    doc["schema_version"] = "one".into();
+    assert!(CarSpec::from_json(&doc.to_string()).is_err());
+}
+
+#[test]
 fn wire_form_round_trips_exactly() {
     let i = DriverInput { throttle: 0.731, brake: 0.0, steer: -0.42, handbrake: 1.0, shift: 1 };
     let q = i.quantized();

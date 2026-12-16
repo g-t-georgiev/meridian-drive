@@ -15,7 +15,7 @@ pub mod surface;
 
 pub use input::DriverInput;
 pub use math::{Quat, Vec3};
-pub use spec::CarSpec;
+pub use spec::{CAR_SCHEMA_VERSION, CarSpec};
 pub use surface::{Surface, Weather};
 
 use spec::MagicFormula;

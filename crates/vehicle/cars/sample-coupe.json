@@ -1,4 +1,5 @@
 {
+  "schema_version": 1,
   "id": "sample-coupe",
   "name": "Sample coupe (placeholder numbers, RWD sports coupe class)",
   "mass": 1450,

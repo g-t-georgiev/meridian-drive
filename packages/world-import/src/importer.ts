@@ -3,9 +3,8 @@ import { extractAreas, extractBuildings, extractFootpaths, type Area, type Build
 import { buildRoadGraph, connectedComponents, type RoadGraph } from './graph.ts';
 import { parseOsm, type LatLon, type OsmDocument } from './osm.ts';
 import { LocalProjection, type Vec2 } from './projection.ts';
+import { SCHEMA_VERSION } from './schema.ts';
 import { centroid, splitByTiles, tileKey, TILE_SIZE } from './tiles.ts';
-
-export const FORMAT_VERSION = 1;
 
 /** Heightfield samples per tile side (65 = 64 cells of 4 m on a 256 m tile, shared borders). */
 export const HEIGHT_RES = 65;
@@ -14,19 +13,20 @@ type P3 = [number, number, number];
 type P2 = [number, number];
 
 export interface TileData {
-  format: number;
+  schemaVersion: number;
   tx: number;
   tz: number;
   /** Ground heights, row-major from the tile's -x,-z corner, HEIGHT_RES x HEIGHT_RES, metres. */
   heights: number[];
-  roads: { edge: number; points: P3[] }[];
-  footpaths: { id: number; kind: string; points: P3[] }[];
+  /** Pieces of graph edges, by stable edge id. */
+  roads: { edge: string; points: P3[] }[];
+  footpaths: { id: string; kind: string; points: P3[] }[];
   buildings: { id: string; kind: string; base: number; height: number; outline: P2[] }[];
   areas: { id: string; kind: string; outline: P2[] }[];
 }
 
 export interface WorldManifest {
-  format: number;
+  schemaVersion: number;
   name: string;
   origin: LatLon;
   tileSize: number;
@@ -38,8 +38,8 @@ export interface WorldManifest {
 }
 
 export interface GraphFile {
-  format: number;
-  junctions: { id: number; osmNode: number; pos: P3; edges: number[] }[];
+  schemaVersion: number;
+  junctions: { id: string; osmNode: number; pos: P3; edges: string[] }[];
   edges: (Omit<RoadGraph['edges'][number], 'points'> & { points: P3[] })[];
 }
 
@@ -72,16 +72,24 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
   // Roads: graph over the whole extract, then drop edges entirely outside the area.
   const graph = buildRoadGraph(osm.ways, proj);
   const keepEdges = graph.edges.filter((e) => e.points.some(inside));
-  const buildings = extractBuildings(osm.ways, osm.relations, proj).filter((b) => inside(centroid(b.outline)));
-  const areas = extractAreas(osm.ways, osm.relations, proj).filter((a) => a.outline.some(inside));
-  const footpaths = extractFootpaths(osm.ways, proj).filter((f) => f.points.some(inside));
+  // Sorted by id so the output doesn't depend on the order of the input.
+  const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const buildings = extractBuildings(osm.ways, osm.relations, proj)
+    .filter((b) => inside(centroid(b.outline)))
+    .sort(byId);
+  const areas = extractAreas(osm.ways, osm.relations, proj)
+    .filter((a) => a.outline.some(inside))
+    .sort(byId);
+  const footpaths = extractFootpaths(osm.ways, proj)
+    .filter((f) => f.points.some(inside))
+    .sort(byId);
 
   const tiles = new Map<string, TileData>();
   const tile = (tx: number, tz: number): TileData => {
     const key = tileKey(tx, tz);
     let t = tiles.get(key);
     if (!t) {
-      t = { format: FORMAT_VERSION, tx, tz, heights: [], roads: [], footpaths: [], buildings: [], areas: [] };
+      t = { schemaVersion: SCHEMA_VERSION, tx, tz, heights: [], roads: [], footpaths: [], buildings: [], areas: [] };
       tiles.set(key, t);
     }
     return t;
@@ -105,7 +113,7 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
     return pts.map((p, i) => ({ ...p, y: y0 + (y1 - y0) * (total ? acc[i] / total : 0) }));
   };
 
-  const edgeHeights = new Map<number, H[]>();
+  const edgeHeights = new Map<string, H[]>();
   for (const e of keepEdges) {
     const pts = withHeights(e.points, e.bridge || e.tunnel);
     edgeHeights.set(e.id, pts);
@@ -152,7 +160,7 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
   const keys = [...tiles.values()].sort((a, b) => a.tz - b.tz || a.tx - b.tx);
   const usedJunctions = new Set(keepEdges.flatMap((e) => [e.from, e.to]));
   const graphFile: GraphFile = {
-    format: FORMAT_VERSION,
+    schemaVersion: SCHEMA_VERSION,
     junctions: graph.junctions
       .filter((j) => usedJunctions.has(j.id))
       .map((j) => ({
@@ -166,7 +174,7 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
 
   const components = connectedComponents({ junctions: graph.junctions, edges: keepEdges });
   const manifest: WorldManifest = {
-    format: FORMAT_VERSION,
+    schemaVersion: SCHEMA_VERSION,
     name: opts.name,
     origin: opts.origin,
     tileSize: TILE_SIZE,

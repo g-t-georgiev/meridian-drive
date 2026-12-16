@@ -10,7 +10,7 @@
 
 - **One control path.** Players, AI racers, traffic, network peers and replays all produce `DriverInput`. It is quantised to a 6-byte wire form before use, so a replay or a peer reproduces the run exactly.
 - **Engine-agnostic vehicle.** `physics-core` hands the vehicle a `ChassisState` and a `ChassisQuery` (suspension ray casts) and applies the forces it returns. A cheaper far-traffic model can sit behind the same interface later.
-- **Car data** lives in JSON (`vehicle/cars/*.json`), SI units, car frame Y up, +Z forward, +X left (glTF), origin at the centre of mass. Wheel names match the `wheel_FL`.. nodes of the model. `overrides` holds per-engine extras (for example an `unreal` block) and is ignored here.
+- **Car data** lives in JSON (`vehicle/cars/*.json`) with a `schema_version` (`CAR_SCHEMA_VERSION`, now 1; `spec::migrate` steps older files up, newer ones are refused), SI units, car frame Y up, +Z forward, +X left (glTF), origin at the centre of mass. Wheel names match the `wheel_FL`.. nodes of the model. `overrides` holds per-engine extras (for example an `unreal` block) and is ignored here.
 - **Determinism.** Rapier's `enhanced-determinism`, `libm` for trig, no fast-math, fixed substeps. CI runs a reference scenario natively and in WASM and requires the same state hash.
 
 ## Commands

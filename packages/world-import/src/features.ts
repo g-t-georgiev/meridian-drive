@@ -17,7 +17,8 @@ export interface Area {
 }
 
 export interface Footpath {
-  id: number;
+  /** `w<osm way id>`. */
+  id: string;
   kind: FootClass;
   points: Vec2[];
 }
@@ -112,7 +113,7 @@ export function extractFootpaths(ways: OsmWay[], proj: LocalProjection): Footpat
   for (const w of ways) {
     const kind = footClassOf(w.tags);
     if (!kind || w.tags?.area === 'yes') continue;
-    out.push({ id: w.id, kind, points: w.geometry.map((g) => proj.project(g)) });
+    out.push({ id: `w${w.id}`, kind, points: w.geometry.map((g) => proj.project(g)) });
   }
   return out;
 }
