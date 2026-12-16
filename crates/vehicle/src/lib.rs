@@ -9,12 +9,14 @@
 //! position passed in is the centre of mass.
 
 pub mod assists;
+pub mod differential;
 pub mod input;
 pub mod math;
 pub mod spec;
 pub mod surface;
 
 pub use assists::{AssistActivity, AssistLevel, AssistLevels, AssistOutput, Assists};
+pub use differential::{DiffKind, DifferentialSpec, Driveline};
 pub use input::DriverInput;
 pub use math::{Quat, Vec3};
 pub use spec::{CAR_SCHEMA_VERSION, CarSpec, MAX_WHEEL_NAME, MAX_WHEELS};
@@ -89,6 +91,10 @@ pub struct WheelState {
     pub slip_angle: f32,
     /// N
     pub load: f32,
+    /// Drive torque the differential sent to this wheel on the last substep, N·m.
+    pub drive_torque: f32,
+    /// Longitudinal tyre force on the last substep, N (positive pushes the car forward).
+    pub long_force: f32,
     pub surface: u8,
     /// World-space wheel centre.
     pub center: Vec3,
@@ -128,6 +134,7 @@ pub struct Vehicle {
     road_radius: f32,
     /// Indices of the driven wheels (kept so a step allocates nothing).
     driven: Vec<usize>,
+    driveline: Driveline,
 }
 
 impl Vehicle {
@@ -139,9 +146,11 @@ impl Vehicle {
         // Per wheel a tyre force and possibly an anti-roll force, plus aero.
         let forces = Vec::with_capacity(spec.wheels.len() * 2 + 1);
         let spec_assists = spec.assists;
+        let driveline = Driveline::new(&spec);
         Self {
             road_radius,
             driven,
+            driveline,
             spec,
             wheels,
             drivetrain: DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() },
@@ -199,7 +208,18 @@ impl Vehicle {
         let throttle = assist.throttle;
         self.drivetrain.throttle = throttle;
         self.drivetrain.brake = brake;
-        let wheel_torque = self.engine_torque(throttle, dt);
+        let input_torque = self.engine_torque(throttle, dt);
+        let mut drive = [0.0f32; MAX_WHEELS];
+        {
+            let (mut spin, mut inertia, mut reaction) =
+                ([0.0f32; MAX_WHEELS], [1.0f32; MAX_WHEELS], [0.0f32; MAX_WHEELS]);
+            for (i, (w, ws)) in self.wheels.iter().zip(&self.spec.wheels).enumerate() {
+                spin[i] = w.spin_rate;
+                inertia[i] = ws.inertia;
+                reaction[i] = w.long_force * ws.radius;
+            }
+            self.driveline.split(&self.spec.differentials, input_torque, (&spin, &inertia, &reaction), dt, &mut drive);
+        }
 
         // Steering, rate-limited.
         let max_steer = self.spec.steering.max_angle_deg.to_radians();
@@ -227,12 +247,14 @@ impl Vehicle {
                 state.in_contact = false;
                 state.compression = 0.0;
                 state.load = 0.0;
+                state.long_force = 0.0;
                 state.center = mount - up * ws.suspension.rest_length;
                 // Free wheel: drive and brakes act on spin only.
                 let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share * assist.brake_scale[i]
                     + assist.extra_brake[i]
                     + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 };
-                let drive_t = if ws.drive { wheel_torque } else { 0.0 };
+                let drive_t = drive[i];
+                state.drive_torque = drive_t;
                 state.spin_rate += drive_t / ws.inertia * dt;
                 apply_brake(&mut state.spin_rate, brake_t / ws.inertia * dt);
                 state.spin_angle = wrap(state.spin_angle + state.spin_rate * dt);
@@ -272,7 +294,8 @@ impl Vehicle {
 
             let peak = mu * load;
             let fy_raw = -peak * magic(&self.spec.tyre.lateral, slip_angle, sp.stiffness);
-            let drive_t = if ws.drive { wheel_torque } else { 0.0 };
+            let drive_t = drive[i];
+            state.drive_torque = drive_t;
             let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share * assist.brake_scale[i]
                 + assist.extra_brake[i]
                 + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 };
@@ -294,6 +317,7 @@ impl Vehicle {
                 fx_sum += fx;
             }
             let fx = fx_sum / WHEEL_ITERATIONS as f32;
+            state.long_force = fx;
             state.slip_ratio = slip_ratio;
             let total = (fx * fx + fy_raw * fy_raw).sqrt();
             let fy = if total > peak && total > 0.0 { fy_raw * peak / total } else { fy_raw };
@@ -350,7 +374,7 @@ impl Vehicle {
         }
     }
 
-    /// Engine speed from the driven wheels, and the torque each driven wheel receives.
+    /// Engine speed from the driven wheels, and the torque into the differentials.
     fn engine_torque(&mut self, throttle: f32, dt: f32) -> f32 {
         let ratio = self.total_ratio();
         let e = &self.spec.engine;
@@ -372,7 +396,7 @@ impl Vehicle {
         let engine_spin = avg_spin * ratio;
         let braking = (1.0 - throttle) * e.engine_brake * above_idle * if engine_spin > 0.0 { 1.0 } else { -1.0 };
         let engine = drive - braking;
-        engine * ratio * self.spec.gearbox.efficiency / driven.len() as f32
+        engine * ratio * self.spec.gearbox.efficiency
     }
 
     fn update_gearbox(&mut self, dt: f32, input: &DriverInput, speed: f32) {

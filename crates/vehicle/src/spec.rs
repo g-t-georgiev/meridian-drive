@@ -38,6 +38,9 @@ pub struct CarSpec {
     /// N/m of compression difference, per axle (front, rear).
     #[serde(default)]
     pub anti_roll: [f32; 2],
+    /// Axle and centre differentials (open everywhere if missing).
+    #[serde(default)]
+    pub differentials: crate::DifferentialSpec,
     /// Driver assists the car ships with (all off if missing); changeable at runtime.
     #[serde(default)]
     pub assists: crate::AssistLevels,
@@ -208,6 +211,15 @@ impl CarSpec {
         }
         if self.engine.torque_curve.len() < 2 || self.engine.torque_curve.windows(2).any(|w| w[1][0] <= w[0][0]) {
             return Err("torque_curve needs two or more points with rising rpm".into());
+        }
+        let d = &self.differentials;
+        for kind in [d.front, d.rear, d.centre] {
+            kind.validate()?;
+        }
+        if let Some(s) = d.front_share
+            && !(0.0..=1.0).contains(&s)
+        {
+            return Err("differentials.front_share must be in 0..1".into());
         }
         for w in &self.wheels {
             if w.name.is_empty() || w.name.len() > MAX_WHEEL_NAME || w.name.contains('\0') {
