@@ -146,3 +146,172 @@ fn conversions_round_trip_through_the_abi() {
     let q = MvQuat { x: 0.0, y: 0.247_404, z: 0.0, w: 0.968_912 };
     assert_eq!(mv_ue_quat_from(mv_ue_quat(q)), q);
 }
+
+/// A host that owns the chassis body: semi-implicit Euler on the returned force and torque
+/// at its own rate, flat ground at y = 0, driving through the ABI.
+struct Host {
+    h: *mut MvVehicle,
+    s: ChassisState,
+    mass: f32,
+    inertia: Vec3,
+    queries: [MvWheelQuery; 8],
+    contacts: [MvWheelContact; 8],
+}
+
+impl Host {
+    fn new() -> Self {
+        let h = create();
+        let mut mp = MvMassProperties { size: sz::<MvMassProperties>(), ..Default::default() };
+        assert_eq!(unsafe { mv_vehicle_mass_properties(h, &mut mp) }, MV_OK);
+        Host {
+            h,
+            s: start(),
+            mass: mp.mass,
+            inertia: v(mp.inertia),
+            queries: [MvWheelQuery { size: sz::<MvWheelQuery>(), ..Default::default() }; 8],
+            contacts: [MvWheelContact { size: sz::<MvWheelContact>(), ..Default::default() }; 8],
+        }
+    }
+
+    fn tick(&mut self, throttle: f32, brake: f32, handbrake: f32, dt: f32) {
+        let input = MvInput { size: sz::<MvInput>(), throttle, brake, steer: 0.0, handbrake, shift: 0 };
+        let state = mv_state(&self.s);
+        let mut n = 0;
+        let mut r = MvStepResult { size: sz::<MvStepResult>(), ..Default::default() };
+        unsafe {
+            assert_eq!(mv_vehicle_set_input(self.h, &input), MV_OK);
+            assert_eq!(mv_vehicle_wheel_queries(self.h, &state, self.queries.as_mut_ptr(), 8, &mut n), MV_OK);
+            for i in 0..n as usize {
+                let q = self.queries[i];
+                let c = &mut self.contacts[i];
+                c.hit = 0;
+                if let Some(d) = ground_cast(v(q.start), v(q.direction), q.length) {
+                    c.hit = 1;
+                    c.position = mv(v(q.start) + v(q.direction) * d);
+                    c.normal = MvVec3 { x: 0.0, y: 1.0, z: 0.0 };
+                    c.distance = d;
+                }
+            }
+            assert_eq!(mv_vehicle_set_contacts(self.h, self.contacts.as_ptr(), n), MV_OK);
+            assert_eq!(mv_vehicle_step(self.h, &state, dt, &mut r), MV_OK);
+        }
+        let g = Vec3::new(0.0, -9.81, 0.0);
+        meridian_vehicle::forces::integrate(&mut self.s, v(r.force), v(r.torque), self.mass, self.inertia, g, dt);
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        unsafe { mv_vehicle_destroy(self.h) };
+    }
+}
+
+/// Measurements of one run: resting height, bounce amplitude in seconds 2-3 and 4-5 of
+/// sitting parked, 0-100 km/h time, then time and distance braking to a stop.
+#[derive(Debug)]
+struct Run {
+    rest: f32,
+    bounce_early: f32,
+    bounce_late: f32,
+    zero_to_100: f32,
+    stop_time: f32,
+    stop_distance: f32,
+}
+
+const KMH_100: f32 = 100.0 / 3.6;
+
+/// Drives a scripted run with `tick(throttle, brake, handbrake)` stepping `dt` and
+/// `state()` reading the chassis.
+fn measure(dt: f32, mut tick: impl FnMut(f32, f32, f32), state: impl Fn() -> ChassisState) -> Run {
+    let span = |from: f32, to: f32, ys: &[(f32, f32)]| {
+        let w: Vec<f32> = ys.iter().filter(|(t, _)| (from..to).contains(t)).map(|p| p.1).collect();
+        w.iter().cloned().fold(f32::MIN, f32::max) - w.iter().cloned().fold(f32::MAX, f32::min)
+    };
+    let mut ys = Vec::new();
+    let mut t = 0.0;
+    while t < 5.0 {
+        tick(0.0, 0.0, 1.0);
+        t += dt;
+        ys.push((t, state().position.y));
+    }
+    let rest = state().position.y;
+    let start = t;
+    while state().linvel.z < KMH_100 && t - start < 20.0 {
+        tick(1.0, 0.0, 0.0);
+        t += dt;
+    }
+    let zero_to_100 = t - start;
+    let (brake_t, brake_z) = (t, state().position.z);
+    while state().linvel.z > 0.5 && t - brake_t < 20.0 {
+        tick(0.0, 1.0, 0.0);
+        t += dt;
+    }
+    Run {
+        rest,
+        bounce_early: span(2.0, 3.0, &ys),
+        bounce_late: span(4.0, 5.0, &ys),
+        zero_to_100,
+        stop_time: t - brake_t,
+        stop_distance: state().position.z - brake_z,
+    }
+}
+
+fn native_run() -> Run {
+    use physics_core::{Simulation, TICK_RATE};
+    use std::cell::RefCell;
+    let sim = RefCell::new(Simulation::new());
+    sim.borrow_mut().add_ground(2000.0, vehicle::Surface::Asphalt);
+    let spec = vehicle::CarSpec::from_json(SAMPLE_CAR).unwrap();
+    let car = sim.borrow_mut().spawn_car(spec, [0.0, 0.6, 0.0], 0.0);
+    measure(
+        1.0 / TICK_RATE as f32,
+        |throttle, brake, handbrake| {
+            let mut s = sim.borrow_mut();
+            s.set_input(car, vehicle::DriverInput { throttle, brake, steer: 0.0, handbrake, shift: 0 });
+            s.step();
+        },
+        || sim.borrow().chassis(car).unwrap(),
+    )
+}
+
+fn host_run(hz: f32) -> Run {
+    let host = std::cell::RefCell::new(Host::new());
+    measure(1.0 / hz, |a, b, c| host.borrow_mut().tick(a, b, c, 1.0 / hz), || host.borrow().s)
+}
+
+#[test]
+fn host_steps_at_30_60_and_120_hz_match_the_native_reference() {
+    let native = native_run();
+    eprintln!("native 120/360 Hz: {native:?}");
+    let rel = |a: f32, b: f32| (a - b).abs() / b;
+    for hz in [120.0, 60.0, 30.0] {
+        let r = host_run(hz);
+        eprintln!("host {hz} Hz: {r:?}");
+        // Parked: settled, not ringing, at the same ride height.
+        assert!(r.bounce_late <= r.bounce_early + 1e-5 && r.bounce_late < 1e-3, "{hz} Hz bounce {r:?}");
+        assert!((r.rest - native.rest).abs() < 0.01, "{hz} Hz ride height {} vs {}", r.rest, native.rest);
+        // Performance within 5 % of the native model.
+        assert!(rel(r.zero_to_100, native.zero_to_100) < 0.05, "{hz} Hz 0-100 {r:?} vs {native:?}");
+        assert!(rel(r.stop_distance, native.stop_distance) < 0.05, "{hz} Hz braking {r:?} vs {native:?}");
+        assert!(rel(r.stop_time, native.stop_time) < 0.05, "{hz} Hz braking time {r:?} vs {native:?}");
+    }
+    // Below the supported range, for the record (`cargo test -- --nocapture`).
+    for hz in [20.0, 15.0] {
+        eprintln!("host {hz} Hz (unsupported): {:?}", host_run(hz));
+    }
+}
+
+#[test]
+fn mass_properties_describe_the_body_to_build() {
+    let h = create();
+    let mut mp = MvMassProperties { size: sz::<MvMassProperties>(), ..Default::default() };
+    assert_eq!(unsafe { mv_vehicle_mass_properties(h, &mut mp) }, MV_OK);
+    assert_eq!(mp.mass, 1450.0);
+    assert_eq!(mp.half_extents, MvVec3 { x: 0.9, y: 0.4, z: 2.2 });
+    // The box sits 0.15 m above the centre of mass.
+    assert_eq!(mp.collider_offset, MvVec3 { x: 0.0, y: 0.15, z: 0.0 });
+    // Box inertia: m (b² + c²) / 12 with full extents.
+    let i = |a: f32, b: f32| 1450.0 * ((2.0 * a).powi(2) + (2.0 * b).powi(2)) / 12.0;
+    assert!((mp.inertia.y - i(0.9, 2.2)).abs() < 1e-2);
+    unsafe { mv_vehicle_destroy(h) };
+}

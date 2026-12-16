@@ -29,7 +29,9 @@ Coordinates follow the project-wide convention in [`crates/coords`](../../crates
 
 - `manifest.json`: cm, axes, origin lat/lon,
   heightmap size, extent, min/max height, and the landscape scale and location that
-  reproduce it exactly.
+  reproduce it exactly. Unreal places pixel (column c, row r) of value v at
+  `X = location.x + c * scale.x`, `Y = location.y + r * scale.y`,
+  `Z = location.z + (v - 32768) * scale.z / 128`. `landscapeLocation` is the min corner (`extent.minX`, `extent.minY`), the north-east corner of the area. A test round-trips a sloped terrain through these formulas.
 - `heightmap.png`: 16-bit grayscale at a landscape size (505, 1009, 2017 or 4033 px, about 1 m per sample). Columns run along Unreal X (south), rows along Unreal Y (west): row 0 is the east edge, column 0 the north edge.
 - `roads.json`: one polyline per road edge, per-point Z, width, lanes, class, surface, bridge/tunnel/layer. `graph.json` stays the routing source.
 - `buildings.json`: footprints in cm with base Z and height (the axis map mirrors, so outlines are clockwise seen from above in Unreal).

@@ -15,7 +15,7 @@ pub mod surface;
 
 pub use input::DriverInput;
 pub use math::{Quat, Vec3};
-pub use spec::{CAR_SCHEMA_VERSION, CarSpec};
+pub use spec::{CAR_SCHEMA_VERSION, CarSpec, MAX_WHEELS};
 pub use surface::{Surface, Weather};
 
 use spec::MagicFormula;
@@ -190,7 +190,7 @@ impl Vehicle {
 
         let air = if self.weather.air_density > 0.0 { self.weather.air_density } else { 1.225 };
         let n = self.spec.wheels.len();
-        let mut compressions = [0.0f32; 8];
+        let mut compressions = [0.0f32; MAX_WHEELS];
 
         for i in 0..n {
             let ws = &self.spec.wheels[i];
@@ -221,7 +221,7 @@ impl Vehicle {
             };
 
             let compression = (reach - hit.distance).clamp(0.0, ws.suspension.rest_length * 2.0);
-            compressions[i.min(7)] = compression;
+            compressions[i] = compression;
             let contact = mount - up * hit.distance;
             state.in_contact = true;
             state.compression = compression;
@@ -300,7 +300,7 @@ impl Vehicle {
                 }
             }
             if let (Some(l), Some(rr)) = (left, right) {
-                let f = (compressions[l.min(7)] - compressions[rr.min(7)]) * k;
+                let f = (compressions[l] - compressions[rr]) * k;
                 for (i, sign) in [(l, 1.0f32), (rr, -1.0)] {
                     if self.wheels[i].in_contact {
                         let p = self.wheels[i].center - up * self.spec.wheels[i].radius;

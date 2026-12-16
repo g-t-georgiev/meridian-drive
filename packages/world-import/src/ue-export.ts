@@ -88,7 +88,7 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
   }
   if (hi - lo < 1) hi = lo + 1;
 
-  // 16-bit grayscale PNG, big-endian samples; row 0 is the east (min Unreal Y) edge, column 0 the north.
+  // 16-bit grayscale PNG; row 0 is the east (min Unreal Y) edge, column 0 the north.
   const png = new PNG({
     width: size,
     height: size,
@@ -97,9 +97,11 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
     inputColorType: 0,
     inputHasAlpha: false,
   });
+  // pngjs takes 16-bit samples little-endian (native) and writes them big-endian as PNG
+  // requires; handing it big-endian bytes byte-swapped every height.
   const data = Buffer.alloc(size * size * 2);
   for (let k = 0; k < heights.length; k++) {
-    data.writeUInt16BE(Math.round(((heights[k] - lo) / (hi - lo)) * 65535), k * 2);
+    data.writeUInt16LE(Math.round(((heights[k] - lo) / (hi - lo)) * 65535), k * 2);
   }
   png.data = data;
   const heightmap = PNG.sync.write(png, { bitDepth: 16, colorType: 0, inputColorType: 0, inputHasAlpha: false });

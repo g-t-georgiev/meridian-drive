@@ -12,7 +12,8 @@
 //! Nothing here allocates after `new`.
 
 use vehicle::{
-    CarSpec, ChassisQuery, ChassisState, DriverInput, GroundHit, Quat, Surface, SuspensionRay, Vec3, Vehicle,
+    CarSpec, ChassisQuery, ChassisState, DriverInput, GroundHit, MAX_WHEELS, Quat, Surface, SuspensionRay, Vec3,
+    Vehicle,
 };
 
 /// The vehicle model's stable step: 120 Hz ticks x 3 substeps, as in physics-core.
@@ -53,6 +54,10 @@ pub struct ForcesOnly {
     pub inertia: Vec3,
     contacts: Vec<Contact>,
     rays: Vec<SuspensionRay>,
+    /// Each wheel's compression rate (m/s) over the last substep of the previous step.
+    rates: [f32; MAX_WHEELS],
+    /// Whether `rates` holds a previous step's values.
+    has_rates: bool,
 }
 
 impl ForcesOnly {
@@ -70,6 +75,8 @@ impl ForcesOnly {
             inertia,
             contacts: vec![Contact::default(); n],
             rays: vec![SuspensionRay::default(); n],
+            rates: [0.0; MAX_WHEELS],
+            has_rates: false,
         }
     }
 
@@ -102,7 +109,25 @@ impl ForcesOnly {
         let h = dt / n as f32;
         let mut state = *chassis;
         let query = PlaneContacts { contacts: &self.contacts };
+        // The host's integrator doesn't land exactly where our prediction did. The suspension
+        // damper differentiates compression over a substep, so a millimetre of mismatch would
+        // read as a velocity spike: re-base each wheel's previous compression on the host's
+        // pose, keeping the rate it had.
+        if self.has_rates {
+            for i in 0..self.rays.len() {
+                let ray = self.vehicle.suspension_ray(i, &state);
+                let rest = self.vehicle.spec.wheels[i].suspension.rest_length;
+                if let Some(hit) = query.cast_wheel(i, ray.origin, ray.dir, ray.length) {
+                    let compression = (ray.length - hit.distance).clamp(0.0, rest * 2.0);
+                    self.vehicle.wheels[i].compression = compression - self.rates[i] * h;
+                }
+            }
+        }
+        let mut before = [0.0f32; MAX_WHEELS];
         for _ in 0..n {
+            for (b, w) in before.iter_mut().zip(&self.vehicle.wheels) {
+                *b = w.compression;
+            }
             let mut force = Vec3::ZERO;
             let mut torque = Vec3::ZERO;
             for f in self.vehicle.step(h, &self.input, &state, &query) {
@@ -113,6 +138,10 @@ impl ForcesOnly {
             result.torque += torque * h;
             integrate(&mut state, force, torque, self.mass, self.inertia, self.gravity, h);
         }
+        for (i, w) in self.vehicle.wheels.iter().enumerate() {
+            self.rates[i] = (w.compression - before[i]) / h;
+        }
+        self.has_rates = true;
         result.force = result.force * (1.0 / dt);
         result.torque = result.torque * (1.0 / dt);
         result

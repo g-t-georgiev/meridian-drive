@@ -770,6 +770,7 @@ dependencies = [
  "cbindgen",
  "coords",
  "libm",
+ "physics-core",
  "vehicle",
 ]
 

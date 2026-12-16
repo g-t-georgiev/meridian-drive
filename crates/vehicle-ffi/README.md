@@ -18,7 +18,18 @@ The host keeps the chassis rigid body. Each physics step, for each car:
 4. `mv_vehicle_step(h, state, dt, &result)` with any fixed dt. The model substeps internally at 360 Hz or finer. Between substeps it predicts the chassis with its own rigid-body integration and treats each contact as a plane, so no new casts are needed. It returns the mean net `force` (at `point`, the centre of mass) and `torque` over dt. The host applies them to its body and integrates, adding gravity itself.
 5. `mv_vehicle_telemetry` for rpm, gear, applied throttle and brake, speed, and per wheel the load, slip ratio and angle, temperature (0 for now), surface id, contact flag, compression, spin and steer.
 
-Give the host body the mass and principal inertia from `mv_vehicle_mass_properties`, with its centre of mass at the body origin. The Rapier-integrated mode in `physics-core` stays the game's own runtime; both drive the same `vehicle` crate.
+**Body setup.** `mv_vehicle_mass_properties` gives the mass, the principal inertia about the centre of mass, the chassis collision box (`half_extents`) and the box's offset from the centre of mass (`collider_offset`, usually above it). Build that box collider at that offset and set the body's centre of mass to the body origin, so the centre of mass sits below the collider as in our runtime. `MvChassisState.position` is always the centre of mass in world space, not the actor origin or the collider centre.
+
+**Host step rate.** Between host steps, the host's integrator never lands exactly where the model's prediction did. The model re-bases each wheel's suspension on the host's pose and keeps its compression rate, so the mismatch doesn't read as a damper spike. Tests drive a semi-implicit Euler host at 30, 60 and 120 Hz and require all of the following, against the native 120 Hz / 360 Hz Rapier run:
+
+- a parked car settles without growing oscillation, at the same ride height;
+- 0–100 km/h time, braking distance and braking time within 5 %.
+
+All three rates pass, within 0.3 %. 20 Hz and 15 Hz also stay within 1.2 % (printed, not asserted), but 30 Hz is the slowest rate supported.
+
+The Rapier-integrated mode in `physics-core` stays the game's own runtime; both drive the same `vehicle` crate. Unreal runs are not expected to hash-match the server (see [../vehicle/README.md](../vehicle/README.md#determinism)): no replay or anti-cheat format may assume cross-engine equality.
+
+**Surface ids** are the stable `MV_SURFACE_*` table (0 asphalt … 9 kerb). Values are never renumbered.
 
 ## ABI rules
 

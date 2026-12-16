@@ -41,6 +41,23 @@ pub const MV_ERR_PANIC: i32 = -5;
 /// An output array was too small (`count` says how many were needed).
 pub const MV_ERR_CAPACITY: i32 = -6;
 
+/// Surface ids for `MvWheelContact::surface` and `MvWheelTelemetry::surface`: a stable
+/// table. These values must NEVER be renumbered or reused, only appended to (they mirror
+/// `vehicle::Surface`). Unknown ids are treated as asphalt.
+pub const MV_SURFACE_ASPHALT: u32 = 0;
+pub const MV_SURFACE_CONCRETE: u32 = 1;
+pub const MV_SURFACE_COBBLES: u32 = 2;
+pub const MV_SURFACE_GRAVEL: u32 = 3;
+pub const MV_SURFACE_DIRT: u32 = 4;
+pub const MV_SURFACE_GRASS: u32 = 5;
+pub const MV_SURFACE_SAND: u32 = 6;
+pub const MV_SURFACE_SNOW: u32 = 7;
+pub const MV_SURFACE_ICE: u32 = 8;
+pub const MV_SURFACE_KERB: u32 = 9;
+
+/// Most wheels a car may have; size wheel arrays to this.
+pub const MV_MAX_WHEELS: u32 = 8;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MvVec3 {
@@ -59,7 +76,9 @@ pub struct MvQuat {
     pub w: f32,
 }
 
-/// The chassis rigid body as the host has it: centre of mass, rotation, velocities (world).
+/// The chassis rigid body as the host has it, in world space. `position` is the centre of
+/// mass (not the collider's centre or the actor origin); the body's frame is the car frame,
+/// so `rotation` maps car axes (Y up, +Z forward, +X left) to world.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct MvChassisState {
@@ -112,8 +131,7 @@ pub struct MvWheelContact {
     pub normal: MvVec3,
     /// From the query's start, m.
     pub distance: f32,
-    /// Surface id (0 asphalt, 1 concrete, 2 cobbles, 3 gravel, 4 dirt, 5 grass, 6 sand,
-    /// 7 snow, 8 ice, 9 kerb).
+    /// Surface id, one of `MV_SURFACE_*` (a stable table: never renumbered).
     pub surface: u32,
     /// Velocity of the hit body at the hit point (zero for static ground), m/s.
     pub velocity: MvVec3,
@@ -176,8 +194,14 @@ pub struct MvMassProperties {
     pub size: u32,
     /// kg
     pub mass: f32,
-    /// Principal moments in the car frame, kg·m².
+    /// Principal moments in the car frame, kg·m², about the centre of mass.
     pub inertia: MvVec3,
+    /// Chassis collision box half extents in the car frame, m.
+    pub half_extents: MvVec3,
+    /// The box's centre relative to the centre of mass, car frame, m (usually above it: the
+    /// centre of mass sits low). Build the collider here and put the body's centre of mass
+    /// at the body origin.
+    pub collider_offset: MvVec3,
 }
 
 /// A car: the vehicle model in forces-only mode. Opaque to the host.
@@ -283,6 +307,9 @@ pub unsafe extern "C" fn mv_vehicle_mass_properties(h: *mut MvVehicle, out: *mut
         tri!(sized::<MvMassProperties>(out.size));
         out.mass = v.sim.mass;
         out.inertia = mv3(v.sim.inertia);
+        let c = &v.sim.vehicle.spec.chassis;
+        out.half_extents = MvVec3 { x: c.half_extents[0], y: c.half_extents[1], z: c.half_extents[2] };
+        out.collider_offset = MvVec3 { x: c.offset[0], y: c.offset[1], z: c.offset[2] };
         MV_OK
     })
 }
@@ -376,7 +403,7 @@ pub unsafe extern "C" fn mv_vehicle_set_contacts(
             return MV_ERR_SIZE;
         }
         // Copied into a fixed array: no allocation.
-        let mut buf = [Contact::default(); 16];
+        let mut buf = [Contact::default(); vehicle::MAX_WHEELS];
         for (b, c) in buf.iter_mut().zip(given) {
             *b = Contact {
                 hit: c.hit != 0,
@@ -387,7 +414,7 @@ pub unsafe extern "C" fn mv_vehicle_set_contacts(
                 velocity: v3(c.velocity),
             };
         }
-        v.sim.set_contacts(&buf[..given.len().min(16)]);
+        v.sim.set_contacts(&buf[..given.len()]);
         MV_OK
     })
 }
@@ -579,5 +606,29 @@ mod tests {
         assert_eq!(size_of::<MvChassisState>(), 4 + 12 + 16 + 12 + 12);
         assert_eq!(size_of::<MvWheelContact>(), 4 + 4 + 12 + 12 + 4 + 4 + 12);
         assert_eq!(size_of::<MvStepResult>(), 4 + 36 + 4);
+        assert_eq!(size_of::<MvMassProperties>(), 4 + 4 + 36);
+        assert_eq!(MV_MAX_WHEELS as usize, vehicle::MAX_WHEELS);
+    }
+
+    #[test]
+    fn surface_ids_are_the_stable_table() {
+        use vehicle::Surface;
+        let table = [
+            (MV_SURFACE_ASPHALT, Surface::Asphalt),
+            (MV_SURFACE_CONCRETE, Surface::Concrete),
+            (MV_SURFACE_COBBLES, Surface::Cobbles),
+            (MV_SURFACE_GRAVEL, Surface::Gravel),
+            (MV_SURFACE_DIRT, Surface::Dirt),
+            (MV_SURFACE_GRASS, Surface::Grass),
+            (MV_SURFACE_SAND, Surface::Sand),
+            (MV_SURFACE_SNOW, Surface::Snow),
+            (MV_SURFACE_ICE, Surface::Ice),
+            (MV_SURFACE_KERB, Surface::Kerb),
+        ];
+        for (i, (id, surface)) in table.into_iter().enumerate() {
+            assert_eq!(id as usize, i);
+            assert_eq!(surface as u32, id);
+            assert_eq!(Surface::from_id(id as u8), surface);
+        }
     }
 }

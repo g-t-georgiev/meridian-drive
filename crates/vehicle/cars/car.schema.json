@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/g-t-georgiev/meridian-drive/crates/vehicle/cars/car.schema.json",
+  "title": "Meridian Drive car spec",
+  "description": "A car's data file (crates/vehicle/src/spec.rs is authoritative). SI units; car frame Y up, +Z forward, +X left (glTF); origin at the centre of mass.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Car file schema (CAR_SCHEMA_VERSION, now 1). Missing means 0 and is migrated."
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "mass": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "kg"
+    },
+    "chassis": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "half_extents": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Collision box half extents, m."
+        },
+        "offset": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Box centre relative to the centre of mass, m (usually above it)."
+        }
+      },
+      "required": ["half_extents"]
+    },
+    "wheels": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "description": "At most 8 wheels (MAX_WHEELS).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "glTF node name: wheel_FL, wheel_FR, wheel_RL, wheel_RR, ..."
+          },
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Wheel centre at rest length, relative to the centre of mass, m."
+          },
+          "axle": {
+            "type": "integer",
+            "enum": [0, 1],
+            "description": "0 front, 1 rear"
+          },
+          "radius": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "m"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "m (default 0.225)"
+          },
+          "inertia": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "kg m\u00b2 (default 1.2)"
+          },
+          "steer": {
+            "type": "boolean"
+          },
+          "drive": {
+            "type": "boolean"
+          },
+          "handbrake": {
+            "type": "boolean"
+          },
+          "brake_share": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "suspension": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "rest_length": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "m"
+              },
+              "stiffness": {
+                "type": "number",
+                "description": "N/m"
+              },
+              "damping": {
+                "type": "number",
+                "description": "N s/m"
+              }
+            },
+            "required": ["rest_length", "stiffness", "damping"]
+          }
+        },
+        "required": ["name", "position", "axle", "radius", "steer", "drive", "brake_share", "suspension"]
+      }
+    },
+    "steering": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_angle_deg": {
+          "type": "number"
+        },
+        "rate_deg_s": {
+          "type": "number"
+        }
+      },
+      "required": ["max_angle_deg", "rate_deg_s"]
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idle_rpm": {
+          "type": "number"
+        },
+        "redline_rpm": {
+          "type": "number"
+        },
+        "torque_curve": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "description": "(rpm, N m) points, rpm rising."
+        },
+        "engine_brake": {
+          "type": "number",
+          "description": "N m at redline, throttle closed (default 60)."
+        }
+      },
+      "required": ["idle_rpm", "redline_rpm", "torque_curve"]
+    },
+    "gearbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ratios": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "reverse": {
+          "type": "number"
+        },
+        "final_drive": {
+          "type": "number"
+        },
+        "efficiency": {
+          "type": "number"
+        },
+        "automatic": {
+          "type": "boolean"
+        },
+        "upshift_rpm": {
+          "type": "number"
+        },
+        "downshift_rpm": {
+          "type": "number"
+        },
+        "shift_time": {
+          "type": "number",
+          "description": "s (default 0.15)"
+        }
+      },
+      "required": ["ratios", "reverse", "final_drive", "automatic", "upshift_rpm", "downshift_rpm"]
+    },
+    "brakes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_torque": {
+          "type": "number",
+          "description": "Total at full pedal, N m."
+        },
+        "handbrake_torque": {
+          "type": "number",
+          "description": "Per handbrake wheel, N m."
+        }
+      },
+      "required": ["max_torque", "handbrake_torque"]
+    },
+    "tyre": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mu": {
+          "type": "number",
+          "description": "Peak friction on dry asphalt."
+        },
+        "longitudinal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "b": {
+              "type": "number"
+            },
+            "c": {
+              "type": "number"
+            },
+            "d": {
+              "type": "number"
+            },
+            "e": {
+              "type": "number"
+            }
+          },
+          "required": ["b", "c", "d", "e"],
+          "description": "Pacejka magic formula coefficients."
+        },
+        "lateral": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "b": {
+              "type": "number"
+            },
+            "c": {
+              "type": "number"
+            },
+            "d": {
+              "type": "number"
+            },
+            "e": {
+              "type": "number"
+            }
+          },
+          "required": ["b", "c", "d", "e"],
+          "description": "Pacejka magic formula coefficients."
+        }
+      },
+      "required": ["mu", "longitudinal", "lateral"]
+    },
+    "aero": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "drag_area": {
+          "type": "number",
+          "description": "Cd x A, m\u00b2"
+        },
+        "downforce_area": {
+          "type": "number",
+          "description": "Cl x A, m\u00b2"
+        }
+      },
+      "required": ["drag_area", "downforce_area"]
+    },
+    "anti_roll": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "N/m per axle (front, rear)."
+    },
+    "overrides": {
+      "type": "object",
+      "description": "Per-engine extras (e.g. an `unreal` block), ignored by the model."
+    }
+  },
+  "required": ["id", "name", "mass", "chassis", "wheels", "steering", "engine", "gearbox", "brakes", "tyre"],
+  "$defs": {
+    "surface": {
+      "type": "integer",
+      "enum": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "description": "Ground surface id, used by colliders, world files, the C ABI (MV_SURFACE_*) and the Unreal plugin. A stable table: values must NEVER be renumbered or reused, only appended. 0 asphalt, 1 concrete, 2 cobbles, 3 gravel, 4 dirt, 5 grass, 6 sand, 7 snow, 8 ice, 9 kerb.",
+      "x-names": ["asphalt", "concrete", "cobbles", "gravel", "dirt", "grass", "sand", "snow", "ice", "kerb"]
+    }
+  }
+}

@@ -24,7 +24,9 @@ test('Unreal conversion matches the crates/coords test vectors', () => {
   assert.ok(vectors.vectors.length >= 8);
   for (const t of vectors.vectors) {
     const got = convert[t.kind](t.ours);
-    got.forEach((c, i) => assert.ok(Math.abs(c - t.ue[i]) < 1e-9, `${t.kind} ${t.ours}: ${got} vs ${t.ue}`));
+    got.forEach((c, i) =>
+      assert.ok(Math.abs(c - t.ue[i]) < 1e-9, `${t.kind} ${t.ours.join()}: ${got.join()} vs ${t.ue.join()}`),
+    );
   }
   const p: V3 = [12.5, -3, 40000.25];
   positionFromUe(positionToUe(p)).forEach((c, i) => assert.ok(Math.abs(c - p[i]) < 1e-9));

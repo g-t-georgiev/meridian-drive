@@ -31,6 +31,32 @@
 // An output array was too small (`count` says how many were needed).
 #define MV_ERR_CAPACITY -6
 
+// Surface ids for `MvWheelContact::surface` and `MvWheelTelemetry::surface`: a stable
+// table. These values must NEVER be renumbered or reused, only appended to (they mirror
+// `vehicle::Surface`). Unknown ids are treated as asphalt.
+#define MV_SURFACE_ASPHALT 0
+
+#define MV_SURFACE_CONCRETE 1
+
+#define MV_SURFACE_COBBLES 2
+
+#define MV_SURFACE_GRAVEL 3
+
+#define MV_SURFACE_DIRT 4
+
+#define MV_SURFACE_GRASS 5
+
+#define MV_SURFACE_SAND 6
+
+#define MV_SURFACE_SNOW 7
+
+#define MV_SURFACE_ICE 8
+
+#define MV_SURFACE_KERB 9
+
+// Most wheels a car may have; size wheel arrays to this.
+#define MV_MAX_WHEELS 8
+
 // A car: the vehicle model in forces-only mode. Opaque to the host.
 typedef struct MvVehicle MvVehicle;
 
@@ -44,8 +70,14 @@ typedef struct MvMassProperties {
   uint32_t size;
   // kg
   float mass;
-  // Principal moments in the car frame, kg·m².
+  // Principal moments in the car frame, kg·m², about the centre of mass.
   struct MvVec3 inertia;
+  // Chassis collision box half extents in the car frame, m.
+  struct MvVec3 half_extents;
+  // The box's centre relative to the centre of mass, car frame, m (usually above it: the
+  // centre of mass sits low). Build the collider here and put the body's centre of mass
+  // at the body origin.
+  struct MvVec3 collider_offset;
 } MvMassProperties;
 
 typedef struct MvInput {
@@ -70,7 +102,9 @@ typedef struct MvQuat {
   float w;
 } MvQuat;
 
-// The chassis rigid body as the host has it: centre of mass, rotation, velocities (world).
+// The chassis rigid body as the host has it, in world space. `position` is the centre of
+// mass (not the collider's centre or the actor origin); the body's frame is the car frame,
+// so `rotation` maps car axes (Y up, +Z forward, +X left) to world.
 typedef struct MvChassisState {
   uint32_t size;
   struct MvVec3 position;
@@ -101,8 +135,7 @@ typedef struct MvWheelContact {
   struct MvVec3 normal;
   // From the query's start, m.
   float distance;
-  // Surface id (0 asphalt, 1 concrete, 2 cobbles, 3 gravel, 4 dirt, 5 grass, 6 sand,
-  // 7 snow, 8 ice, 9 kerb).
+  // Surface id, one of `MV_SURFACE_*` (a stable table: never renumbered).
   uint32_t surface;
   // Velocity of the hit body at the hit point (zero for static ground), m/s.
   struct MvVec3 velocity;

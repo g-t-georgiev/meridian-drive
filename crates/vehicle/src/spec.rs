@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 /// older files are stepped up by `migrate`, newer ones are rejected.
 pub const CAR_SCHEMA_VERSION: u32 = 1;
 
+/// Most wheels a car may have (the model's fixed per-wheel buffers, and the FFI's).
+pub const MAX_WHEELS: usize = 8;
+
 /// A car's data file: everything the vehicle model needs, in SI units, in the car's local
 /// frame (Y up, +Z forward, +X left: the glTF convention, so wheel positions can be read
 /// straight off the `wheel_FL`.. nodes of the model). The origin is the centre of mass.
@@ -187,6 +190,9 @@ impl CarSpec {
         }
         if self.wheels.is_empty() {
             return Err("a car needs wheels".into());
+        }
+        if self.wheels.len() > MAX_WHEELS {
+            return Err(format!("a car has at most {MAX_WHEELS} wheels, this one has {}", self.wheels.len()));
         }
         if !self.wheels.iter().any(|w| w.drive) {
             return Err("no driven wheel".into());
