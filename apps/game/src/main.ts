@@ -4,6 +4,8 @@
  * - `?world=<area>` loads `/world/<area>/` (the importer's output, served from
  *   `data/world/<area>` by the dev and preview servers; default `hollywood`).
  * - `?world=test` uses a generated world instead (no data needed; the CI smoke test).
+ * - `?car=sample` drives the physics' sample coupe (placeholder model) instead of the
+ *   hero car (crates/vehicle/cars/hero-gt.json, generated model in three levels of detail).
  * - `?offscreen` renders into an offscreen texture instead of the canvas (headless browsers
  *   can't present WebGPU canvases).
  *
@@ -17,6 +19,7 @@ import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
 import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
 import carSounds from '../../../content/audio/car.json' with { type: 'json' };
+import heroCarSpec from '../../../crates/vehicle/cars/hero-gt.json?raw';
 import type { VolumeState } from './audio/audio-controls.ts';
 import { parseSoundBank } from './audio/bank.ts';
 import { WebAudioOutput } from './audio/web-audio.ts';
@@ -87,7 +90,9 @@ async function main(): Promise<void> {
     hud: new RaceHudView(document),
     input: keyboard,
   };
-  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race });
+  // The hero car by default; `?car=sample` drives the physics' sample coupe instead.
+  const carSpec = params.get('car') === 'sample' ? physics.sample_car_json() : heroCarSpec;
+  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec });
   window.__game = game;
   credit.textContent = world.attribution;
 

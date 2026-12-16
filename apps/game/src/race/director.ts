@@ -4,7 +4,7 @@
  * its ghost) and keeps the best run when one is beaten. The per-tick work is in the race
  * systems (race/systems.ts); this holds what they share.
  */
-import { loadGltf, placeholderCarGlb, worldMatrices, type DrawItem, type Renderer } from '@meridian/render';
+import { loadGltf, worldMatrices, type DrawItem, type Renderer } from '@meridian/render';
 import { coursePoints, type Course } from './course.ts';
 import { carId, type Ghost } from './ghost.ts';
 import { bestKey, type GhostStore } from './ghost-store.ts';
@@ -28,6 +28,8 @@ export interface RaceHost {
   /** Lets the terrain stream around the car only again (the race is over). */
   endRace(): void;
   groundHeight(x: number, z: number): number;
+  /** The model the ghost car is drawn with. */
+  ghostGlb(): Uint8Array;
   /** The physics state hash now. */
   stateHash(): string;
 }
@@ -185,7 +187,7 @@ export class RaceDirector {
       return;
     }
     if (this.ghost) return;
-    const asset = await loadGltf(placeholderCarGlb());
+    const asset = await loadGltf(this.host.ghostGlb());
     for (const m of asset.materials) {
       m.opacity = GHOST_OPACITY;
       m.emissive = [m.emissive[0] + 0.05, m.emissive[1] + 0.12, m.emissive[2] + 0.25];

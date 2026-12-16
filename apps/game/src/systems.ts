@@ -184,12 +184,20 @@ export class CarRenderSystem extends System {
     this.query = world.query([CarBody, Pose, CarModel]);
   }
 
-  update({ world, alpha }: SystemContext): void {
+  update({ world, services, alpha }: SystemContext): void {
+    const eye = services.has(CameraService) ? services.get(CameraService).position : undefined;
     for (let k = 0; k < this.query.size; k++) {
       const e = this.query.entities[k];
       const visual = world.get(e, CarModel)!;
       const state = world.get(e, CarTelemetry)?.state;
       const pose = interpolatedPose(world, indexOf(e), alpha);
+      if (visual.lods && eye) {
+        const p = pose.position;
+        const d = Math.hypot(p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]);
+        let level = 0;
+        while (level < visual.lods.distances.length && d >= visual.lods.distances[level]) level++;
+        visual.item.model = visual.lods.models[Math.min(level, visual.lods.models.length - 1)];
+      }
       fromTRS(this.root, pose.position, pose.rotation, [1, 1, 1]);
       if (state) {
         visual.wheels.forEach((node, w) => {

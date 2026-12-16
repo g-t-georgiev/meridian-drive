@@ -4,7 +4,7 @@
  */
 import { defineComponent, defineObject, defineTag, token } from '@meridian/ecs';
 import type { Physics } from '@meridian/physics';
-import type { DrawItem, GltfAsset, Quat, Renderer, Vec3 } from '@meridian/render';
+import type { DrawItem, GltfAsset, Model, Quat, Renderer, Vec3 } from '@meridian/render';
 import type { AudioControls } from './audio/audio-controls.ts';
 import type { SoundBank } from './audio/bank.ts';
 import type { AudioSink } from './audio/web-audio.ts';
@@ -73,6 +73,11 @@ export interface CarVisual {
   /** Each wheel node's rest rotation and translation. */
   restRotation: Quat[];
   restTranslation: Vec3[];
+  /**
+   * Levels of detail, nearest first, with the distances (m) beyond which each further one
+   * is drawn. They share `asset`'s node tree, so the same matrices pose any of them.
+   */
+  lods?: { models: Model[]; distances: readonly number[] };
 }
 export const CarModel = defineObject<CarVisual>('CarModel');
 

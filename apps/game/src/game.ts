@@ -5,7 +5,8 @@
  */
 import { indexOf, Scheduler, Services, World, type Entity } from '@meridian/ecs';
 import type { AssistLevel, Physics, PhysicsModule } from '@meridian/physics';
-import { findNode, loadGltf, placeholderCarGlb, Renderer, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
+import { findNode, loadGltf, Renderer, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
+import { carModelGlbs } from './car-model.ts';
 import { ChaseCamera } from './chase-camera.ts';
 import {
   AudioControlsService,
@@ -163,7 +164,7 @@ export class Game implements RaceHost {
     return game;
   }
 
-  /** Adds a car to physics and the world, with the placeholder model. */
+  /** Adds a car to physics and the world, drawn with the model its spec names. */
   async spawnCar(spec: string, position: Vec3, yaw: number): Promise<Entity> {
     const id = this.physics.spawn_car(spec, position[0], position[1], position[2], yaw);
     const e = this.world.create();
@@ -174,9 +175,13 @@ export class Game implements RaceHost {
     this.world.add(e, CarTelemetry, { state: this.physics.car_state(id), drive: this.physics.car_telemetry(id) });
     this.world.add(e, CarInput, { input: { ...NEUTRAL } });
     if (this.renderer) {
-      const asset = await loadGltf(placeholderCarGlb());
+      const glbs = carModelGlbs(spec);
+      const assets = await Promise.all(glbs.lods.map((g) => loadGltf(g)));
+      const renderer = this.renderer;
+      const models = await Promise.all(assets.map((a) => renderer.createModel(a)));
+      const asset = assets[0];
       const wheels = WHEEL_NODES.map((n) => findNode(asset, n));
-      const item: DrawItem = { model: await this.renderer.createModel(asset), matrices: [], inProbes: false };
+      const item: DrawItem = { model: models[0], matrices: [], inProbes: false };
       this.cars.push(item);
       this.world.add(e, CarModel, {
         asset,
@@ -184,6 +189,7 @@ export class Game implements RaceHost {
         wheels,
         restRotation: wheels.map((w): Quat => (w >= 0 ? [...asset.nodes[w].rotation] : [0, 0, 0, 1])),
         restTranslation: wheels.map((w): Vec3 => (w >= 0 ? [...asset.nodes[w].translation] : [0, 0, 0])),
+        lods: models.length > 1 ? { models, distances: glbs.distances } : undefined,
       });
     }
     return e;
@@ -226,6 +232,12 @@ export class Game implements RaceHost {
     terrain.paused = false;
     old.terrain.dispose();
     old.physics.free();
+  }
+
+  /** The ghost car's model: the player's car at its middle level of detail. */
+  ghostGlb(): Uint8Array {
+    const { lods } = carModelGlbs(this.carSpec);
+    return lods[Math.min(1, lods.length - 1)];
   }
 
   endRace(): void {
