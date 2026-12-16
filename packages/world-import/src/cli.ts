@@ -5,12 +5,13 @@
  *   node src/cli.ts --in la.json --out out/la --name "Los Angeles" \
  *     --origin 34.0466,-118.2551 [--half-size 1024] [--zoom 15] [--flat] [--preview] [--ue]
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FlatElevation, TerrariumElevation } from './elevation.ts';
 import { importWorld } from './importer.ts';
 import { parseOverlay } from './overlay.ts';
+import { buildOverview } from './overview.ts';
 import type { OsmDocument } from './osm.ts';
 import { renderPreview } from './preview.ts';
 import { exportUnreal } from './ue-export.ts';
@@ -82,6 +83,22 @@ const ms = Math.round(performance.now() - t0);
 
 await mkdir(join(values.out, 'tiles'), { recursive: true });
 await writeFile(join(values.out, 'manifest.json'), JSON.stringify(result.manifest, null, 1));
+
+// The overview pyramid (overview.ts), for maps that show the whole world at once.
+const overview = buildOverview(result.graph, result.tiles.values());
+await rm(join(values.out, 'overview'), { recursive: true, force: true });
+let overviewBytes = 0;
+for (const node of overview.nodes) {
+  const dir = join(values.out, 'overview', String(node.level));
+  await mkdir(dir, { recursive: true });
+  const json = JSON.stringify(node);
+  overviewBytes += json.length;
+  await writeFile(join(dir, `${node.nx}_${node.nz}.json`), json);
+}
+await writeFile(join(values.out, 'overview', 'index.json'), JSON.stringify(overview.index, null, 1));
+console.log(
+  `overview: ${overview.index.levels.length} levels, ${overview.nodes.length} nodes, ${(overviewBytes / 1e6).toFixed(2)} MB`,
+);
 await writeFile(join(values.out, 'graph.json'), JSON.stringify(result.graph));
 let bytes = 0;
 for (const [key, tile] of result.tiles) {
