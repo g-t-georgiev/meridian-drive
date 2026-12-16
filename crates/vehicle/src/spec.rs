@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+/// The car-file schema this crate reads and writes. Files carry it as `schema_version`;
+/// older files are stepped up by `migrate`, newer ones are rejected.
+pub const CAR_SCHEMA_VERSION: u32 = 1;
+
 /// A car's data file: everything the vehicle model needs, in SI units, in the car's local
 /// frame (Y up, +Z forward, +X left: the glTF convention, so wheel positions can be read
 /// straight off the `wheel_FL`.. nodes of the model). The origin is the centre of mass.
@@ -9,6 +13,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CarSpec {
+    /// Always `CAR_SCHEMA_VERSION` once loaded.
+    #[serde(default = "current_schema")]
+    pub schema_version: u32,
     pub id: String,
     pub name: String,
     /// kg
@@ -167,7 +174,9 @@ pub struct AeroSpec {
 
 impl CarSpec {
     pub fn from_json(json: &str) -> Result<CarSpec, String> {
-        let spec: CarSpec = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let doc: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        let doc = migrate(doc)?;
+        let spec: CarSpec = serde_json::from_value(doc).map_err(|e| e.to_string())?;
         spec.validate()?;
         Ok(spec)
     }
@@ -198,4 +207,31 @@ impl CarSpec {
         }
         Ok(())
     }
+}
+
+fn current_schema() -> u32 {
+    CAR_SCHEMA_VERSION
+}
+
+/// Steps a car file up to `CAR_SCHEMA_VERSION`. Files from before versioning (no
+/// `schema_version`) are version 0, which is version 1 without the field.
+pub fn migrate(mut doc: serde_json::Value) -> Result<serde_json::Value, String> {
+    let obj = doc.as_object_mut().ok_or("a car file is a JSON object")?;
+    let mut version = match obj.get("schema_version") {
+        None => 0,
+        Some(v) => {
+            v.as_u64().and_then(|v| u32::try_from(v).ok()).ok_or("schema_version must be a non-negative integer")?
+        }
+    };
+    if version > CAR_SCHEMA_VERSION {
+        return Err(format!(
+            "car file schema_version {version} is newer than this build ({CAR_SCHEMA_VERSION}): update the game"
+        ));
+    }
+    while version < CAR_SCHEMA_VERSION {
+        // 0 -> 1: the field itself.
+        version += 1;
+    }
+    obj.insert("schema_version".into(), version.into());
+    Ok(doc)
 }

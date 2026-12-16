@@ -8,3 +8,4 @@ export * from './elevation.ts';
 export * from './importer.ts';
 export * from './preview.ts';
 export * from './ue-export.ts';
+export * from './schema.ts';

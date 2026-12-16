@@ -14,6 +14,8 @@ bun run import --in la-downtown.json --out out/la --name "Downtown LA" \
 - Elevation: AWS Terrain Tiles (Terrarium PNG, zoom 15 by default), cached in `.cache/elevation`. `--flat` skips it.
 - Bridges and tunnels get a straight grade between their ends instead of following the terrain.
 - Output is JSON for now; a binary tile format comes with streaming (engine hardening phase).
+- Stable ids: junctions are `n<osm node id>`, road edges `w<osm way id>:<k>` (k = the split's index along the way's own node order, so one-way flips don't renumber), buildings and areas `w<id>` / `r<relation id>.<part>`, footpaths `w<id>`. Tiles reference edges by these ids, the output is sorted by them, and the same data gives byte-identical files whatever the input order. Generated content with no source id uses `contentId(prefix, content)` (a hash of its canonical JSON).
+- Versioning: every file (manifest, `graph.json`, tiles, the `ue/` manifest) carries `schemaVersion` (now 2; version 1 called it `format` and used array positions as ids). Read files through `readVersioned(kind, json)`: it rejects files from a newer importer and migrates older ones (v1 manifests and graphs migrate; v1 tiles can't, re-import them).
 - Data licence: OSM is ODbL. The manifest carries the attribution string the game must show.
 
 v0 limits: no lane-level graph or turn restrictions yet, no traffic signal nodes (the
