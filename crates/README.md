@@ -11,6 +11,12 @@
 ## Contracts
 
 - **One control path.** Players, AI racers, traffic, network peers and replays all produce `DriverInput`. It is quantised to a 6-byte wire form before use, so a replay or a peer reproduces the run exactly.
+- **Terrain as streamed heightfields.** `physics-core/src/terrain.rs` makes each importer tile (256 m, 65 × 65 heights, shared borders) one static Rapier heightfield.
+  - `TerrainRings` keeps full resolution within `near` tiles of any car (default 1, the 3 × 3 around it) and a coarse 17 × 17 copy out to `far` (default 3).
+  - `Simulation::stream_terrain` loads, switches and unloads tiles from a `TileSource`, in key order so runs stay deterministic. In the browser, `terrain_plan` / `add_terrain_tile` do the same with JS fetching the tiles.
+  - Full/full seams share their samples, so they're continuous. At full/coarse seams the only step is the coarse grid's interpolation error, and cars never reach those (they're at least `near` tiles away).
+  - `ground_height(x, z)` gives the static ground under a point.
+  - Boxes and triangle meshes stay for ramps, bridges and other structures.
 - **Engine-agnostic vehicle.** `physics-core` hands the vehicle a `ChassisState` and a `ChassisQuery` (suspension ray casts) and applies the forces it returns. A cheaper far-traffic model can sit behind the same interface later.
 - **Car data** lives in JSON (`vehicle/cars/*.json`) with a `schema_version` (`CAR_SCHEMA_VERSION`, now 1; `spec::migrate` steps older files up, newer ones are refused), SI units, car frame Y up, +Z forward, +X left (glTF), origin at the centre of mass. Wheel names match the `wheel_FL`.. nodes of the model. `overrides` holds per-engine extras (for example an `unreal` block) and is ignored here.
 - **Determinism.** Rapier's `enhanced-determinism`, `libm` for trig, no fast-math, fixed substeps. CI runs a reference scenario natively and in WASM and requires the same state hash. Unreal (Chaos) runs through `vehicle-ffi` are **not** expected to hash-match the server, so no shared replay or anti-cheat format may assume cross-engine equality (see [vehicle/README.md](vehicle/README.md)).

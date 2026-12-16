@@ -3,7 +3,13 @@
 //! suspension and tyres stay stable. The same code runs in the browser (WASM), on the
 //! server and in native tests, and gives the same bits on each.
 
+pub mod terrain;
+
+use std::collections::BTreeMap;
+
+use rapier3d::parry::utils::Array2;
 use rapier3d::prelude::*;
+pub use terrain::{HEIGHT_RES, Lod, StreamReport, TILE_SIZE, TerrainRings, TileHeights, TileKey, TileSource};
 use vehicle::{AppliedForce, CarSpec, ChassisQuery, ChassisState, DriverInput, GroundHit, Surface, Vehicle, Weather};
 
 pub const TICK_RATE: u32 = 120;
@@ -24,6 +30,8 @@ pub struct Simulation {
     tick: u64,
     pub weather: Weather,
     scratch: Vec<AppliedForce>,
+    /// Loaded terrain tiles, in key order.
+    terrain: BTreeMap<TileKey, (Lod, ColliderHandle)>,
 }
 
 impl Default for Simulation {
@@ -67,7 +75,14 @@ impl Simulation {
     pub fn new() -> Self {
         let mut world = PhysicsWorld::default();
         world.integration_parameters.dt = SUBSTEP_DT;
-        Self { world, cars: Vec::new(), tick: 0, weather: Weather::default(), scratch: Vec::with_capacity(8) }
+        Self {
+            world,
+            cars: Vec::new(),
+            tick: 0,
+            weather: Weather::default(),
+            scratch: Vec::with_capacity(8),
+            terrain: BTreeMap::new(),
+        }
     }
 
     pub fn tick(&self) -> u64 {
@@ -103,6 +118,128 @@ impl Simulation {
             .user_data(surface as u128);
         self.world.insert_collider(collider, None);
         Ok(())
+    }
+
+    /// Loads (or replaces) a terrain tile as a heightfield: `heights` holds `res` × `res`
+    /// samples in metres, row-major from the tile's −x, −z corner (row = z, column = x), as
+    /// the world importer writes them (`res` = `HEIGHT_RES` for full resolution).
+    pub fn insert_terrain_tile(
+        &mut self,
+        key: TileKey,
+        lod: Lod,
+        heights: &[f32],
+        res: usize,
+        surface: Surface,
+    ) -> Result<(), String> {
+        if res < 2 || heights.len() != res * res || heights.iter().any(|h| !h.is_finite()) {
+            return Err(format!("terrain tile needs {res} x {res} finite heights, got {}", heights.len()));
+        }
+        self.remove_terrain_tile(key);
+        // Parry's heightfield is centred on its origin: rows run along z, columns along x.
+        let grid = Array2::from_fn(res, res, |row, col| heights[row * res + col]);
+        let centre = Vector::new((key.tx as f32 + 0.5) * TILE_SIZE, 0.0, (key.tz as f32 + 0.5) * TILE_SIZE);
+        let collider = ColliderBuilder::heightfield(grid, Vector::new(TILE_SIZE, 1.0, TILE_SIZE))
+            .translation(centre)
+            .friction(0.8)
+            .user_data(surface as u128);
+        let handle = self.world.insert_collider(collider, None);
+        self.terrain.insert(key, (lod, handle));
+        Ok(())
+    }
+
+    /// Unloads a terrain tile; false if it wasn't loaded.
+    pub fn remove_terrain_tile(&mut self, key: TileKey) -> bool {
+        match self.terrain.remove(&key) {
+            Some((_, handle)) => {
+                self.world.remove_collider(handle);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The loaded terrain tiles and their level of detail, in key order.
+    pub fn terrain_tiles(&self) -> impl Iterator<Item = (TileKey, Lod)> + '_ {
+        self.terrain.iter().map(|(k, (lod, _))| (*k, *lod))
+    }
+
+    /// What streaming would change for cars at `positions` (world x, z): tiles to load or
+    /// switch to a level of detail (`Some`), and tiles to unload (`None`), in key order.
+    pub fn terrain_plan(&self, rings: &TerrainRings, positions: &[[f32; 2]]) -> Vec<(TileKey, Option<Lod>)> {
+        let wanted = rings.wanted(positions);
+        let mut plan: Vec<(TileKey, Option<Lod>)> =
+            self.terrain.iter().filter(|(k, _)| !wanted.contains_key(k)).map(|(k, _)| (*k, None)).collect();
+        for (k, lod) in wanted {
+            if self.terrain.get(&k).map(|t| t.0) != Some(lod) {
+                plan.push((k, Some(lod)));
+            }
+        }
+        plan.sort_by_key(|p| p.0);
+        plan
+    }
+
+    /// Streams terrain around every car (and any `extra` points, e.g. a spawn): loads what
+    /// `rings` asks for from `source`, switches levels of detail, unloads the rest.
+    pub fn stream_terrain(
+        &mut self,
+        rings: &TerrainRings,
+        extra: &[[f32; 2]],
+        source: &mut dyn TileSource,
+    ) -> StreamReport {
+        let mut positions: Vec<[f32; 2]> = extra.to_vec();
+        for car in self.cars.iter().flatten() {
+            let p = self.world.bodies[car.body].center_of_mass();
+            positions.push([p.x, p.z]);
+        }
+        let mut report = StreamReport::default();
+        for (key, lod) in self.terrain_plan(rings, &positions) {
+            match lod {
+                None => {
+                    self.remove_terrain_tile(key);
+                    report.unloaded += 1;
+                }
+                Some(lod) => {
+                    let had = self.terrain.contains_key(&key);
+                    let Some(tile) = source.tile(key) else {
+                        report.missing += 1;
+                        continue;
+                    };
+                    let (heights, res) = tile.grid(lod);
+                    if self.insert_terrain_tile(key, lod, &heights, res, tile.surface).is_ok() {
+                        if had { report.changed += 1 } else { report.loaded += 1 }
+                    } else {
+                        report.missing += 1;
+                    }
+                }
+            }
+        }
+        report
+    }
+
+    /// The ground's height under world (x, z) and its surface: the highest static geometry
+    /// there, found with a vertical ray. It tests each static collider directly (from just
+    /// above its bounds, for precision), so it sees geometry added since the last step; the
+    /// broad phase only catches up on `step`. For placing cars and checking terrain.
+    pub fn ground_height(&self, x: f32, z: f32) -> Option<(f32, Surface)> {
+        let mut best: Option<(f32, Surface)> = None;
+        for (_, c) in self.world.colliders.iter() {
+            if c.parent().is_some() || c.is_sensor() {
+                continue;
+            }
+            let aabb = c.compute_aabb();
+            if x < aabb.mins.x || x > aabb.maxs.x || z < aabb.mins.z || z > aabb.maxs.z {
+                continue;
+            }
+            let top = aabb.maxs.y + 1.0;
+            let ray = Ray::new(Vector::new(x, top, z), Vector::new(0.0, -1.0, 0.0));
+            if let Some(toi) = c.shape().cast_ray(c.position(), &ray, top - aabb.mins.y + 1.0, true) {
+                let y = top - toi;
+                if best.is_none_or(|b| y > b.0) {
+                    best = Some((y, Surface::from_id(c.user_data as u8)));
+                }
+            }
+        }
+        best
     }
 
     /// Adds a car with its centre of mass at `position`, facing `yaw` radians from +Z.
