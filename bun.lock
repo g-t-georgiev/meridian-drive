@@ -13,10 +13,14 @@
       "name": "@meridian/editor",
       "version": "0.1.0",
       "dependencies": {
+        "@meridian/render": "workspace:*",
         "@meridian/world-import": "workspace:*",
+        "@meridian/world-render": "workspace:*",
       },
       "devDependencies": {
         "@types/node": "^22.10.0",
+        "@webgpu/types": "^0.1.74",
+        "playwright": "1.63.0",
         "typescript": "^5.9.0",
         "vite": "catalog:",
         "vite-plus": "catalog:",
@@ -30,6 +34,7 @@
         "@meridian/physics": "workspace:*",
         "@meridian/render": "workspace:*",
         "@meridian/world-import": "workspace:*",
+        "@meridian/world-render": "workspace:*",
       },
       "devDependencies": {
         "@types/node": "^22.10.0",
@@ -106,6 +111,19 @@
         "typescript": "^5.9.0",
       },
     },
+    "packages/world-render": {
+      "name": "@meridian/world-render",
+      "version": "0.1.0",
+      "dependencies": {
+        "@meridian/render": "workspace:*",
+        "@meridian/world-import": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "^22.10.0",
+        "@webgpu/types": "^0.1.74",
+        "typescript": "^5.9.0",
+      },
+    },
   },
   "overrides": {
     "vite": "catalog:",
@@ -144,6 +162,8 @@
     "@meridian/sandbox": ["@meridian/sandbox@workspace:apps/sandbox"],
 
     "@meridian/world-import": ["@meridian/world-import@workspace:packages/world-import"],
+
+    "@meridian/world-render": ["@meridian/world-render@workspace:packages/world-render"],
 
     "@oxc-project/runtime": ["@oxc-project/runtime@0.162.0", "", {}, "sha512-o6+hnD1eCYuFzUm3I6gOKMgeodCgG3AbUm0I4DeK9XPZIlmKygDnw9M/1FBBKFoNmPrphUSxfcsSV6vg6XqcVw=="],
 

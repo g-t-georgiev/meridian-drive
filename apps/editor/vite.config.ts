@@ -8,8 +8,11 @@ import { parseOverlay, stringifyOverlay } from '@meridian/world-import/browser';
 import { defineConfig, type Plugin } from 'vite-plus';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-/** Built worlds (git-ignored): `bun run --filter @meridian/world-import area <area>`. */
-const WORLD_DIR = join(ROOT, 'data', 'world');
+/**
+ * Built worlds (git-ignored): `bun run --filter @meridian/world-import area <area>`.
+ * `EDITOR_WORLD_DIR` points elsewhere (the smoke test's generated world).
+ */
+const WORLD_DIR = process.env.EDITOR_WORLD_DIR ?? join(ROOT, 'data', 'world');
 /** The hybrid-map edits, in git: `content/worlds/<area>/edits.json`. */
 const EDITS_DIR = join(ROOT, 'content', 'worlds');
 const AREA = /^[a-z0-9][a-z0-9-]{0,63}$/;

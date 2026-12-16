@@ -22,14 +22,14 @@
         grid-template-rows: 1fr 190px;
         height: 100%;
       }
-      #map {
+      #view {
         grid-column: 1;
         grid-row: 1;
         width: 100%;
         height: 100%;
         display: block;
         touch-action: none;
-        cursor: crosshair;
+        cursor: default;
       }
       #profile {
         grid-column: 1;
@@ -130,7 +130,7 @@
   </head>
   <body>
     <div id="app">
-      <canvas id="map"></canvas>
+      <canvas id="view"></canvas>
       <canvas id="profile"></canvas>
       <aside>
         <div class="row">
@@ -141,7 +141,7 @@
         </div>
         <div class="row">
           <button id="drive" title="Open the game on the selected road (or the map centre)">Drive here</button>
-          <button id="fit">Whole map</button>
+          <button id="fit" title="Home">Whole map</button>
         </div>
         <h2>Tools</h2>
         <div class="row">

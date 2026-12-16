@@ -4,17 +4,17 @@
  * Hollywood Hills' palette), small variation from value noise, and the tile's land-use
  * areas painted over it (parks and lawns green, parking grey, water blue).
  */
-import type { TileData } from '@meridian/world-import';
-import { HEIGHT_RES, TILE_SIZE } from '../world-source.ts';
+import type { TileData } from '@meridian/world-import/browser';
+import { HEIGHT_RES, TILE_SIZE } from '@meridian/world-import/browser';
 
 export const TEXTURE_SIZE = 64;
 
-type Rgb = [number, number, number];
-const DRY_GRASS: Rgb = [0.5, 0.45, 0.3];
+export type Rgb = [number, number, number];
+export const DRY_GRASS: Rgb = [0.5, 0.45, 0.3];
 const SCRUB: Rgb = [0.33, 0.34, 0.22];
 const DIRT: Rgb = [0.48, 0.4, 0.31];
 
-const AREA_COLOURS: Record<string, Rgb> = {
+export const AREA_COLOURS: Record<string, Rgb> = {
   park: [0.27, 0.38, 0.19],
   grass: [0.33, 0.42, 0.22],
   sports: [0.3, 0.45, 0.24],

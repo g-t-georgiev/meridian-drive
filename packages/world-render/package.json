@@ -1,0 +1,22 @@
+{
+  "name": "@meridian/world-render",
+  "version": "0.1.0",
+  "private": true,
+  "description": "What the world looks like: tile meshes (ground, roads, bridge decks, buildings), their colliders, the far-LOD meshes from the overview pyramid, and the level-of-detail selection. Shared by the game and the editor.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@meridian/render": "workspace:*",
+    "@meridian/world-import": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@webgpu/types": "^0.1.74",
+    "typescript": "^5.9.0"
+  }
+}

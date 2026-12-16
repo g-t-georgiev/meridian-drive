@@ -1,12 +1,18 @@
-import type { TileData } from '@meridian/world-import';
+import type { TileData } from '@meridian/world-import/browser';
 import { describe, expect, test } from 'vite-plus/test';
-import { buildBuildings, materialFor, signedArea2, triangulate } from '../src/world/buildings.ts';
-import { MeshBuilder, tileHeightAt } from '../src/world/mesh-builder.ts';
-import { CLEARANCE, DECK_THICKNESS, RoadNetwork, roadWidth, type RoadEdgeInfo } from '../src/world/road-network.ts';
-import { buildRoads, ROAD_LIFT } from '../src/world/roads.ts';
-import { terrainColours, TEXTURE_SIZE, valueNoise } from '../src/world/terrain-texture.ts';
-import { buildTileContent } from '../src/world/tile-content.ts';
-import { HEIGHT_RES, SyntheticWorld, TILE_SIZE } from '../src/world-source.ts';
+import { buildBuildings, materialFor, signedArea2, triangulate } from '../src/buildings.ts';
+import { MeshBuilder, tileHeightAt } from '../src/mesh-builder.ts';
+import {
+  CLEARANCE,
+  DECK_THICKNESS,
+  HEIGHT_RES,
+  RoadNetwork,
+  roadWidth,
+  TILE_SIZE,
+  type RoadEdgeInfo,
+} from '@meridian/world-import/browser';
+import { buildRoads, ROAD_LIFT } from '../src/roads.ts';
+import { terrainColours, TEXTURE_SIZE, valueNoise } from '../src/terrain-texture.ts';
 
 type Edge = Omit<RoadEdgeInfo, 'stations'>;
 const edge = (id: string, points: [number, number, number][], extra: Partial<Edge> = {}): Edge => ({
@@ -353,19 +359,6 @@ describe('ground', () => {
 });
 
 describe('tile content', () => {
-  test('the synthetic world builds a road model and colliders on tile 0 only', () => {
-    const world = new SyntheticWorld();
-    return Promise.all([world.tile(0, 0), world.tile(1, 0)]).then(([t0, t1]) => {
-      const c0 = buildTileContent(t0!, world.roads);
-      expect(c0.glb).toBeDefined();
-      expect(c0.colliders.length).toBeGreaterThan(0);
-      expect(c0.colliders[0].surface).toBe(0);
-      const c1 = buildTileContent(t1!, world.roads);
-      expect(c1.glb).toBeUndefined();
-      expect(c1.groundPng.subarray(1, 4)).toEqual(new Uint8Array([80, 78, 71]));
-    });
-  });
-
   test('mesh builder offsets primitives to the tile origin', () => {
     const m = new MeshBuilder();
     m.quad([256, 0, 0], [257, 0, 0], [257, 0, 1], [256, 0, 1]);

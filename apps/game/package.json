@@ -15,7 +15,8 @@
     "@meridian/ecs": "workspace:*",
     "@meridian/physics": "workspace:*",
     "@meridian/render": "workspace:*",
-    "@meridian/world-import": "workspace:*"
+    "@meridian/world-import": "workspace:*",
+    "@meridian/world-render": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

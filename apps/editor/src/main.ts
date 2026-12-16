@@ -1,28 +1,46 @@
 /**
- * Meridian Drive's world editor (v0).
+ * Meridian Drive's world editor: the world in 3D, drawn with the game's renderer and the
+ * game's own meshes, from the whole map down to street level.
  *
  * - `?world=<area>` edits `/world/<area>/` (default `hollywood`).
- * - Map: drag to pan, wheel to zoom. Zoomed out it draws the overview pyramid, zoomed in the
- *   full tiles; only what's on screen is loaded.
- * - Select (S): click a road to select it; drag its handles, double-click the road to add one,
- *   right-click or Delete to remove one; edit its height in the profile view below.
- * - Land cover (L), Add building (B), Delete building (X): see the side panel.
- * - Ctrl+Z / Ctrl+Y undo and redo. Save writes `content/worlds/<area>/edits.json` (dev
- *   server), or downloads it; Rebuild runs the world build with the edits.
+ * - `?offscreen` renders into an offscreen texture instead of the canvas (headless browsers
+ *   can't present WebGPU canvases; the CI smoke test).
+ * - Camera: left-drag pans, right-drag (or Alt+drag) orbits and tilts, the wheel zooms to
+ *   the cursor. Home frames the whole map.
+ * - Select (S): click a road. Drag a handle's marker over the ground; drag its stem (or
+ *   Shift+drag) to raise or lower the road there. Double-click the road to add a handle,
+ *   right-click a handle to remove it. The profile under the view edits the height precisely.
+ * - Land cover (L) / Add building (B): click corners on the ground, double-click or Enter to
+ *   finish. Delete building (X): click one.
+ * - Ctrl+Z / Ctrl+Y undo and redo; Ctrl+S saves `content/worlds/<area>/edits.json`.
  */
 import {
+  initWebGpu,
+  loadGltf,
+  Renderer,
+  WebGpuUnavailableError,
+  worldMatrices,
+  type DrawItem,
+  type Vec3,
+} from '@meridian/render';
+import {
+  CLEARANCE,
   LAND_COVERS,
   parseOverlay,
+  roadWidth,
   stringifyOverlay,
   type LandCover,
+  type OverlayEdit,
   type OverlayReport,
 } from '@meridian/world-import/browser';
+import { EditorCamera } from './camera.ts';
+import { editBounds } from './edited-tile.ts';
 import { EditStore } from './edits.ts';
-import { pointInPolygon } from './geometry.ts';
-import { MapRenderer } from './map-renderer.ts';
+import { gizmoGlb, MARKER_LIFT, type GizmoState } from './gizmos.ts';
+import { pickBuilding, rayGround, RoadIndex } from './picking.ts';
 import { ProfileView } from './profile.ts';
+import { WorldScene } from './scene.ts';
 import { centrelineOf, EditorSession } from './session.ts';
-import { MapView } from './view.ts';
 import { httpFetcher, WorldStore } from './world-store.ts';
 
 type P2 = [number, number];
@@ -30,18 +48,20 @@ type Tool = 'select' | 'landcover' | 'addBuilding' | 'deleteBuilding';
 
 declare global {
   interface Window {
-    __editor?: { session: EditorSession; store: WorldStore; view: MapView; redraw: () => void };
+    __editor?: { session: EditorSession; store: WorldStore; scene: WorldScene; camera: EditorCamera; frames: number };
+    __error?: string;
   }
 }
 
 const params = new URLSearchParams(location.search);
 const area = params.get('world') ?? 'hollywood';
-const base = new URL(`world/${encodeURIComponent(area)}/`, new URL(import.meta.env.BASE_URL, location.href)).href;
-const api = new URL(`api/`, new URL(import.meta.env.BASE_URL, location.href)).href;
+const appBase = new URL(import.meta.env.BASE_URL, location.href);
+const base = new URL(`world/${encodeURIComponent(area)}/`, appBase).href;
+const api = new URL('api/', appBase).href;
 const gameUrl = import.meta.env.VITE_GAME_URL || 'http://localhost:5190/';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
-const canvas = $<HTMLCanvasElement>('#map');
+const canvas = $<HTMLCanvasElement>('#view');
 const status = $<HTMLDivElement>('#status');
 
 async function loadEdits(): Promise<{ store: EditStore; canSave: boolean }> {
@@ -54,178 +74,367 @@ async function loadEdits(): Promise<{ store: EditStore; canSave: boolean }> {
   return { store: new EditStore(), canSave: false };
 }
 
+/** The points an edit touches, for rebuilding the tiles under it (none: unknown extent). */
+function editPoints(e: OverlayEdit, session: EditorSession): number[][] {
+  switch (e.op) {
+    case 'landcover':
+    case 'addBuilding':
+      return e.outline;
+    case 'editRoad':
+    case 'removeRoad': {
+      const old = session.edge(e.target)?.points.map((p) => [p[0], p[2]]) ?? [];
+      const plan = e.op === 'editRoad' ? (e.curve?.plan ?? []) : [];
+      return [...old, ...plan];
+    }
+    default:
+      return [];
+  }
+}
+
 async function main(): Promise<void> {
   status.textContent = 'Loading world…';
-  const [world, { store: edits, canSave }] = await Promise.all([WorldStore.load(httpFetcher(base)), loadEdits()]);
-  const session = new EditorSession(world.graph, edits);
+  const [store, { store: edits, canSave }, gpu] = await Promise.all([
+    WorldStore.load(httpFetcher(base)),
+    loadEdits(),
+    initWebGpu(canvas),
+  ]);
+  const renderer = new Renderer(gpu.device, gpu.format, { sampleCount: 4 });
+  const session = new EditorSession(store.graph, edits);
   edits.dirty = false;
-  const view = new MapView();
-  const renderer = new MapRenderer(canvas);
+  let version = 0;
+  const scene = new WorldScene(store, renderer, {
+    preview: edits.preview(),
+    edited: session.edited,
+    network: session.network,
+    version,
+  });
+  const camera = new EditorCamera();
   const profile = new ProfileView($<HTMLCanvasElement>('#profile'));
+  let roads = new RoadIndex(
+    session.network,
+    store.graph.edges.map((e) => e.id),
+  );
+  window.__editor = { session, store, scene, camera, frames: 0 };
 
   let tool: Tool = 'select';
   let hoverRoad: string | undefined;
+  let hoverBuilding: { outline: P2[]; base: number; height: number; id: string } | undefined;
   let drawing: P2[] = [];
-  let dragHandle = -1;
-  let panning: { x: number; y: number } | undefined;
-  let frame = 0;
+  let drag: { handle: number; vertical: boolean; startY: number; startScreenY: number; to: Vec3 } | undefined;
+  let gesture: { button: number; x: number; y: number; moved: boolean; alt: boolean } | undefined;
   let report: OverlayReport | undefined;
+  let gizmoItem: DrawItem | undefined;
+  let gizmoDirty = true;
+  let gizmoBuilding = false;
+  let needsFrame = true;
+  const redraw = () => (needsFrame = true);
 
-  const resize = () => {
-    const dpr = window.devicePixelRatio || 1;
-    [view.width, view.height] = [canvas.clientWidth, canvas.clientHeight];
-    [canvas.width, canvas.height] = [Math.round(view.width * dpr), Math.round(view.height * dpr)];
+  const ground = (x: number, z: number) => {
+    const h = scene.heightAt(x, z);
+    return Number.isNaN(h) ? 0 : h;
+  };
+  scene.onChange = () => {
+    gizmoDirty = true;
     redraw();
   };
-  const redraw = () => {
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const pieces = world.piecesFor(view.bounds(), view.mpp);
-      const sel = session.selected;
-      renderer.draw(view, pieces, world, {
-        preview: edits.preview(),
-        selected: sel ? { road: sel, points: session.centreline(), handles: session.handles() } : undefined,
-        hoverRoad,
-        drawing: drawing.length ? { points: drawing, colour: tool === 'landcover' ? '#7bd88f' : '#d8b27b' } : undefined,
-        clashes: session.clashes.map((c): P2 => [c.at[0], c.at[2]]),
-      });
-      const level = world.levelFor(view.mpp);
-      status.textContent =
-        `${world.manifest.name} · ${level === 0 ? 'full detail' : `overview level ${level}`} · ` +
-        `${view.mpp < 1 ? view.mpp.toFixed(2) : view.mpp.toFixed(1)} m/px · ${pieces.length} pieces drawn, ${world.cached} cached` +
-        (edits.dirty ? ' · unsaved edits' : '');
-    });
-  };
-  world.onLoad = redraw;
+
+  // ---- Edits → scene ----
+  let lastEdits = new Map(edits.list.map((e) => [e.id, JSON.stringify(e)]));
   edits.onChange(() => {
+    const now = new Map(edits.list.map((e) => [e.id, JSON.stringify(e)]));
+    const touched: OverlayEdit[] = edits.list.filter((e) => lastEdits.get(e.id) !== now.get(e.id));
+    for (const [id, json] of lastEdits) if (!now.has(id) || now.get(id) !== json) touched.push(JSON.parse(json));
+    lastEdits = now;
+    version++;
+    scene.edits = { preview: edits.preview(), edited: session.edited, network: session.network, version };
+    roads = new RoadIndex(
+      session.network,
+      store.graph.edges.map((e) => e.id),
+    );
+    for (const e of touched) {
+      const pts = editPoints(e, session);
+      if (pts.length) scene.invalidate(...editBounds(pts));
+      else {
+        // An id with no shape here (a removed building): the loaded tiles around the view.
+        const r = 2000;
+        scene.invalidate(camera.target[0] - r, camera.target[2] - r, camera.target[0] + r, camera.target[2] + r);
+      }
+    }
     renderPanels();
     profile.show(session.profile());
+    gizmoDirty = true;
     redraw();
   });
   profile.onChange = (control) => session.setProfile(control);
-  window.__editor = { session, store: world, view, redraw };
 
-  // ---- Map interaction ----
-  const worldAt = (e: MouseEvent): P2 => {
-    const r = canvas.getBoundingClientRect();
-    return view.toWorld(e.clientX - r.left, e.clientY - r.top);
+  // ---- Gizmos ----
+  async function rebuildGizmos(): Promise<void> {
+    gizmoDirty = false;
+    gizmoBuilding = true;
+    try {
+      const sel = session.selected ? session.network.edge(session.selected) : undefined;
+      const handles = session.handles3d();
+      if (drag) handles[drag.handle] = drag.to;
+      const selPoints: Vec3[] | undefined = sel
+        ? drag
+          ? centrelineOf(handles.map((h): P2 => [h[0], h[2]])).map((p): Vec3 => [p[0], ground(p[0], p[1]), p[1]])
+          : sel.points.map((p): Vec3 => [p[0], p[1], p[2]])
+        : undefined;
+      const hover = hoverRoad && hoverRoad !== session.selected ? session.network.edge(hoverRoad) : undefined;
+      const preview = edits.preview();
+      const state: GizmoState = {
+        mpp: camera.metresPerPixel(),
+        ground,
+        selected:
+          sel && selPoints
+            ? { points: selPoints, halfWidth: roadWidth(sel) / 2, handles, activeHandle: drag?.handle }
+            : undefined,
+        hover: hover
+          ? { points: hover.points.map((p): Vec3 => [p[0], p[1], p[2]]), halfWidth: roadWidth(hover) / 2 }
+          : undefined,
+        clashes: session.clashes.map((c) => {
+          const e = session.network.edge(c.upper);
+          const deck = e?.points
+            .filter((p) => Math.hypot(p[0] - c.at[0], p[2] - c.at[2]) < 25)
+            .map((p): Vec3 => [p[0], p[1], p[2]]);
+          return { at: c.at as Vec3, headroom: c.headroom, deck, halfWidth: e ? roadWidth(e) / 2 : 4 };
+        }),
+        outlines: [
+          ...preview.landcover.map((l) => ({ points: l.outline, closed: true, colour: 'cover' as const })),
+          ...preview.buildings.map((b) => ({ points: b.outline, closed: true, colour: 'building' as const })),
+          ...(drawing.length ? [{ points: drawing, closed: drawing.length > 2, colour: 'draft' as const }] : []),
+        ],
+        building: tool === 'deleteBuilding' ? hoverBuilding : undefined,
+      };
+      const glb = gizmoGlb(state);
+      const old = gizmoItem;
+      if (glb) {
+        const asset = await loadGltf(glb);
+        gizmoItem = { model: await renderer.createModel(asset), matrices: worldMatrices(asset), inProbes: false };
+      } else gizmoItem = undefined;
+      old?.model.destroy();
+    } finally {
+      gizmoBuilding = false;
+      redraw();
+    }
+  }
+
+  // ---- Frame loop ----
+  const offscreen = params.has('offscreen');
+  let target: GPUTexture | undefined;
+  const offscreenTarget = () => {
+    const [w, h] = [Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight)];
+    if (!target || target.width !== w || target.height !== h) {
+      target?.destroy();
+      target = gpu.device.createTexture({
+        size: [w, h],
+        format: gpu.format,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+    }
+    return target;
   };
-  const handleAt = (e: MouseEvent): number => {
+  let last = performance.now();
+  const frame = (now: number) => {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (!offscreen) gpu.resize();
+    [camera.width, camera.height] = [canvas.clientWidth || 1, canvas.clientHeight || 1];
+    const moving = camera.step(dt);
+    if (moving) gizmoDirty = true;
+    if (gizmoDirty && !gizmoBuilding) void rebuildGizmos();
+    if (needsFrame || moving || scene.stats.building || scene.stats.loading) {
+      needsFrame = false;
+      camera.update();
+      const g = scene.heightAt(camera.target[0], camera.target[2]);
+      const items = scene.frame(camera, Number.isNaN(g) ? 0 : g);
+      if (gizmoItem) items.push(gizmoItem);
+      renderer.render(offscreen ? offscreenTarget() : gpu.context.getCurrentTexture(), camera, items);
+      window.__editor!.frames++;
+      const s = scene.stats;
+      const away =
+        camera.distance < 1000 ? `${camera.distance.toFixed(0)} m` : `${(camera.distance / 1000).toFixed(1)} km`;
+      status.textContent =
+        `${store.manifest.name} · ${away} away · ${s.tiles} full tiles + ${s.nodes} far pieces` +
+        (s.loading || s.building ? ` · loading ${s.loading + s.building}` : '') +
+        (edits.dirty ? ' · unsaved edits' : '');
+    }
+    requestAnimationFrame(frame);
+  };
+
+  // ---- Picking ----
+  const local = (e: MouseEvent): P2 => {
     const r = canvas.getBoundingClientRect();
-    const [px, py] = [e.clientX - r.left, e.clientY - r.top];
-    return session.handles().findIndex((h) => {
-      const [sx, sy] = view.toScreen(h[0], h[1]);
-      return Math.hypot(sx - px, sy - py) < 9;
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  const eyeDistance = (p: readonly number[]) =>
+    Math.hypot(p[0] - camera.position[0], p[1] - camera.position[1], p[2] - camera.position[2]);
+  const groundAt = (e: MouseEvent) => rayGround(camera.ray(...local(e)), ground);
+  const roadAt = (e: MouseEvent) => {
+    const r = camera.ray(...local(e));
+    const g = rayGround(r, ground);
+    if (!g) return undefined;
+    return roads.pick(r, g, 6 * camera.metresPerPixel(eyeDistance(g)), Math.max(60, camera.position[1] - g[1]));
+  };
+  /**
+   * The handle under the cursor: its marker (to move it over the ground) or its stem (to
+   * raise or lower the road there).
+   */
+  const handleAt = (e: MouseEvent): { i: number; stem: boolean } => {
+    const [px, py] = local(e);
+    let best = { i: -1, stem: false };
+    let bestD = 14;
+    session.handles3d().forEach((h, i) => {
+      const s = Math.max(0.4, 7 * camera.metresPerPixel(eyeDistance(h)));
+      const marker = camera.project([h[0], h[1] + s * MARKER_LIFT, h[2]]);
+      const foot = camera.project([h[0], h[1], h[2]]);
+      if (!marker.visible || !foot.visible) return;
+      const dm = Math.hypot(marker.x - px, marker.y - py);
+      if (dm < bestD) [best, bestD] = [{ i, stem: false }, dm];
+      // Distance to the stem's screen segment (a narrower target than the marker).
+      const [sx, sy] = [marker.x - foot.x, marker.y - foot.y];
+      const t = Math.max(0, Math.min(1, ((px - foot.x) * sx + (py - foot.y) * sy) / (sx * sx + sy * sy || 1)));
+      const ds = Math.hypot(foot.x + sx * t - px, foot.y + sy * t - py) + 4;
+      if (t < 0.8 && ds < bestD) [best, bestD] = [{ i, stem: true }, ds];
     });
+    return best;
   };
-  const buildingAt = (p: P2): string | undefined => {
-    const r = { minX: p[0] - 1, minZ: p[1] - 1, maxX: p[0] + 1, maxZ: p[1] + 1 };
+  const buildingAt = (e: MouseEvent) => {
+    const r = camera.ray(...local(e));
+    const g = rayGround(r, ground);
+    if (!g) return undefined;
     const preview = edits.preview();
-    for (const t of world.loadedTiles(r))
+    const tiles = store.loadedTiles(g[0] - 300, g[2] - 300, g[0] + 300, g[2] + 300);
+    const id = pickBuilding(r, tiles, (bid, outline) => preview.hidesBuilding(bid, outline));
+    if (!id) return undefined;
+    for (const t of tiles)
       for (const b of t.buildings)
-        if (!preview.hidesBuilding(b.id, b.outline) && pointInPolygon(p, b.outline)) return b.id;
+        if (b.id === id) return { id, outline: b.outline.map((p): P2 => [p[0], p[1]]), base: b.base, height: b.height };
     return undefined;
   };
 
-  canvas.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    const r = canvas.getBoundingClientRect();
-    view.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
-    redraw();
-  });
+  // ---- Input ----
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const g = groundAt(e);
+      camera.zoom(Math.exp(-e.deltaY * 0.0016), g);
+      redraw();
+    },
+    { passive: false },
+  );
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
-    const p = worldAt(e);
-    if (e.button === 2) return;
-    if (tool === 'select') {
-      const h = session.selected ? handleAt(e) : -1;
-      if (h > 0 && h < session.handles().length - 1) {
-        dragHandle = h;
-        return;
+    gesture = { button: e.button, x: e.clientX, y: e.clientY, moved: false, alt: e.altKey };
+    if (e.button === 0 && !e.altKey && tool === 'select' && session.selected) {
+      const { i: h, stem } = handleAt(e);
+      const handles = session.handles3d();
+      if (h > 0 && h < handles.length - 1) {
+        const vertical = stem || e.shiftKey;
+        drag = { handle: h, vertical, startY: handles[h][1], startScreenY: e.clientY, to: [...handles[h]] };
+        gizmoDirty = true;
       }
-      panning = { x: e.clientX, y: e.clientY };
-      return;
-    }
-    if (tool === 'landcover' || tool === 'addBuilding') {
-      if (e.detail >= 2) finishPolygon();
-      else drawing = [...drawing, p];
-      redraw();
-      return;
-    }
-    if (tool === 'deleteBuilding') {
-      const id = buildingAt(p);
-      if (id) edits.add({ op: 'removeBuilding', id: edits.nextId('remove'), target: id });
-      else if (view.mpp > 1) flash('Zoom in to full detail to pick buildings.');
-      return;
     }
   });
-  let moved = false;
   canvas.addEventListener('pointermove', (e) => {
-    if (dragHandle > 0) {
-      // Drag without committing every move: preview on the session's selected curve only.
-      const h = session.handles();
-      h[dragHandle] = worldAt(e);
-      renderer.draw(view, world.piecesFor(view.bounds(), view.mpp), world, {
-        preview: edits.preview(),
-        selected: { road: session.selected!, points: centrelineOf(h), handles: h },
-        clashes: [],
-      });
-      moved = true;
+    if (drag) {
+      const h = drag.to;
+      if (drag.vertical) {
+        drag.to = [h[0], drag.startY + (drag.startScreenY - e.clientY) * camera.metresPerPixel(eyeDistance(h)), h[2]];
+      } else {
+        // Along the horizontal plane through the handle.
+        const r = camera.ray(...local(e));
+        if (Math.abs(r.dir[1]) > 1e-4) {
+          const t = (drag.startY - r.origin[1]) / r.dir[1];
+          if (t > 0) drag.to = [r.origin[0] + r.dir[0] * t, drag.startY, r.origin[2] + r.dir[2] * t];
+        }
+      }
+      gizmoDirty = true;
       return;
     }
-    if (panning) {
-      view.pan(e.clientX - panning.x, e.clientY - panning.y);
-      panning = { x: e.clientX, y: e.clientY };
-      moved = true;
-      redraw();
+    if (gesture) {
+      const [dx, dy] = [e.clientX - gesture.x, e.clientY - gesture.y];
+      if (Math.abs(dx) + Math.abs(dy) > 3) gesture.moved = true;
+      if (gesture.moved) {
+        if (gesture.button === 2 || gesture.button === 1 || gesture.alt) camera.orbit(dx, dy);
+        else if (gesture.button === 0) camera.pan(dx, dy);
+        [gesture.x, gesture.y] = [e.clientX, e.clientY];
+        gizmoDirty = true;
+        redraw();
+      }
       return;
     }
     if (tool === 'select') {
-      const id = renderer.roadAt(view, worldAt(e));
+      const id = roadAt(e);
       if (id !== hoverRoad) {
         hoverRoad = id;
-        redraw();
+        gizmoDirty = true;
+      }
+    } else if (tool === 'deleteBuilding') {
+      const b = buildingAt(e);
+      if (b?.id !== hoverBuilding?.id) {
+        hoverBuilding = b;
+        gizmoDirty = true;
       }
     }
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (dragHandle > 0) {
-      session.moveHandle(dragHandle, worldAt(e));
-      dragHandle = -1;
-      moved = false;
+    const g = gesture;
+    gesture = undefined;
+    if (drag) {
+      const d = drag;
+      drag = undefined;
+      if (d.vertical) session.setHandleHeight(d.handle, d.to[1]);
+      else session.moveHandle(d.handle, [Math.round(d.to[0] * 10) / 10, Math.round(d.to[2] * 10) / 10]);
+      gizmoDirty = true;
       return;
     }
-    if (panning && !moved && tool === 'select') {
-      session.selected = renderer.roadAt(view, worldAt(e));
+    if (!g || g.moved) return;
+    if (g.button === 2) {
+      const h = handleAt(e).i;
+      if (h > 0) session.deleteHandle(h);
+      return;
+    }
+    if (g.button !== 0) return;
+    if (tool === 'select') {
+      session.selected = roadAt(e);
       renderPanels();
       profile.show(session.profile());
-      redraw();
+      gizmoDirty = true;
+    } else if (tool === 'landcover' || tool === 'addBuilding') {
+      if (e.detail >= 2) finishPolygon();
+      else {
+        const p = groundAt(e);
+        if (p) drawing = [...drawing, [Math.round(p[0] * 10) / 10, Math.round(p[2] * 10) / 10]];
+      }
+      gizmoDirty = true;
+    } else if (tool === 'deleteBuilding') {
+      const b = buildingAt(e);
+      if (b) edits.add({ op: 'removeBuilding', id: edits.nextId('remove'), target: b.id });
+      else if (camera.distance > 1500) flash('Zoom in until the buildings are in full detail to pick one.');
+      hoverBuilding = undefined;
     }
-    panning = undefined;
-    moved = false;
   });
   canvas.addEventListener('dblclick', (e) => {
-    if (tool === 'select' && session.selected && renderer.roadAt(view, worldAt(e)) === session.selected) {
-      session.insertHandle(worldAt(e));
-    }
-  });
-  canvas.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    const h = handleAt(e);
-    if (h > 0) session.deleteHandle(h);
+    if (tool !== 'select' || !session.selected || roadAt(e) !== session.selected) return;
+    const p = groundAt(e);
+    if (p) session.insertHandle([Math.round(p[0] * 10) / 10, Math.round(p[2] * 10) / 10]);
   });
   window.addEventListener('keydown', (e) => {
-    if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return;
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === 'INPUT' || tag === 'SELECT') return;
     const ctrl = e.ctrlKey || e.metaKey;
-    if (ctrl && e.key.toLowerCase() === 'z') {
+    const key = e.key.toLowerCase();
+    if (ctrl && key === 'z') {
       e.preventDefault();
       if (e.shiftKey) edits.redo();
       else edits.undo();
-    } else if (ctrl && e.key.toLowerCase() === 'y') {
+    } else if (ctrl && key === 'y') {
       e.preventDefault();
       edits.redo();
-    } else if (ctrl && e.key.toLowerCase() === 's') {
+    } else if (ctrl && key === 's') {
       e.preventDefault();
       void save();
     } else if (e.key === 'Escape') {
@@ -233,12 +442,21 @@ async function main(): Promise<void> {
       session.selected = undefined;
       renderPanels();
       profile.show(undefined);
-      redraw();
+      gizmoDirty = true;
     } else if (e.key === 'Enter') finishPolygon();
-    else if (!ctrl && e.key === 's') setTool('select');
-    else if (!ctrl && e.key === 'l') setTool('landcover');
-    else if (!ctrl && e.key === 'b') setTool('addBuilding');
-    else if (!ctrl && e.key === 'x') setTool('deleteBuilding');
+    else if (e.key === 'Home') frameAll();
+    else if (!ctrl && key === 's') setTool('select');
+    else if (!ctrl && key === 'l') setTool('landcover');
+    else if (!ctrl && key === 'b') setTool('addBuilding');
+    else if (!ctrl && key === 'x') setTool('deleteBuilding');
+    else if (e.key.startsWith('Arrow')) {
+      const step = 40;
+      const dx = e.key === 'ArrowLeft' ? step : e.key === 'ArrowRight' ? -step : 0;
+      const dy = e.key === 'ArrowUp' ? step : e.key === 'ArrowDown' ? -step : 0;
+      camera.pan(dx, dy);
+      gizmoDirty = true;
+      redraw();
+    }
   });
 
   function finishPolygon(): void {
@@ -250,29 +468,38 @@ async function main(): Promise<void> {
         op: 'landcover',
         id: edits.nextId(kind),
         kind,
-        outline: drawing.map(round),
+        outline: drawing,
         clear: { buildings: clearBuildings, areas: true },
       });
     } else if (tool === 'addBuilding') {
       const height = Number($<HTMLInputElement>('#building-height').value) || 8;
-      edits.add({ op: 'addBuilding', id: edits.nextId('building'), kind: 'yes', height, outline: drawing.map(round) });
+      edits.add({ op: 'addBuilding', id: edits.nextId('building'), kind: 'yes', height, outline: drawing });
     }
     drawing = [];
-    redraw();
+    gizmoDirty = true;
   }
 
   function setTool(t: Tool): void {
     tool = t;
     drawing = [];
+    hoverBuilding = undefined;
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-tool]'))
       b.classList.toggle('on', b.dataset.tool === t);
     $<HTMLDivElement>('#tool-help').textContent = {
       select:
-        'Click a road to select it. Drag its white handles to reshape it; double-click the road to add a handle, right-click a handle to remove it. Edit heights in the profile below.',
-      landcover: 'Click to place the corners of an area, double-click or Enter to finish.',
-      addBuilding: 'Click to place the corners of a footprint, double-click or Enter to finish.',
+        "Click a road to select it. Drag a handle's white marker to move it over the ground; drag its stem (or Shift+drag) to raise or lower the road there. Double-click the road to add a handle, right-click a handle to remove it.",
+      landcover: 'Click the corners of an area on the ground, double-click or Enter to finish.',
+      addBuilding: 'Click the corners of a footprint on the ground, double-click or Enter to finish.',
       deleteBuilding: 'Click a building to remove it (zoom in to full detail first).',
     }[t];
+    gizmoDirty = true;
+  }
+
+  function frameAll(): void {
+    const b = store.manifest.bounds;
+    const g = scene.heightAt((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2);
+    camera.fit(b.minX, b.minZ, b.maxX, b.maxZ, Number.isNaN(g) ? 0 : g);
+    gizmoDirty = true;
     redraw();
   }
 
@@ -292,14 +519,11 @@ async function main(): Promise<void> {
   $<HTMLButtonElement>('#redo').addEventListener('click', () => edits.redo());
   $<HTMLButtonElement>('#save').addEventListener('click', () => void save());
   $<HTMLButtonElement>('#rebuild').addEventListener('click', () => void rebuild());
+  $<HTMLButtonElement>('#fit').addEventListener('click', frameAll);
   $<HTMLButtonElement>('#drive').addEventListener('click', () => {
     const line = session.centreline();
-    const [x, z] = line.length ? line[Math.floor(line.length / 2)] : [view.cx, view.cz];
+    const [x, z] = line.length ? line[Math.floor(line.length / 2)] : [camera.target[0], camera.target[2]];
     window.open(`${gameUrl}?world=${encodeURIComponent(area)}&at=${x.toFixed(1)},${z.toFixed(1)}`, '_blank');
-  });
-  $<HTMLButtonElement>('#fit').addEventListener('click', () => {
-    view.fit(world.manifest.bounds);
-    redraw();
   });
   if (!canSave) {
     $<HTMLButtonElement>('#save').textContent = 'Download edits';
@@ -312,10 +536,18 @@ async function main(): Promise<void> {
     if (!sel) info.textContent = 'No road selected.';
     else {
       const edit = edits.roadEdit(sel.id);
+      const line = (text: string, bold = false) => {
+        const d = document.createElement('div');
+        d.textContent = text;
+        if (bold) d.style.fontWeight = '600';
+        return d;
+      };
       info.replaceChildren(
-        line(`<b>${sel.name ?? sel.id}</b>`),
+        line(sel.name ?? sel.id, true),
         line(
-          `${sel.id} · ${sel.roadClass} · ${sel.lanesForward}+${sel.lanesBackward} lanes${sel.bridge ? ' · bridge' : ''}${sel.layer ? ` · layer ${sel.layer}` : ''}`,
+          `${sel.id} · ${sel.roadClass} · ${sel.lanesForward}+${sel.lanesBackward} lanes` +
+            (sel.bridge ? ' · bridge' : '') +
+            (sel.layer ? ` · layer ${sel.layer}` : ''),
         ),
         line(
           edit
@@ -330,8 +562,7 @@ async function main(): Promise<void> {
         info.append(reset);
       }
     }
-    const list = $<HTMLOListElement>('#edits');
-    list.replaceChildren(
+    $<HTMLOListElement>('#edits').replaceChildren(
       ...edits.list.map((e) => {
         const li = document.createElement('li');
         const what = 'target' in e ? `${e.op} ${e.target}` : 'kind' in e ? `${e.op} ${e.kind}` : e.op;
@@ -345,19 +576,19 @@ async function main(): Promise<void> {
         return li;
       }),
     );
-    const clashes = $<HTMLOListElement>('#clashes');
-    clashes.replaceChildren(
+    $<HTMLOListElement>('#clashes').replaceChildren(
       ...session.clashes.map((c) => {
         const li = document.createElement('li');
         const a = document.createElement('a');
         a.href = '#';
-        a.textContent = `${c.upper} over ${c.lower}: ${c.headroom.toFixed(1)} m`;
+        a.textContent = `${c.upper} over ${c.lower}: ${c.headroom.toFixed(1)} m (needs ${CLEARANCE} m)`;
         a.addEventListener('click', (ev) => {
           ev.preventDefault();
-          [view.cx, view.cz, view.mpp] = [c.at[0], c.at[2], 0.6];
+          camera.focus([c.at[0], c.at[1], c.at[2]], 90);
           session.selected = c.upper;
           renderPanels();
           profile.show(session.profile());
+          gizmoDirty = true;
           redraw();
         });
         li.append(a);
@@ -365,18 +596,12 @@ async function main(): Promise<void> {
       }),
     );
     $<HTMLElement>('#clash-count').textContent = String(session.clashes.length);
-    const rep = $<HTMLDivElement>('#report');
-    rep.textContent = report
+    $<HTMLDivElement>('#report').textContent = report
       ? `Last build: ${report.applied.length}/${report.edits} applied` +
         (report.orphaned.length ? ` · ${report.orphaned.length} orphaned` : '') +
         (report.invalid.length ? ` · ${report.invalid.length} invalid` : '') +
         (report.warnings.length ? ` · ${report.warnings.map((w) => w.reason).join('; ')}` : '')
       : '';
-  }
-  function line(html: string): HTMLDivElement {
-    const d = document.createElement('div');
-    d.innerHTML = html;
-    return d;
   }
 
   async function save(): Promise<void> {
@@ -384,15 +609,14 @@ async function main(): Promise<void> {
     if (canSave) {
       const res = await fetch(`${api}edits/${encodeURIComponent(area)}`, { method: 'PUT', body });
       if (!res.ok) return flash(`Save failed: ${await res.text()}`);
-      edits.dirty = false;
       flash(`Saved content/worlds/${area}/edits.json`);
     } else {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
       a.download = 'edits.json';
       a.click();
-      edits.dirty = false;
     }
+    edits.dirty = false;
     redraw();
   }
 
@@ -415,21 +639,24 @@ async function main(): Promise<void> {
     flashTimer = window.setTimeout(() => (el.style.opacity = '0'), 4000);
   }
 
-  window.addEventListener('resize', resize);
   window.addEventListener('beforeunload', (e) => {
     if (edits.dirty) e.preventDefault();
   });
-  resize();
-  view.fit(world.manifest.bounds);
+  window.addEventListener('resize', redraw);
+  [camera.width, camera.height] = [canvas.clientWidth || 1, canvas.clientHeight || 1];
+  frameAll();
   setTool('select');
   renderPanels();
   profile.show(undefined);
-  redraw();
+  requestAnimationFrame(frame);
 }
 
-const round = (p: P2): P2 => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
-
 main().catch((e: unknown) => {
-  status.textContent = `Can't open the editor: ${e instanceof Error ? e.message : String(e)}`;
+  const message = e instanceof Error ? e.message : String(e);
+  window.__error = message;
+  status.textContent =
+    e instanceof WebGpuUnavailableError
+      ? `The editor draws the world with WebGPU, which this browser doesn't offer (${message.replace(/\.$/, '')}). Try a current Chrome or Edge.`
+      : `Can't open the editor: ${message}`;
   console.error(e);
 });
