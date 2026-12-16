@@ -3,6 +3,7 @@
 //! suspension and tyres stay stable. The same code runs in the browser (WASM), on the
 //! server and in native tests, and gives the same bits on each.
 
+pub mod handling;
 pub mod terrain;
 
 use std::collections::BTreeMap;

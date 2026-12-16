@@ -46,6 +46,13 @@ test('wire input drives the car exactly like set_input', () => {
   assert.equal(run(true), run(false));
 });
 
+test('handling scenarios match the native build bit for bit', (t) => {
+  const golden = new URL('../../../target/native-handling.txt', import.meta.url);
+  if (!existsSync(golden))
+    return t.skip('run `cargo run --release -p physics-core --example handling > target/native-handling.txt` first');
+  assert.equal(mod.handling_scenarios_hash(), readFileSync(golden, 'utf8').trim());
+});
+
 test('WASM matches the native build bit for bit', (t) => {
   const golden = new URL('../../../target/native-reference.txt', import.meta.url);
   if (!existsSync(golden))

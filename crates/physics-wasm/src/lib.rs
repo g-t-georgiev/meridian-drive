@@ -172,6 +172,14 @@ pub fn reference_scenario_hash() -> String {
     format!("{:016x}", physics_core::reference_scenario().0)
 }
 
+/// Runs the reference handling scenarios and returns their combined hash (compare with the
+/// native build's `--example handling`).
+#[wasm_bindgen]
+pub fn handling_scenarios_hash() -> String {
+    let results = physics_core::handling::run_all();
+    format!("{:016x}", physics_core::handling::handling_hash(&results))
+}
+
 /// The sample car's JSON.
 #[wasm_bindgen]
 pub fn sample_car_json() -> String {
