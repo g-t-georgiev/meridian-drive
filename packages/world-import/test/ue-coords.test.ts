@@ -4,6 +4,7 @@ import { test } from 'vite-plus/test';
 import {
   angularVelocityToUe,
   directionToUe,
+  inertiaToUe,
   positionFromUe,
   positionToUe,
   quatToUe,
@@ -20,6 +21,7 @@ test('Unreal conversion matches the crates/coords test vectors', () => {
     direction: (v) => directionToUe(v as V3),
     angular_velocity: (v) => angularVelocityToUe(v as V3),
     quaternion: (v) => quatToUe(v as [number, number, number, number]),
+    inertia: (v) => inertiaToUe(v as V3),
   };
   assert.ok(vectors.vectors.length >= 8);
   for (const t of vectors.vectors) {

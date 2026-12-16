@@ -15,7 +15,7 @@ pub mod surface;
 
 pub use input::DriverInput;
 pub use math::{Quat, Vec3};
-pub use spec::{CAR_SCHEMA_VERSION, CarSpec, MAX_WHEELS};
+pub use spec::{CAR_SCHEMA_VERSION, CarSpec, MAX_WHEEL_NAME, MAX_WHEELS};
 pub use surface::{Surface, Weather};
 
 use spec::MagicFormula;
@@ -142,6 +142,14 @@ impl Vehicle {
             weather: Weather::default(),
             forces,
         }
+    }
+
+    /// Back to the state `new` gives: wheels at rest (no spin, compression, slip or steer),
+    /// gearbox in 1st with no shift pending. Weather is kept. For a teleport or respawn.
+    pub fn reset(&mut self) {
+        self.wheels.fill(WheelState::default());
+        self.drivetrain = DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() };
+        self.forces.clear();
     }
 
     /// Where wheel `i`'s suspension cast starts and goes, for this chassis pose.

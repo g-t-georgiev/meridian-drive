@@ -186,6 +186,31 @@ pub struct MvWheelTelemetry {
     pub spin_rate: f32,
     /// rad, positive = left.
     pub steer_angle: f32,
+    /// rad, wrapped to [0, 2π), integrated per substep: the angle to draw the wheel at.
+    pub spin_angle: f32,
+}
+
+/// A wheel as the car spec describes it (static; read once to set up the wheel meshes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvWheelDesc {
+    pub size: u32,
+    /// glTF node name (wheel_FL, wheel_FR, ...), NUL-terminated, at most 31 bytes.
+    pub name: [c_char; 32],
+    /// Hub centre at suspension rest length, relative to the centre of mass, car frame, m.
+    pub position: MvVec3,
+    /// m
+    pub radius: f32,
+    /// m
+    pub width: f32,
+    /// 0 front, 1 rear.
+    pub axle: u32,
+    /// 1 if the wheel steers.
+    pub steer: u32,
+    /// 1 if the engine drives it.
+    pub drive: u32,
+    /// 1 if the handbrake acts on it.
+    pub handbrake: u32,
 }
 
 #[repr(C)]
@@ -310,6 +335,70 @@ pub unsafe extern "C" fn mv_vehicle_mass_properties(h: *mut MvVehicle, out: *mut
         let c = &v.sim.vehicle.spec.chassis;
         out.half_extents = MvVec3 { x: c.half_extents[0], y: c.half_extents[1], z: c.half_extents[2] };
         out.collider_offset = MvVec3 { x: c.offset[0], y: c.offset[1], z: c.offset[2] };
+        MV_OK
+    })
+}
+
+/// Wheel `index`'s static description (name, hub position, size, flags).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_wheel_desc(h: *mut MvVehicle, index: u32, out: *mut MvWheelDesc) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        let Some(out) = (unsafe { out.as_mut() }) else { return MV_ERR_NULL };
+        tri!(sized::<MvWheelDesc>(out.size));
+        let Some(w) = v.sim.vehicle.spec.wheels.get(index as usize) else {
+            "wheel index out of range".clone_into(&mut v.error);
+            return MV_ERR_ARG;
+        };
+        // Spec validation keeps names to 31 bytes with no NUL.
+        out.name = [0; 32];
+        for (o, b) in out.name.iter_mut().zip(w.name.bytes().take(31)) {
+            *o = b as c_char;
+        }
+        out.position = MvVec3 { x: w.position[0], y: w.position[1], z: w.position[2] };
+        out.radius = w.radius;
+        out.width = w.width;
+        out.axle = w.axle as u32;
+        out.steer = w.steer as u32;
+        out.drive = w.drive as u32;
+        out.handbrake = w.handbrake as u32;
+        MV_OK
+    })
+}
+
+/// Teleport or respawn. The host moves its body to `pose` itself; the model zeroes wheel
+/// spin, suspension compression, slip and steering, clears shift timers, puts the gearbox in
+/// 1st and forgets the previous contacts. Input is neutral until the next `set_input`;
+/// gravity and weather are kept.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_reset(h: *mut MvVehicle, pose: *const MvChassisState) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        let Some(p) = (unsafe { pose.as_ref() }) else { return MV_ERR_NULL };
+        tri!(sized::<MvChassisState>(p.size));
+        let s = chassis(p);
+        let r = s.rotation;
+        if ![s.position.x, s.position.y, s.position.z, r.x, r.y, r.z, r.w].iter().all(|c| c.is_finite()) {
+            "pose must be finite".clone_into(&mut v.error);
+            return MV_ERR_ARG;
+        }
+        v.sim.reset(&s);
+        MV_OK
+    })
+}
+
+/// Weather for the whole car: `wetness` 0 (dry) to 1 (standing water) lowers grip by each
+/// surface's wet loss; `air_density` in kg/m³ sets drag and downforce (0 = sea level, 1.225).
+/// Default 0 and 0. Kept across `mv_vehicle_reset`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_set_weather(h: *mut MvVehicle, wetness: f32, air_density: f32) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        if !(0.0..=1.0).contains(&wetness) || !air_density.is_finite() || air_density < 0.0 {
+            "wetness must be in [0, 1] and air_density finite and not negative".clone_into(&mut v.error);
+            return MV_ERR_ARG;
+        }
+        v.sim.vehicle.weather = vehicle::Weather { wetness, air_density };
         MV_OK
     })
 }
@@ -489,6 +578,7 @@ pub unsafe extern "C" fn mv_vehicle_telemetry(
             o.compression = w.compression;
             o.spin_rate = w.spin_rate;
             o.steer_angle = w.steer_angle;
+            o.spin_angle = w.spin_angle;
         }
         MV_OK
     })
@@ -577,6 +667,19 @@ pub extern "C" fn mv_ue_torque_from(v: MvVec3) -> MvVec3 {
     conv3(coords::torque_from_ue, v)
 }
 
+/// Principal moments of inertia, Meridian (kg·m²) to Unreal (kg·cm²): a permutation of the
+/// diagonal, no sign change.
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_ue_inertia(v: MvVec3) -> MvVec3 {
+    conv3(coords::inertia_to_ue, v)
+}
+
+/// Principal moments of inertia, Unreal to Meridian.
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_ue_inertia_from(v: MvVec3) -> MvVec3 {
+    conv3(coords::inertia_from_ue, v)
+}
+
 /// Rotation, Meridian to Unreal (both (x, y, z, w)).
 #[unsafe(no_mangle)]
 pub extern "C" fn mv_ue_quat(q: MvQuat) -> MvQuat {
@@ -607,6 +710,8 @@ mod tests {
         assert_eq!(size_of::<MvWheelContact>(), 4 + 4 + 12 + 12 + 4 + 4 + 12);
         assert_eq!(size_of::<MvStepResult>(), 4 + 36 + 4);
         assert_eq!(size_of::<MvMassProperties>(), 4 + 4 + 36);
+        assert_eq!(size_of::<MvWheelTelemetry>(), 4 + 10 * 4);
+        assert_eq!(size_of::<MvWheelDesc>(), 4 + 32 + 12 + 4 * 6);
         assert_eq!(MV_MAX_WHEELS as usize, vehicle::MAX_WHEELS);
     }
 

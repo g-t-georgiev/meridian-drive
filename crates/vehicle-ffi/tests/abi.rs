@@ -160,7 +160,22 @@ struct Host {
 
 impl Host {
     fn new() -> Self {
-        let h = create();
+        Self::new_on(create())
+    }
+
+    /// Buffers only; the caller fills h, s, mass and inertia.
+    fn new_parts() -> Self {
+        Host {
+            h: core::ptr::null_mut(),
+            s: start(),
+            mass: 0.0,
+            inertia: Vec3::ZERO,
+            queries: [MvWheelQuery { size: sz::<MvWheelQuery>(), ..Default::default() }; 8],
+            contacts: [MvWheelContact { size: sz::<MvWheelContact>(), ..Default::default() }; 8],
+        }
+    }
+
+    fn new_on(h: *mut MvVehicle) -> Self {
         let mut mp = MvMassProperties { size: sz::<MvMassProperties>(), ..Default::default() };
         assert_eq!(unsafe { mv_vehicle_mass_properties(h, &mut mp) }, MV_OK);
         Host {
@@ -174,7 +189,11 @@ impl Host {
     }
 
     fn tick(&mut self, throttle: f32, brake: f32, handbrake: f32, dt: f32) {
-        let input = MvInput { size: sz::<MvInput>(), throttle, brake, steer: 0.0, handbrake, shift: 0 };
+        self.tick_steer(throttle, brake, 0.0, handbrake, dt);
+    }
+
+    fn tick_steer(&mut self, throttle: f32, brake: f32, steer: f32, handbrake: f32, dt: f32) {
+        let input = MvInput { size: sz::<MvInput>(), throttle, brake, steer, handbrake, shift: 0 };
         let state = mv_state(&self.s);
         let mut n = 0;
         let mut r = MvStepResult { size: sz::<MvStepResult>(), ..Default::default() };
@@ -202,6 +221,7 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
+        // Null when the handle belongs to the caller (destroy accepts null).
         unsafe { mv_vehicle_destroy(self.h) };
     }
 }
@@ -314,4 +334,109 @@ fn mass_properties_describe_the_body_to_build() {
     let i = |a: f32, b: f32| 1450.0 * ((2.0 * a).powi(2) + (2.0 * b).powi(2)) / 12.0;
     assert!((mp.inertia.y - i(0.9, 2.2)).abs() < 1e-2);
     unsafe { mv_vehicle_destroy(h) };
+}
+
+/// Runs the reference scenario on `h` from `start()` and returns its hash (as the first test).
+fn scenario_hash(h: *mut MvVehicle) -> u64 {
+    let mut mp = MvMassProperties { size: sz::<MvMassProperties>(), ..Default::default() };
+    assert_eq!(unsafe { mv_vehicle_mass_properties(h, &mut mp) }, MV_OK);
+    let mut host = Host { h, s: start(), mass: mp.mass, inertia: v(mp.inertia), ..Host::new_parts() };
+    let mut hash = Hash::new();
+    for t in 0..TICKS {
+        let (throttle, brake, steer) = script(t);
+        host.tick_steer(throttle, brake, steer, 0.0, DT);
+        hash.state(&host.s);
+    }
+    let mut tel = MvTelemetry { size: sz::<MvTelemetry>(), ..Default::default() };
+    assert_eq!(unsafe { mv_vehicle_telemetry(h, &mut tel, core::ptr::null_mut(), 0) }, MV_OK);
+    hash.f32(tel.rpm);
+    hash.f32(tel.gear as f32);
+    host.h = core::ptr::null_mut(); // the caller owns h
+    hash.0
+}
+
+#[test]
+fn reset_returns_to_a_fresh_car_and_weather_is_kept_apart() {
+    let (native, _) = native_reference();
+    let h = create();
+    // Drive off for 5.5 s, turning at the end (into 2nd or higher), go wet, then respawn and go back to dry.
+    {
+        let mut host = Host::new_on(h);
+        for t in 0..330 {
+            host.tick_steer(1.0, 0.0, if t < 300 { 0.0 } else { 0.2 }, 0.0, DT);
+        }
+        assert_eq!(unsafe { mv_vehicle_set_weather(h, 0.8, 1.1) }, MV_OK);
+        let mut tel = MvTelemetry { size: sz::<MvTelemetry>(), ..Default::default() };
+        let mut w = [MvWheelTelemetry { size: sz::<MvWheelTelemetry>(), ..Default::default() }; 4];
+        assert_eq!(unsafe { mv_vehicle_telemetry(h, &mut tel, w.as_mut_ptr(), 4) }, MV_OK);
+        assert!(tel.gear >= 2 && tel.rpm > 1000.0, "{tel:?}");
+        assert!(w.iter().all(|w| w.spin_rate > 10.0 && w.compression > 0.0), "{w:?}");
+        assert!(w[0].steer_angle > 0.0);
+        assert!(w.iter().all(|w| (0.0..core::f32::consts::TAU).contains(&w.spin_angle)));
+        host.h = core::ptr::null_mut();
+    }
+    let pose = mv_state(&start());
+    assert_eq!(unsafe { mv_vehicle_reset(h, &pose) }, MV_OK);
+    let mut tel = MvTelemetry { size: sz::<MvTelemetry>(), ..Default::default() };
+    let mut w = [MvWheelTelemetry { size: sz::<MvWheelTelemetry>(), ..Default::default() }; 4];
+    assert_eq!(unsafe { mv_vehicle_telemetry(h, &mut tel, w.as_mut_ptr(), 4) }, MV_OK);
+    assert_eq!((tel.gear, tel.rpm, tel.throttle), (1, 0.0, 0.0));
+    assert!(
+        w.iter().all(|w| w.spin_rate == 0.0 && w.spin_angle == 0.0 && w.compression == 0.0 && w.steer_angle == 0.0)
+    );
+    // Still wet after the reset: the run differs from the reference.
+    let wet = scenario_hash(h);
+    assert_ne!(wet, native);
+    // Dry again, reset, and the run is the reference bit for bit.
+    assert_eq!(unsafe { mv_vehicle_set_weather(h, 0.0, 0.0) }, MV_OK);
+    assert_eq!(unsafe { mv_vehicle_reset(h, &pose) }, MV_OK);
+    assert_eq!(scenario_hash(h), native);
+    // Bad arguments.
+    assert_eq!(unsafe { mv_vehicle_set_weather(h, 1.5, 0.0) }, MV_ERR_ARG);
+    assert_eq!(unsafe { mv_vehicle_set_weather(h, f32::NAN, 0.0) }, MV_ERR_ARG);
+    assert_eq!(unsafe { mv_vehicle_set_weather(h, 0.0, -1.0) }, MV_ERR_ARG);
+    assert_eq!(unsafe { mv_vehicle_reset(h, core::ptr::null()) }, MV_ERR_NULL);
+    let mut bad = pose;
+    bad.position.x = f32::INFINITY;
+    assert_eq!(unsafe { mv_vehicle_reset(h, &bad) }, MV_ERR_ARG);
+    unsafe { mv_vehicle_destroy(h) };
+}
+
+#[test]
+fn wet_roads_brake_longer() {
+    let stop = |wetness: f32| {
+        let h = create();
+        assert_eq!(unsafe { mv_vehicle_set_weather(h, wetness, 0.0) }, MV_OK);
+        let host = std::cell::RefCell::new(Host::new_on(h));
+        let r = measure(1.0 / 60.0, |a, b, c| host.borrow_mut().tick(a, b, c, 1.0 / 60.0), || host.borrow().s);
+        r.stop_distance
+    };
+    let (dry, wet) = (stop(0.0), stop(1.0));
+    assert!(wet > dry * 1.15, "dry {dry} m, wet {wet} m");
+}
+
+#[test]
+fn wheel_desc_describes_the_spec() {
+    let h = create();
+    let mut d = MvWheelDesc { size: sz::<MvWheelDesc>(), ..Default::default() };
+    let names = ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"];
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(unsafe { mv_vehicle_wheel_desc(h, i as u32, &mut d) }, MV_OK);
+        let got = unsafe { core::ffi::CStr::from_ptr(d.name.as_ptr()) }.to_str().unwrap();
+        assert_eq!(got, *name);
+        assert_eq!((d.axle, d.steer, d.drive, d.handbrake), if i < 2 { (0, 1, 0, 0) } else { (1, 0, 1, 1) });
+    }
+    assert_eq!(d.position, MvVec3 { x: -0.8, y: -0.2, z: -1.38 });
+    assert_eq!((d.radius, d.width), (0.34, 0.225));
+    assert_eq!(unsafe { mv_vehicle_wheel_desc(h, 4, &mut d) }, MV_ERR_ARG);
+    d.size = 8;
+    assert_eq!(unsafe { mv_vehicle_wheel_desc(h, 0, &mut d) }, MV_ERR_SIZE);
+    unsafe { mv_vehicle_destroy(h) };
+}
+
+#[test]
+fn inertia_converts_for_unreal() {
+    let got = mv_ue_inertia(MvVec3 { x: 600.5, y: 820.0, z: 250.25 });
+    assert_eq!(got, MvVec3 { x: 2502500.0, y: 6005000.0, z: 8200000.0 });
+    assert_eq!(mv_ue_inertia_from(got), MvVec3 { x: 600.5, y: 820.0, z: 250.25 });
 }

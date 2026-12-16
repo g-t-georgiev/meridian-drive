@@ -16,7 +16,14 @@ The host keeps the chassis rigid body. Each physics step, for each car:
 2. `mv_vehicle_wheel_queries(h, state, out, cap, &n)` with the chassis state: centre of mass, rotation, linear and angular velocity, in world space. Each wheel gets a cast: `start`, `direction`, `length`, `radius`.
 3. The host casts each one against its own scene: a ray, or a sphere sweep of `radius` reporting the ray distance. It passes the hits to `mv_vehicle_set_contacts`: position, normal, distance, surface id and the hit body's velocity at the point.
 4. `mv_vehicle_step(h, state, dt, &result)` with any fixed dt. The model substeps internally at 360 Hz or finer. Between substeps it predicts the chassis with its own rigid-body integration and treats each contact as a plane, so no new casts are needed. It returns the mean net `force` (at `point`, the centre of mass) and `torque` over dt. The host applies them to its body and integrates, adding gravity itself.
-5. `mv_vehicle_telemetry` for rpm, gear, applied throttle and brake, speed, and per wheel the load, slip ratio and angle, temperature (0 for now), surface id, contact flag, compression, spin and steer.
+5. `mv_vehicle_telemetry` for rpm, gear, applied throttle and brake, speed, and per wheel the load, slip ratio and angle, temperature (0 for now), surface id, contact flag, compression, spin rate, spin angle (wrapped to [0, 2π), integrated per substep, for drawing the wheel) and steer.
+
+**Wheels.** `mv_vehicle_wheel_desc(h, i, &desc)` gives wheel i's static description: its glTF node name (`wheel_FL`, ..., at most 31 bytes, NUL-terminated), the hub position relative to the centre of mass at rest length, radius, width, axle, and the steer, drive and handbrake flags. Read it once to place the wheel meshes. Cars have at most `MV_MAX_WHEELS` (8) wheels.
+
+**Respawn and weather.**
+
+- `mv_vehicle_reset(h, &pose)` is for a teleport or respawn. Move the body to `pose` yourself, with zero velocity. The model zeroes wheel spin, suspension compression, slip and steering, clears its shift timers, puts the gearbox in 1st and forgets the last contacts. Input is neutral until the next `set_input`. After a reset, a run is bit-for-bit the same as on a fresh handle (a test checks it).
+- `mv_vehicle_set_weather(h, wetness, air_density)` sets the weather. `wetness` runs from 0 (dry) to 1 (standing water) and lowers grip by each surface's wet loss. `air_density` is in kg/m³; 0 means sea level (1.225). Weather is kept across resets.
 
 **Body setup.** `mv_vehicle_mass_properties` gives the mass, the principal inertia about the centre of mass, the chassis collision box (`half_extents`) and the box's offset from the centre of mass (`collider_offset`, usually above it). Build that box collider at that offset and set the body's centre of mass to the body origin, so the centre of mass sits below the collider as in our runtime. `MvChassisState.position` is always the centre of mass in world space, not the actor origin or the collider centre.
 
@@ -38,10 +45,10 @@ The Rapier-integrated mode in `physics-core` stays the game's own runtime; both 
 - Every function returns a status code (`MV_OK` is 0) and never unwinds into the host. `mv_vehicle_last_error` gives a message for argument errors.
 - Handles are independent, with no global state. Use each handle from one thread at a time; different handles can step on different threads at once.
 - After `mv_vehicle_create`, nothing allocates; a test runs steps under a counting allocator.
-- Units and axes are Meridian's: Y up, +Z forward, +X left, metres, radians. `mv_ue_*` convert positions, directions, velocities and forces, angular velocity, torque and quaternions to and from Unreal's frame (Z up, X forward, Y right, left-handed, cm). The conversions come from [`crates/coords`](../coords), the single source of truth that the importer's `--ue` export also follows.
+- Units and axes are Meridian's: Y up, +Z forward, +X left, metres, radians. `mv_ue_*` convert positions, directions, velocities and forces, angular velocity, torque, quaternions and principal moments of inertia (`mv_ue_inertia`, kg·m² to kg·cm², a permutation with no sign change) to and from Unreal's frame (Z up, X forward, Y right, left-handed, cm). The conversions come from [`crates/coords`](../coords), the single source of truth that the importer's `--ue` export also follows.
 
 ## Tests
 
-- `tests/abi.rs` runs the reference scenario through the exported functions and requires the same hash as the Rust API. It also covers error codes, independent handles on four threads and the conversions.
+- `tests/abi.rs` runs the reference scenario through the exported functions and requires the same hash as the Rust API. It also covers wheel descriptions, reset (a respawned car repeats the reference run bit for bit), weather (wet roads brake longer), error codes, independent handles on four threads and the conversions.
 - `tests/no_alloc.rs` checks that stepping allocates nothing.
-- `tests/smoke.c` is the same scenario in C, loading the shared library. CI builds it with gcc and compares its hash with `cargo run -p vehicle-ffi --example reference`. Locally on Windows: build with MSVC (`cl /MD /fp:strict`) against `meridian_vehicle.dll.lib`.
+- `tests/smoke.c` is the same scenario in C, loading the shared library. It also checks wheel descriptions, a wet drive followed by a reset that must repeat the reference hash, and the inertia conversion. CI builds it with gcc and compares its hash with `cargo run -p vehicle-ffi --example reference`. Locally on Windows: build with MSVC (`cl /MD /fp:strict /W4 /WX`) against `meridian_vehicle.dll.lib`.

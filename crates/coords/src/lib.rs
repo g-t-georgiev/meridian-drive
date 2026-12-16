@@ -71,6 +71,16 @@ pub fn torque_from_ue(u: [f64; 3]) -> [f64; 3] {
     angular_velocity_from_ue(u).map(|c| c / (UE_SCALE * UE_SCALE))
 }
 
+/// Principal moments of inertia, kg·m² to kg·cm²: a permutation of the diagonal (moments
+/// are magnitudes about an axis, so the handedness flip changes no sign), scaled by 100².
+pub fn inertia_to_ue(i: [f64; 3]) -> [f64; 3] {
+    map_axes(i).map(|c| c.abs() * UE_SCALE * UE_SCALE)
+}
+
+pub fn inertia_from_ue(u: [f64; 3]) -> [f64; 3] {
+    unmap_axes(u).map(|c| c.abs() / (UE_SCALE * UE_SCALE))
+}
+
 /// A rotation as a unit quaternion `[x, y, z, w]` (Unreal's FQuat order). The rotated frame
 /// maps across, so `rotate(q_ue, to_ue(v)) == to_ue(rotate(q, v))`.
 pub fn quat_to_ue(q: [f64; 4]) -> [f64; 4] {

@@ -80,6 +80,22 @@ impl ForcesOnly {
         }
     }
 
+    /// Teleport or respawn at `pose`: the model forgets its motion (wheel spin, compression,
+    /// slip, steering, gearbox timers; back in 1st) and the host's previous contacts. Input
+    /// goes to neutral until the next `set_input`. Gravity and weather are kept.
+    pub fn reset(&mut self, pose: &ChassisState) {
+        self.vehicle.reset();
+        self.input = DriverInput::default();
+        self.contacts.fill(Contact::default());
+        self.rays.fill(SuspensionRay::default());
+        self.rates = [0.0; MAX_WHEELS];
+        self.has_rates = false;
+        for (w, ws) in self.vehicle.wheels.iter_mut().zip(&self.vehicle.spec.wheels) {
+            let local = Vec3::new(ws.position[0], ws.position[1], ws.position[2]);
+            w.center = pose.position + pose.rotation.rotate(local);
+        }
+    }
+
     pub fn wheel_count(&self) -> usize {
         self.rays.len()
     }

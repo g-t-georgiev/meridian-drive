@@ -80,19 +80,26 @@ typedef struct MvMassProperties {
   struct MvVec3 collider_offset;
 } MvMassProperties;
 
-typedef struct MvInput {
+// A wheel as the car spec describes it (static; read once to set up the wheel meshes).
+typedef struct MvWheelDesc {
   uint32_t size;
-  // 0..1
-  float throttle;
-  // 0..1
-  float brake;
-  // -1 (full right) .. 1 (full left)
-  float steer;
-  // 0..1
-  float handbrake;
-  // -1 shift down, 0 none, 1 shift up (manual gearboxes).
-  int32_t shift;
-} MvInput;
+  // glTF node name (wheel_FL, wheel_FR, ...), NUL-terminated, at most 31 bytes.
+  char name[32];
+  // Hub centre at suspension rest length, relative to the centre of mass, car frame, m.
+  struct MvVec3 position;
+  // m
+  float radius;
+  // m
+  float width;
+  // 0 front, 1 rear.
+  uint32_t axle;
+  // 1 if the wheel steers.
+  uint32_t steer;
+  // 1 if the engine drives it.
+  uint32_t drive;
+  // 1 if the handbrake acts on it.
+  uint32_t handbrake;
+} MvWheelDesc;
 
 // Unit quaternion, (x, y, z, w).
 typedef struct MvQuat {
@@ -113,6 +120,20 @@ typedef struct MvChassisState {
   // rad/s
   struct MvVec3 angvel;
 } MvChassisState;
+
+typedef struct MvInput {
+  uint32_t size;
+  // 0..1
+  float throttle;
+  // 0..1
+  float brake;
+  // -1 (full right) .. 1 (full left)
+  float steer;
+  // 0..1
+  float handbrake;
+  // -1 shift down, 0 none, 1 shift up (manual gearboxes).
+  int32_t shift;
+} MvInput;
 
 // One wheel's suspension cast: a ray from `start` along `direction` for `length` metres.
 // A sphere sweep of `radius` works too: report the distance the ray would have, i.e. the
@@ -184,6 +205,8 @@ typedef struct MvWheelTelemetry {
   float spin_rate;
   // rad, positive = left.
   float steer_angle;
+  // rad, wrapped to [0, 2π), integrated per substep: the angle to draw the wheel at.
+  float spin_angle;
 } MvWheelTelemetry;
 
 #ifdef __cplusplus
@@ -203,6 +226,20 @@ int32_t mv_vehicle_wheel_count(struct MvVehicle *h, uint32_t *out);
 
 // Mass and principal inertia the model assumes; give the host's body the same.
 int32_t mv_vehicle_mass_properties(struct MvVehicle *h, struct MvMassProperties *out);
+
+// Wheel `index`'s static description (name, hub position, size, flags).
+int32_t mv_vehicle_wheel_desc(struct MvVehicle *h, uint32_t index, struct MvWheelDesc *out);
+
+// Teleport or respawn. The host moves its body to `pose` itself; the model zeroes wheel
+// spin, suspension compression, slip and steering, clears shift timers, puts the gearbox in
+// 1st and forgets the previous contacts. Input is neutral until the next `set_input`;
+// gravity and weather are kept.
+int32_t mv_vehicle_reset(struct MvVehicle *h, const struct MvChassisState *pose);
+
+// Weather for the whole car: `wetness` 0 (dry) to 1 (standing water) lowers grip by each
+// surface's wet loss; `air_density` in kg/m³ sets drag and downforce (0 = sea level, 1.225).
+// Default 0 and 0. Kept across `mv_vehicle_reset`.
+int32_t mv_vehicle_set_weather(struct MvVehicle *h, float wetness, float air_density);
 
 // Gravity for the model's prediction between substeps (default 0, -9.81, 0).
 int32_t mv_vehicle_set_gravity(struct MvVehicle *h, struct MvVec3 gravity);
@@ -271,6 +308,13 @@ struct MvVec3 mv_ue_torque(struct MvVec3 v);
 
 // Torque, Unreal to Meridian.
 struct MvVec3 mv_ue_torque_from(struct MvVec3 v);
+
+// Principal moments of inertia, Meridian (kg·m²) to Unreal (kg·cm²): a permutation of the
+// diagonal, no sign change.
+struct MvVec3 mv_ue_inertia(struct MvVec3 v);
+
+// Principal moments of inertia, Unreal to Meridian.
+struct MvVec3 mv_ue_inertia_from(struct MvVec3 v);
 
 // Rotation, Meridian to Unreal (both (x, y, z, w)).
 struct MvQuat mv_ue_quat(struct MvQuat q);

@@ -19,6 +19,8 @@ export const positionFromUe = (u: V3): V3 => unmapAxes(u).map((c) => c / 100) as
 export const directionToUe = mapAxes;
 /** Angular velocity and other pseudovectors pick up a sign: the map flips handedness. */
 export const angularVelocityToUe = (w: V3): V3 => mapAxes(w).map((c) => -c) as V3;
+/** Principal moments of inertia, kg·m² to kg·cm²: a permutation, no sign change. */
+export const inertiaToUe = (i: V3): V3 => mapAxes(i).map((c) => Math.abs(c) * 1e4) as V3;
 /** Quaternion (x, y, z, w). */
 export const quatToUe = ([x, y, z, w]: [number, number, number, number]): [number, number, number, number] => {
   const v = mapAxes([x, y, z]);

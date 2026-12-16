@@ -1,7 +1,8 @@
 /*
  * C smoke test for the vehicle ABI: loads the shared library (linked with -lmeridian_vehicle),
  * drives the sample car through the reference scenario with a host-side rigid body on a flat
- * plane, and prints the state hash. CI compares it with
+ * plane, and prints the state hash. Also checks wheel descriptions, reset, weather and the
+ * inertia conversion. CI compares it with
  * `cargo run -p vehicle-ffi --example reference`, which runs the same scenario on the Rust API.
  *
  * The host maths mirrors src/reference.rs and forces::integrate operation for operation;
@@ -70,66 +71,60 @@ static void hash_f32(float f) {
     }                                                                     \
   } while (0)
 
-int main(int argc, char **argv) {
-  if (argc < 2) {
-    fprintf(stderr, "usage: smoke <car spec json>\n");
-    return 2;
-  }
-  if (mv_abi_version() != MV_ABI_VERSION) {
-    fprintf(stderr, "ABI version mismatch: library %u, header %u\n", mv_abi_version(), MV_ABI_VERSION);
-    return 1;
-  }
-  FILE *f = fopen(argv[1], "rb");
-  if (!f) return 2;
-  static char spec[1 << 16];
-  size_t len = fread(spec, 1, sizeof spec, f);
-  fclose(f);
+/* A macro: under /fp:strict MSVC won't fold the division into a static initializer. */
+#define DT (1.0f / 60.0f)
 
-  MvVehicle *car = NULL;
-  CHECK(mv_vehicle_create((const uint8_t *)spec, len, &car));
-  MvMassProperties mp = {sizeof mp};
-  CHECK(mv_vehicle_mass_properties(car, &mp));
-  const float DT = 1.0f / 60.0f;
+/* One tick of the host: casts against the plane y = 0, step, integrate. */
+static int tick(MvVehicle *car, State *s, const MvMassProperties *mp, MvInput input) {
+  static MvWheelQuery queries[8];
+  static MvWheelContact contacts[8];
   const V gravity = {0.0f, -9.81f, 0.0f};
-  State s = {{0.0f, 0.6f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, {0, 0, 0}, {0, 0, 0}};
-  MvWheelQuery queries[8];
-  MvWheelContact contacts[8];
   for (int i = 0; i < 8; i++) {
-    memset(&queries[i], 0, sizeof queries[i]);
     queries[i].size = sizeof queries[i];
-    memset(&contacts[i], 0, sizeof contacts[i]);
     contacts[i].size = sizeof contacts[i];
   }
+  CHECK(mv_vehicle_set_input(car, &input));
+  MvChassisState st = {sizeof st, mv(s->p), {s->q.x, s->q.y, s->q.z, s->q.w}, mv(s->v), mv(s->w)};
+  uint32_t n = 0;
+  CHECK(mv_vehicle_wheel_queries(car, &st, queries, 8, &n));
+  for (uint32_t i = 0; i < n; i++) {
+    V start = of(queries[i].start), dir = of(queries[i].direction);
+    MvWheelContact *c = &contacts[i];
+    c->hit = 0;
+    if (dir.y < 0.0f) {
+      float d = start.y / -dir.y;
+      if (d < 0.0f) d = 0.0f;
+      if (d <= queries[i].length) {
+        V up = {0.0f, 1.0f, 0.0f};
+        c->hit = 1;
+        c->position = mv(add(start, mul(dir, d)));
+        c->normal = mv(up);
+        c->distance = d;
+      }
+    }
+  }
+  CHECK(mv_vehicle_set_contacts(car, contacts, n));
+  MvStepResult r;
+  memset(&r, 0, sizeof r);
+  r.size = sizeof r;
+  CHECK(mv_vehicle_step(car, &st, DT, &r));
+  integrate(s, of(r.force), of(r.torque), mp->mass, of(mp->inertia), gravity, DT);
+  return 0;
+}
+
+static const State START = {{0.0f, 0.6f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, {0, 0, 0}, {0, 0, 0}};
+
+/* The reference scenario from START; leaves its hash in `hash` and the end state in *end. */
+static int scenario(MvVehicle *car, State *end) {
+  MvMassProperties mp = {sizeof mp};
+  CHECK(mv_vehicle_mass_properties(car, &mp));
+  State s = START;
+  hash = 0xcbf29ce484222325ULL;
   for (uint32_t t = 0; t < 300; t++) {
     float sec = (float)t * DT;
     MvInput input = {sizeof input, sec < 3.5f ? 1.0f : 0.0f, sec >= 3.5f ? 0.8f : 0.0f,
                      (sec >= 1.5f && sec < 3.0f) ? 0.35f : 0.0f, 0.0f, 0};
-    CHECK(mv_vehicle_set_input(car, &input));
-    MvChassisState st = {sizeof st, mv(s.p), {s.q.x, s.q.y, s.q.z, s.q.w}, mv(s.v), mv(s.w)};
-    uint32_t n = 0;
-    CHECK(mv_vehicle_wheel_queries(car, &st, queries, 8, &n));
-    for (uint32_t i = 0; i < n; i++) {
-      V start = of(queries[i].start), dir = of(queries[i].direction);
-      MvWheelContact *c = &contacts[i];
-      c->hit = 0;
-      if (dir.y < 0.0f) {
-        float d = start.y / -dir.y;
-        if (d < 0.0f) d = 0.0f;
-        if (d <= queries[i].length) {
-          V up = {0.0f, 1.0f, 0.0f};
-          c->hit = 1;
-          c->position = mv(add(start, mul(dir, d)));
-          c->normal = mv(up);
-          c->distance = d;
-        }
-      }
-    }
-    CHECK(mv_vehicle_set_contacts(car, contacts, n));
-    MvStepResult r;
-    memset(&r, 0, sizeof r);
-    r.size = sizeof r;
-    CHECK(mv_vehicle_step(car, &st, DT, &r));
-    integrate(&s, of(r.force), of(r.torque), mp.mass, of(mp.inertia), gravity, DT);
+    if (tick(car, &s, &mp, input)) return 1;
     V parts[3] = {s.p, s.v, s.w};
     for (int k = 0; k < 3; k++) {
       hash_f32(parts[k].x);
@@ -147,8 +142,96 @@ int main(int argc, char **argv) {
   CHECK(mv_vehicle_telemetry(car, &tel, NULL, 0));
   hash_f32(tel.rpm);
   hash_f32((float)tel.gear);
+  *end = s;
+  return 0;
+}
+
+#define EXPECT(cond)                                                \
+  do {                                                              \
+    if (!(cond)) {                                                  \
+      fprintf(stderr, "expected %s (line %d)\n", #cond, __LINE__); \
+      return 1;                                                     \
+    }                                                               \
+  } while (0)
+
+int main(int argc, char **argv) {
+  if (argc < 2) {
+    fprintf(stderr, "usage: smoke <car spec json>\n");
+    return 2;
+  }
+  if (mv_abi_version() != MV_ABI_VERSION) {
+    fprintf(stderr, "ABI version mismatch: library %u, header %u\n", mv_abi_version(), MV_ABI_VERSION);
+    return 1;
+  }
+  FILE *f = fopen(argv[1], "rb");
+  if (!f) return 2;
+  static char spec[1 << 16];
+  size_t len = fread(spec, 1, sizeof spec, f);
+  fclose(f);
+
+  /* The reference run: its hash is what CI compares with the Rust API. */
+  MvVehicle *car = NULL;
+  CHECK(mv_vehicle_create((const uint8_t *)spec, len, &car));
+  State end;
+  if (scenario(car, &end)) return 1;
+  const uint64_t reference = hash;
   CHECK(mv_vehicle_destroy(car));
-  fprintf(stderr, "final position (%f, %f, %f)\n", s.p.x, s.p.y, s.p.z);
-  printf("%016llx\n", (unsigned long long)hash);
+
+  /* Wheel descriptions. */
+  CHECK(mv_vehicle_create((const uint8_t *)spec, len, &car));
+  static const char *names[4] = {"wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"};
+  uint32_t count = 0;
+  CHECK(mv_vehicle_wheel_count(car, &count));
+  EXPECT(count == 4 && count <= MV_MAX_WHEELS);
+  for (uint32_t i = 0; i < count; i++) {
+    MvWheelDesc d;
+    memset(&d, 0, sizeof d);
+    d.size = sizeof d;
+    CHECK(mv_vehicle_wheel_desc(car, i, &d));
+    EXPECT(strcmp(d.name, names[i]) == 0);
+    EXPECT(d.radius > 0.3f && d.width > 0.2f && d.axle == (i < 2 ? 0u : 1u));
+    EXPECT(d.steer == (uint32_t)(i < 2) && d.drive == (uint32_t)(i >= 2) && d.handbrake == (uint32_t)(i >= 2));
+  }
+  MvWheelDesc bad = {sizeof bad};
+  EXPECT(mv_vehicle_wheel_desc(car, 4, &bad) == MV_ERR_ARG);
+
+  /* Drive in the wet, respawn, go dry: the reference run again, bit for bit. */
+  MvMassProperties mp = {sizeof mp};
+  CHECK(mv_vehicle_mass_properties(car, &mp));
+  CHECK(mv_vehicle_set_weather(car, 0.8f, 1.1f));
+  EXPECT(mv_vehicle_set_weather(car, 2.0f, 0.0f) == MV_ERR_ARG);
+  State s = START;
+  for (int t = 0; t < 120; t++) {
+    MvInput input = {sizeof input, 1.0f, 0.0f, 0.3f, 0.0f, 0};
+    if (tick(car, &s, &mp, input)) return 1;
+  }
+  MvTelemetry tel;
+  MvWheelTelemetry wheels[8];
+  memset(&tel, 0, sizeof tel);
+  tel.size = sizeof tel;
+  for (int i = 0; i < 8; i++) {
+    memset(&wheels[i], 0, sizeof wheels[i]);
+    wheels[i].size = sizeof wheels[i];
+  }
+  CHECK(mv_vehicle_telemetry(car, &tel, wheels, 8));
+  EXPECT(tel.rpm > 1000.0f && wheels[2].spin_rate > 10.0f);
+  EXPECT(wheels[2].spin_angle >= 0.0f && wheels[2].spin_angle < 6.2831855f);
+  MvChassisState pose = {sizeof pose, mv(START.p), {0.0f, 0.0f, 0.0f, 1.0f}, {0, 0, 0}, {0, 0, 0}};
+  CHECK(mv_vehicle_set_weather(car, 0.0f, 0.0f));
+  CHECK(mv_vehicle_reset(car, &pose));
+  CHECK(mv_vehicle_telemetry(car, &tel, wheels, 8));
+  EXPECT(tel.gear == 1 && tel.rpm == 0.0f && wheels[2].spin_rate == 0.0f && wheels[2].spin_angle == 0.0f);
+  State again;
+  if (scenario(car, &again)) return 1;
+  EXPECT(hash == reference);
+  CHECK(mv_vehicle_destroy(car));
+
+  /* Unreal conversions: inertia is a permutation with no sign change. */
+  MvVec3 inertia = {600.5f, 820.0f, 250.25f};
+  MvVec3 ue = mv_ue_inertia(inertia);
+  EXPECT(ue.x == 2502500.0f && ue.y == 6005000.0f && ue.z == 8200000.0f);
+
+  fprintf(stderr, "final position (%f, %f, %f)\n", end.p.x, end.p.y, end.p.z);
+  printf("%016llx\n", (unsigned long long)reference);
   return 0;
 }

@@ -58,7 +58,9 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "glTF node name: wheel_FL, wheel_FR, wheel_RL, wheel_RR, ..."
+            "description": "glTF node name: wheel_FL, wheel_FR, wheel_RL, wheel_RR, ... At most 31 bytes (MAX_WHEEL_NAME).",
+            "maxLength": 31,
+            "minLength": 1
           },
           "position": {
             "type": "array",
