@@ -60,6 +60,8 @@ export interface Physics {
 export interface PhysicsModule {
   Physics: { new (): Physics; tick_rate(): number };
   reference_scenario_hash(): string;
+  /** Combined hash of the reference handling scenarios (skidpad, step steer, braking, jump). */
+  handling_scenarios_hash(): string;
   sample_car_json(): string;
 }
 
