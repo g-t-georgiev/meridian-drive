@@ -2,6 +2,8 @@
  * The renderer core: PBR forward shading of glTF models under a sun and an analytic sky,
  * built on the frame graph:
  *
+ *   cull        -> compute: instance spheres vs the camera and cascade frustums, into
+ *                  per-batch visible lists and drawIndexedIndirect args
  *   shadow-0..3 -> sun cascades (depth32float array; far cascades cached)
  *   light-cull  -> compute: point/spot lights into a 16x9x24 froxel grid
  *   environment -> when dirty: sky cube, a probe's 6 captures, GGX prefilter + SH9 (ibl-gpu)
@@ -26,6 +28,16 @@ import {
 } from './textures.ts';
 import { invert, mat4, normalize, perspective, type Mat4, type Vec3 } from './math.ts';
 import { addLightCullPass, CLUSTER_Z, LIGHT_GRID, type Light } from './clusters.ts';
+import {
+  addCullPass,
+  boundingSphere,
+  buildBatches,
+  CULL_VIEWS,
+  DRAW_LISTS,
+  INSTANCE_FLOATS,
+  transformSphere,
+} from './culling.ts';
+import { CAPTURE_VIEW, GpuCuller, type BatchInput } from './cull-pass.ts';
 import { FrameGraph } from './frame-graph.ts';
 import { addEnvironmentPass, cubeFaceView, ENV_MAPS, ENV_SIZE, MAX_PROBES, type ReflectionProbe } from './ibl.ts';
 import { EnvironmentMaps } from './ibl-gpu.ts';
@@ -79,6 +91,8 @@ interface GpuPrimitive {
   material: Material;
   /** Textures and samplers of the material (group 2). */
   materialGroup: GPUBindGroup;
+  /** Local bounding sphere. */
+  sphere: [Vec3, number];
 }
 
 /** A glTF asset uploaded to the GPU. Draw it with world matrices from `worldMatrices`. */
@@ -101,8 +115,6 @@ export interface DrawItem {
 const FRAME_FLOATS = 16 * 2 + 4 * 7 + 16 * 4 + 4 * 4 + 4 * 3;
 /** Lights are clustered out to this view distance (metres). */
 const CLUSTER_FAR = 300;
-const DRAW_FLOATS = 16 * 2 + 4 * 4;
-const DRAW_STRIDE = 256;
 
 /** The HDR scene color format. */
 export const HDR_FORMAT: GPUTextureFormat = 'rgba16float';
@@ -118,7 +130,18 @@ export class Renderer {
   private tonemapGroup?: { view: GPUTextureView; group: GPUBindGroup };
   readonly graph: FrameGraph;
   /** This frame's draws: primitive and its slot in the draw buffer. */
-  private draws: { prim: GpuPrimitive; slot: number; inProbes: boolean }[] = [];
+  /** This frame's instanced batches: one per primitive drawn, with its instances. */
+  private batches: { prim: GpuPrimitive; captureCount: number }[] = [];
+  /** Draws through GPU frustum culling and indirect args (off: every instance, every view). */
+  gpuCulling = true;
+  readonly culler: GpuCuller;
+  private instanceData = new Float32Array(INSTANCE_FLOATS * 64);
+  /** World-space bounding spheres of this frame's instances (for the CPU reference). */
+  spheres: { center: Vec3; radius: number }[] = [];
+  /** This frame's culled view-projections: camera, then cascades. */
+  cullViews: Mat4[] = [];
+  /** Instance indices per batch, this frame. */
+  batchInstances: number[][] = [];
   readonly shadows: ShadowMaps;
   readonly clustered: ClusteredLights;
   /** Point and spot lights for the next frame, in world space. */
@@ -145,15 +168,11 @@ export class Renderer {
   private capturing = -1;
   private readonly frameBuffer: GPUBuffer;
   private readonly frameGroup: GPUBindGroup;
-  private readonly drawLayout: GPUBindGroupLayout;
+
   private readonly materialLayout: GPUBindGroupLayout;
   readonly textures: TextureManager;
-  private drawBuffer: GPUBuffer;
-  private drawGroup: GPUBindGroup;
-  private drawCapacity = 0;
   private readonly frameData = new Float32Array(FRAME_FLOATS);
   private readonly frameLayout: GPUBindGroupLayout;
-  private drawData = new Float32Array(0);
   private readonly scratch = mat4();
 
   constructor(
@@ -183,16 +202,7 @@ export class Renderer {
       ],
     });
     this.frameLayout = frameLayout;
-    this.drawLayout = device.createBindGroupLayout({
-      label: 'draw',
-      entries: [
-        {
-          binding: 0,
-          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
-          buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: DRAW_FLOATS * 4 },
-        },
-      ],
-    });
+    this.culler = new GpuCuller(device);
     // Group 2: one texture + sampler per material slot, in TEXTURE_SLOTS order.
     this.materialLayout = device.createBindGroupLayout({
       label: 'material',
@@ -208,7 +218,7 @@ export class Renderer {
       size: FRAME_FLOATS * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    this.shadows = new ShadowMaps(device, this.drawLayout, options.shadows);
+    this.shadows = new ShadowMaps(device, this.culler.layout, options.shadows);
     this.environmentMaps = new EnvironmentMaps(device);
     this.frameGroup = this.createFrameGroup(this.frameBuffer);
     // One frame uniform per cube face of a probe capture (all six go in one command buffer).
@@ -220,14 +230,13 @@ export class Renderer {
       });
       return { buffer, group: this.createFrameGroup(buffer), data: new Float32Array(FRAME_FLOATS) };
     });
-    [this.drawBuffer, this.drawGroup] = this.allocateDraws(64);
 
     const pbrModule = device.createShaderModule({ label: 'pbr', code: PBR_WGSL });
     const pbrPipeline = (sampleCount: number, frontFace: GPUFrontFace) =>
       device.createRenderPipeline({
         label: 'pbr',
         layout: device.createPipelineLayout({
-          bindGroupLayouts: [frameLayout, this.drawLayout, this.materialLayout, this.clustered.shadeLayout],
+          bindGroupLayouts: [frameLayout, this.culler.layout, this.materialLayout, this.clustered.shadeLayout],
         }),
         vertex: {
           module: pbrModule,
@@ -301,20 +310,25 @@ export class Renderer {
       .importTexture(SHADOW_MAP, this.shadows.texture)
       .importBuffer(LIGHT_GRID)
       .importBuffer(ENV_MAPS)
+      .importBuffer(DRAW_LISTS)
       .createTexture('hdr', { format: HDR_FORMAT })
       .createTexture('depth', { format: 'depth24plus', sampleCount: this.sampleCount });
     // With MSAA the scene draws into a multisampled target that the sky pass resolves into `hdr`.
     const scene = msaa ? 'hdr-msaa' : 'hdr';
     if (msaa) graph.createTexture(scene, { format: HDR_FORMAT, sampleCount: this.sampleCount });
 
-    addShadowPasses(graph, this.shadows.settings.cascades, (encoder, i) =>
-      this.shadows.encode(encoder, i, (pass) => this.drawCasters(pass)),
+    addCullPass(graph, (encoder) => this.culler.encode(encoder));
+    addShadowPasses(
+      graph,
+      this.shadows.settings.cascades,
+      (encoder, i) => this.shadows.encode(encoder, i, (pass) => this.drawCasters(pass, i)),
+      [DRAW_LISTS],
     );
     addLightCullPass(graph, (encoder) => this.clustered.encode(encoder));
     addEnvironmentPass(graph, (encoder) => this.encodeEnvironment(encoder));
     graph.addPass({
       name: 'opaque',
-      reads: [SHADOW_MAP, LIGHT_GRID, ENV_MAPS],
+      reads: [SHADOW_MAP, LIGHT_GRID, ENV_MAPS, DRAW_LISTS],
       writes: [scene, 'depth'],
       execute: (ctx) => {
         const pass = ctx.encoder.beginRenderPass({
@@ -383,21 +397,6 @@ export class Renderer {
     });
     graph.compile();
     return graph;
-  }
-
-  private allocateDraws(capacity: number): [GPUBuffer, GPUBindGroup] {
-    this.drawCapacity = capacity;
-    this.drawData = new Float32Array((capacity * DRAW_STRIDE) / 4);
-    const buffer = this.device.createBuffer({
-      label: 'draws',
-      size: capacity * DRAW_STRIDE,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    const group = this.device.createBindGroup({
-      layout: this.drawLayout,
-      entries: [{ binding: 0, resource: { buffer, size: DRAW_FLOATS * 4 } }],
-    });
-    return [buffer, group];
   }
 
   /**
@@ -470,6 +469,7 @@ export class Renderer {
         count: p.indices.length,
         material: asset.materials[p.material],
         materialGroup: groups[p.material],
+        sphere: boundingSphere(p.positions),
       })),
     );
     return {
@@ -527,7 +527,7 @@ export class Renderer {
       pass.setPipeline(this.capturePbr);
       pass.setBindGroup(0, frame);
       pass.setBindGroup(3, this.clustered.shadeGroup);
-      this.drawPrimitives(pass, true);
+      this.drawBatches(pass, CAPTURE_VIEW);
       pass.setPipeline(this.captureSky);
       pass.setBindGroup(0, frame);
       pass.draw(3);
@@ -546,67 +546,109 @@ export class Renderer {
     this.writeFrame(camera);
     if (this.capturing >= 0) this.writeCaptureFrames(this.probes[this.capturing].position);
 
-    let count = 0;
-    for (const item of items)
-      for (const n of item.model.asset.nodes) if (n.mesh !== undefined) count += item.model.meshes[n.mesh].length;
-    if (count > this.drawCapacity) {
-      this.drawBuffer.destroy();
-      [this.drawBuffer, this.drawGroup] = this.allocateDraws(Math.max(count, this.drawCapacity * 2));
-    }
-    // Per-draw uniforms first: the shadow and opaque passes share them.
-    this.draws = [];
+    this.prepareInstances(camera, items);
+
+    const encoder = this.device.createCommandEncoder({ label: 'frame' });
+    this.graph.setSize(target.width, target.height).bind('output', target).execute(encoder);
+    this.device.queue.submit([encoder.finish()]);
+  }
+
+  /**
+   * Instance data for every (node, primitive) of the items, grouped into one batch per
+   * primitive; then the cull inputs: batch offsets, the probe-capture list and the views.
+   */
+  private prepareInstances(camera: Camera, items: DrawItem[]): void {
+    const prims: GpuPrimitive[] = [];
+    const worlds: Mat4[] = [];
+    const inProbes: boolean[] = [];
     for (const item of items) {
       const nodes = item.model.asset.nodes;
-      const inProbes = item.inProbes ?? true;
       for (let ni = 0; ni < nodes.length; ni++) {
         const mesh = nodes[ni].mesh;
         const world = item.matrices[ni];
         if (mesh === undefined || !world) continue;
         for (const prim of item.model.meshes[mesh]) {
-          const slot = this.draws.length;
-          this.writeDraw(slot, world, prim.material);
-          this.draws.push({ prim, slot, inProbes });
+          prims.push(prim);
+          worlds.push(world);
+          inProbes.push(item.inProbes ?? true);
         }
       }
     }
-    if (this.draws.length)
-      this.device.queue.writeBuffer(this.drawBuffer, 0, this.drawData, 0, (this.draws.length * DRAW_STRIDE) / 4);
+    const count = prims.length;
+    if (this.instanceData.length < count * INSTANCE_FLOATS) {
+      let cap = this.instanceData.length / INSTANCE_FLOATS;
+      while (cap < count) cap *= 2;
+      this.instanceData = new Float32Array(cap * INSTANCE_FLOATS);
+    }
+    const batches = buildBatches(prims);
+    const batchOf = new Uint32Array(count);
+    batches.forEach((b, i) => b.instances.forEach((j) => (batchOf[j] = i)));
+    this.spheres = [];
+    for (let i = 0; i < count; i++) {
+      const [center, radius] = transformSphere(worlds[i], ...prims[i].sphere);
+      this.spheres.push({ center, radius });
+      this.writeInstance(i, worlds[i], prims[i].material, center, radius, batchOf[i]);
+    }
+    // Probe captures draw every instance that's in probes, batch by batch (no culling).
+    const capture: number[] = [];
+    const inputs: BatchInput[] = batches.map((b) => {
+      const captureOffset = capture.length;
+      for (const i of b.instances) if (inProbes[i]) capture.push(i);
+      return { indexCount: b.key.count, count: b.instances.length, offset: b.offset, captureOffset };
+    });
+    this.batches = batches.map((b, i) => ({
+      prim: b.key,
+      captureCount: (inputs[i + 1]?.captureOffset ?? capture.length) - inputs[i].captureOffset,
+    }));
+    this.batchInstances = batches.map((b) => b.instances);
+    // Culled views: the camera, then each cascade (repeat the camera for missing cascades).
+    const cameraViewProj = viewProjection(camera, mat4());
+    this.cullViews = Array.from({ length: CULL_VIEWS }, (_, v) =>
+      v === 0 ? cameraViewProj : (this.shadows.cascades[v - 1]?.viewProj ?? cameraViewProj),
+    );
+    // Without GPU culling the lists hold every instance and the args their full counts.
+    const all = this.gpuCulling ? undefined : new Uint32Array(batches.flatMap((b) => b.instances));
+    this.culler.prepare(this.instanceData, count, inputs, new Uint32Array(capture), this.cullViews, all);
+  }
 
-    const encoder = this.device.createCommandEncoder({ label: 'frame' });
-    this.graph.setSize(target.width, target.height).bind('output', target).execute(encoder);
-    this.device.queue.submit([encoder.finish()]);
-    this.draws = [];
+  /** GPU visible counts (summed over batches) of the last frame's views: camera, cascades. */
+  async cullStats(): Promise<{ total: number; visible: number[] }> {
+    const perBatch = await this.culler.readVisible();
+    return { total: this.spheres.length, visible: perBatch.map((b) => b.reduce((s, n) => s + n, 0)) };
   }
 
   private drawOpaque(pass: GPURenderPassEncoder): void {
     pass.setPipeline(this.pbr);
     pass.setBindGroup(0, this.frameGroup);
     pass.setBindGroup(3, this.clustered.shadeGroup);
-    this.drawPrimitives(pass, false);
+    this.drawBatches(pass, 0);
   }
 
-  private drawPrimitives(pass: GPURenderPassEncoder, probeCapture: boolean): void {
-    for (const { prim, slot, inProbes } of this.draws) {
-      if (probeCapture && !inProbes) continue;
-      pass.setBindGroup(1, this.drawGroup, [slot * DRAW_STRIDE]);
+  /** Every batch of a view: indirect for culled views, direct for the capture list. */
+  private drawBatches(pass: GPURenderPassEncoder, view: number): void {
+    this.batches.forEach(({ prim, captureCount }, b) => {
+      if (view === CAPTURE_VIEW && !captureCount) return;
+      pass.setBindGroup(1, this.culler.drawGroup, [this.culler.batchOffset(view, b)]);
       pass.setBindGroup(2, prim.materialGroup);
       pass.setVertexBuffer(0, prim.position);
       pass.setVertexBuffer(1, prim.normal);
       pass.setVertexBuffer(2, prim.uv);
       pass.setVertexBuffer(3, prim.tangent);
       pass.setIndexBuffer(prim.index, prim.indexFormat);
-      pass.drawIndexed(prim.count);
-    }
+      if (view === CAPTURE_VIEW) pass.drawIndexed(prim.count, captureCount);
+      else pass.drawIndexedIndirect(this.culler.argsBuffer, this.culler.argsOffset(view, b));
+    });
   }
 
-  /** Depth-only draws into a shadow cascade (pipeline and light set by the caller). */
-  private drawCasters(pass: GPURenderPassEncoder): void {
-    for (const { prim, slot } of this.draws) {
-      pass.setBindGroup(1, this.drawGroup, [slot * DRAW_STRIDE]);
+  /** Depth-only draws into shadow cascade `cascade` (pipeline and light set by the caller). */
+  private drawCasters(pass: GPURenderPassEncoder, cascade: number): void {
+    const view = cascade + 1;
+    this.batches.forEach(({ prim }, b) => {
+      pass.setBindGroup(1, this.culler.drawGroup, [this.culler.batchOffset(view, b)]);
       pass.setVertexBuffer(0, prim.position);
       pass.setIndexBuffer(prim.index, prim.indexFormat);
-      pass.drawIndexed(prim.count);
-    }
+      pass.drawIndexedIndirect(this.culler.argsBuffer, this.culler.argsOffset(view, b));
+    });
   }
 
   private writeFrame(camera: Camera): void {
@@ -661,9 +703,9 @@ export class Renderer {
     f.set([probes ? 1 : 0, this.debugProbes && !capture ? 1 : 0, capture ? 1 : 0, 0], 148);
   }
 
-  private writeDraw(slot: number, world: Mat4, m: Material): void {
-    const o = (slot * DRAW_STRIDE) / 4;
-    const d = this.drawData;
+  private writeInstance(i: number, world: Mat4, m: Material, center: Vec3, radius: number, batch: number): void {
+    const o = i * INSTANCE_FLOATS;
+    const d = this.instanceData;
     d.set(world, o);
     // Normal matrix = inverse transpose of the model matrix.
     const inv = invert(this.scratch, world) ?? world;
@@ -672,6 +714,8 @@ export class Renderer {
     d.set([m.emissive[0], m.emissive[1], m.emissive[2], 0], o + 36);
     d.set([m.metallic, m.roughness, m.clearcoat, m.clearcoatRoughness], o + 40);
     d.set([m.normalScale ?? 1, m.occlusionStrength ?? 1, 0, 0], o + 44);
+    d.set([center[0], center[1], center[2], radius], o + 48);
+    new Uint32Array(d.buffer, (o + 52) * 4, 4).set([batch, 0, 0, 0]);
   }
 
   destroy(): void {
@@ -682,6 +726,6 @@ export class Renderer {
     for (const c of this.captureFrames) c.buffer.destroy();
     this.textures.destroy();
     this.frameBuffer.destroy();
-    this.drawBuffer.destroy();
+    this.culler.destroy();
   }
 }

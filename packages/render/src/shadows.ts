@@ -227,7 +227,12 @@ export function shadowPassNames(count: number): string[] {
 
 /** The slice of the frame graph API the shadow passes need (keeps this module GPU-free). */
 interface GraphLike {
-  addPass(pass: { name: string; writes: string[]; execute(ctx: { encoder: GPUCommandEncoder }): void }): unknown;
+  addPass(pass: {
+    name: string;
+    reads?: string[];
+    writes: string[];
+    execute(ctx: { encoder: GPUCommandEncoder }): void;
+  }): unknown;
 }
 
 /** Name of the imported shadow-map resource (a depth 2D array, one layer per cascade). */
@@ -242,8 +247,9 @@ export function addShadowPasses(
   graph: GraphLike,
   count: number,
   draw: (encoder: GPUCommandEncoder, cascade: number) => void,
+  reads: string[] = [],
 ): void {
   shadowPassNames(count).forEach((name, i) =>
-    graph.addPass({ name, writes: [SHADOW_MAP], execute: (ctx) => draw(ctx.encoder, i) }),
+    graph.addPass({ name, reads, writes: [SHADOW_MAP], execute: (ctx) => draw(ctx.encoder, i) }),
   );
 }
