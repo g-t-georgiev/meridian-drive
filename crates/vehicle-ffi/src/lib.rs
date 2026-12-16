@@ -24,8 +24,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use forces::{Contact, ForcesOnly};
 use vehicle::{CarSpec, ChassisState, DriverInput, Quat, Vec3};
 
-/// Bumped on any change to the ABI: functions, struct layouts or meanings.
+/// Bumped on any breaking change to the ABI: a changed function, struct layout or meaning.
+/// Additions bump `MV_ABI_MINOR` instead.
 pub const MV_ABI_VERSION: u32 = 1;
+
+/// Additions within ABI version 1 (see CHANGELOG.md): 0 = 1.0.0, 1 = 1.1.0 (assists).
+/// A host built against a newer header can check `mv_abi_minor()` before calling newer exports.
+pub const MV_ABI_MINOR: u32 = 1;
 
 pub const MV_OK: i32 = 0;
 /// A required pointer was null.
@@ -190,6 +195,22 @@ pub struct MvWheelTelemetry {
     pub spin_angle: f32,
 }
 
+/// Assist levels (0 off, 1 low, 2 high) and which assists acted on the last substep.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvAssistState {
+    pub size: u32,
+    pub abs_level: u32,
+    pub tcs_level: u32,
+    pub esc_level: u32,
+    /// 1 if ABS released a brake on the last substep.
+    pub abs_active: u32,
+    /// 1 if traction control cut the throttle.
+    pub tcs_active: u32,
+    /// 1 if stability control braked a wheel.
+    pub esc_active: u32,
+}
+
 /// A wheel as the car spec describes it (static; read once to set up the wheel meshes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -280,6 +301,12 @@ unsafe fn handle<'a>(h: *mut MvVehicle) -> Result<&'a mut MvVehicle, i32> {
 #[unsafe(no_mangle)]
 pub extern "C" fn mv_abi_version() -> u32 {
     MV_ABI_VERSION
+}
+
+/// The minor version within `MV_ABI_VERSION` (`MV_ABI_MINOR`): which additive exports exist.
+#[unsafe(no_mangle)]
+pub extern "C" fn mv_abi_minor() -> u32 {
+    MV_ABI_MINOR
 }
 
 /// Creates a car from its spec JSON (UTF-8, `len` bytes, no terminator needed).
@@ -399,6 +426,44 @@ pub unsafe extern "C" fn mv_vehicle_set_weather(h: *mut MvVehicle, wetness: f32,
             return MV_ERR_ARG;
         }
         v.sim.vehicle.weather = vehicle::Weather { wetness, air_density };
+        MV_OK
+    })
+}
+
+/// Sets the driver assists: ABS, traction control and stability control, each 0 (off),
+/// 1 (low) or 2 (high). They start from the car spec's `assists` block and are kept across
+/// `mv_vehicle_reset`. Since 1.1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_set_assists(h: *mut MvVehicle, abs: u32, tcs: u32, esc: u32) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        let (Some(abs), Some(tcs), Some(esc)) = (
+            vehicle::AssistLevel::from_id(abs),
+            vehicle::AssistLevel::from_id(tcs),
+            vehicle::AssistLevel::from_id(esc),
+        ) else {
+            "assist levels are 0 (off), 1 (low) or 2 (high)".clone_into(&mut v.error);
+            return MV_ERR_ARG;
+        };
+        v.sim.vehicle.assists.levels = vehicle::AssistLevels { abs, tcs, esc };
+        MV_OK
+    })
+}
+
+/// The assist levels and which assists acted on the last substep (HUD lights). Since 1.1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_assist_state(h: *mut MvVehicle, out: *mut MvAssistState) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        let Some(out) = (unsafe { out.as_mut() }) else { return MV_ERR_NULL };
+        tri!(sized::<MvAssistState>(out.size));
+        let a = &v.sim.vehicle.assists;
+        out.abs_level = a.levels.abs as u32;
+        out.tcs_level = a.levels.tcs as u32;
+        out.esc_level = a.levels.esc as u32;
+        out.abs_active = a.active.abs as u32;
+        out.tcs_active = a.active.tcs as u32;
+        out.esc_active = a.active.esc as u32;
         MV_OK
     })
 }
@@ -710,6 +775,7 @@ mod tests {
         assert_eq!(size_of::<MvWheelContact>(), 4 + 4 + 12 + 12 + 4 + 4 + 12);
         assert_eq!(size_of::<MvStepResult>(), 4 + 36 + 4);
         assert_eq!(size_of::<MvMassProperties>(), 4 + 4 + 36);
+        assert_eq!(size_of::<MvAssistState>(), 7 * 4);
         assert_eq!(size_of::<MvWheelTelemetry>(), 4 + 10 * 4);
         assert_eq!(size_of::<MvWheelDesc>(), 4 + 32 + 12 + 4 * 6);
         assert_eq!(MV_MAX_WHEELS as usize, vehicle::MAX_WHEELS);

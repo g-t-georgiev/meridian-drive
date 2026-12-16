@@ -150,6 +150,11 @@ impl Simulation {
         self.cars.get(id as usize)?.as_ref().map(|c| &c.vehicle)
     }
 
+    /// The car's model, to change its assists or read its state.
+    pub fn vehicle_mut(&mut self, id: CarId) -> Option<&mut Vehicle> {
+        self.cars.get_mut(id as usize)?.as_mut().map(|c| &mut c.vehicle)
+    }
+
     /// Chassis state (centre of mass, rotation, velocities).
     pub fn chassis(&self, id: CarId) -> Option<ChassisState> {
         let car = self.cars.get(id as usize)?.as_ref()?;

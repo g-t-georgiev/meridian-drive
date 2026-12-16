@@ -8,8 +8,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Bumped on any change to the ABI: functions, struct layouts or meanings.
+// Bumped on any breaking change to the ABI: a changed function, struct layout or meaning.
+// Additions bump `MV_ABI_MINOR` instead.
 #define MV_ABI_VERSION 1
+
+// Additions within ABI version 1 (see CHANGELOG.md): 0 = 1.0.0, 1 = 1.1.0 (assists).
+// A host built against a newer header can check `mv_abi_minor()` before calling newer exports.
+#define MV_ABI_MINOR 1
 
 #define MV_OK 0
 
@@ -121,6 +126,20 @@ typedef struct MvChassisState {
   struct MvVec3 angvel;
 } MvChassisState;
 
+// Assist levels (0 off, 1 low, 2 high) and which assists acted on the last substep.
+typedef struct MvAssistState {
+  uint32_t size;
+  uint32_t abs_level;
+  uint32_t tcs_level;
+  uint32_t esc_level;
+  // 1 if ABS released a brake on the last substep.
+  uint32_t abs_active;
+  // 1 if traction control cut the throttle.
+  uint32_t tcs_active;
+  // 1 if stability control braked a wheel.
+  uint32_t esc_active;
+} MvAssistState;
+
 typedef struct MvInput {
   uint32_t size;
   // 0..1
@@ -216,6 +235,9 @@ extern "C" {
 // The ABI version this library implements (`MV_ABI_VERSION`). Check it before anything else.
 uint32_t mv_abi_version(void);
 
+// The minor version within `MV_ABI_VERSION` (`MV_ABI_MINOR`): which additive exports exist.
+uint32_t mv_abi_minor(void);
+
 // Creates a car from its spec JSON (UTF-8, `len` bytes, no terminator needed).
 int32_t mv_vehicle_create(const uint8_t *spec_json, size_t len, struct MvVehicle **out);
 
@@ -240,6 +262,14 @@ int32_t mv_vehicle_reset(struct MvVehicle *h, const struct MvChassisState *pose)
 // surface's wet loss; `air_density` in kg/m³ sets drag and downforce (0 = sea level, 1.225).
 // Default 0 and 0. Kept across `mv_vehicle_reset`.
 int32_t mv_vehicle_set_weather(struct MvVehicle *h, float wetness, float air_density);
+
+// Sets the driver assists: ABS, traction control and stability control, each 0 (off),
+// 1 (low) or 2 (high). They start from the car spec's `assists` block and are kept across
+// `mv_vehicle_reset`. Since 1.1.
+int32_t mv_vehicle_set_assists(struct MvVehicle *h, uint32_t abs, uint32_t tcs, uint32_t esc);
+
+// The assist levels and which assists acted on the last substep (HUD lights). Since 1.1.
+int32_t mv_vehicle_assist_state(struct MvVehicle *h, struct MvAssistState *out);
 
 // Gravity for the model's prediction between substeps (default 0, -9.81, 0).
 int32_t mv_vehicle_set_gravity(struct MvVehicle *h, struct MvVec3 gravity);

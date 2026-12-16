@@ -136,7 +136,7 @@ fn json_schema_matches_the_spec_and_the_surface_table() {
     let spec = serde_json::to_value(spec()).unwrap();
     assert_eq!(keys(&schema["properties"]), keys(&spec));
     assert_eq!(keys(&schema["properties"]["wheels"]["items"]["properties"]), keys(&spec["wheels"][0]));
-    for field in ["chassis", "steering", "engine", "gearbox", "brakes", "tyre", "aero"] {
+    for field in ["chassis", "steering", "engine", "gearbox", "brakes", "tyre", "aero", "assists"] {
         assert_eq!(keys(&schema["properties"][field]["properties"]), keys(&spec[field]), "{field}");
     }
     assert_eq!(schema["properties"]["wheels"]["maxItems"], MAX_WHEELS);

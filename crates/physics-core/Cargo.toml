@@ -9,3 +9,6 @@ rust-version.workspace = true
 [dependencies]
 vehicle.workspace = true
 rapier3d.workspace = true
+
+[dev-dependencies]
+libm.workspace = true

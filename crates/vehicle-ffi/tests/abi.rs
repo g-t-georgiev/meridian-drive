@@ -440,3 +440,30 @@ fn inertia_converts_for_unreal() {
     assert_eq!(got, MvVec3 { x: 2502500.0, y: 6005000.0, z: 8200000.0 });
     assert_eq!(mv_ue_inertia_from(got), MvVec3 { x: 600.5, y: 820.0, z: 250.25 });
 }
+
+#[test]
+fn assists_set_and_report_through_the_abi() {
+    assert_eq!(mv_abi_minor(), MV_ABI_MINOR);
+    const { assert!(MV_ABI_MINOR >= 1) };
+    let h = create();
+    let mut st = MvAssistState { size: sz::<MvAssistState>(), ..Default::default() };
+    assert_eq!(unsafe { mv_vehicle_assist_state(h, &mut st) }, MV_OK);
+    assert_eq!((st.abs_level, st.tcs_level, st.esc_level), (0, 0, 0), "the sample car ships with assists off");
+    assert_eq!(unsafe { mv_vehicle_set_assists(h, 2, 1, 0) }, MV_OK);
+    assert_eq!(unsafe { mv_vehicle_set_assists(h, 3, 0, 0) }, MV_ERR_ARG);
+    // Launch at full throttle: traction control cuts in.
+    let mut host = Host::new_on(h);
+    let mut tcs_seen = false;
+    for _ in 0..120 {
+        host.tick(1.0, 0.0, 0.0, DT);
+        assert_eq!(unsafe { mv_vehicle_assist_state(h, &mut st) }, MV_OK);
+        tcs_seen |= st.tcs_active == 1;
+    }
+    assert!(tcs_seen);
+    assert_eq!((st.abs_level, st.tcs_level, st.esc_level), (2, 1, 0));
+    // Levels survive a respawn.
+    let pose = mv_state(&start());
+    assert_eq!(unsafe { mv_vehicle_reset(h, &pose) }, MV_OK);
+    assert_eq!(unsafe { mv_vehicle_assist_state(h, &mut st) }, MV_OK);
+    assert_eq!((st.abs_level, st.tcs_level, st.tcs_active), (2, 1, 0));
+}
