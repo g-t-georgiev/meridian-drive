@@ -20,6 +20,25 @@ With all assists off, results are bit-identical to the model without them; the r
 - TCS: less wheelspin and a quicker 0–50 km/h.
 - ESC: less yaw-rate overshoot and body slip in a 90 km/h step steer.
 
+## Differentials
+
+`differential.rs` splits the gearbox's output torque over the driven wheels. The car spec's optional `differentials` block sets `front`, `rear` and `centre` (for cars driving both axles), each with a `type`:
+
+| Type             | Behaviour                                                                                                                                                                   | Settings                                    |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `open` (default) | Equal torque to both sides, any speed difference. A wheel on ice spins and the other gets no more than it.                                                                  |                                             |
+| `lsd`            | Clutch limited slip: a coupling torque from the faster to the slower side up to `preload + ramp × input`.                                                                   | `preload` (N·m), `power_ramp`, `coast_ramp` |
+| `torsen`         | The slower side carries at most `bias_ratio` × the faster side's torque, limited by the faster wheel's tyre reaction (so a lifted or iced wheel leaves little to multiply). | `bias_ratio` ≥ 1                            |
+| `locked`         | Coupled until both sides turn at the same speed.                                                                                                                            |                                             |
+
+`front_share` (0..1) sets the centre's split to the front axle. If it's missing, torque is split by driven-wheel count. Each coupling is capped at the torque that would equalise both sides' speeds within one substep, which keeps even a locked differential stable in the explicit integration. Wheel telemetry has `drive_torque` and `long_force`. With all differentials open and no `front_share`, the per-wheel torque is computed exactly as before differentials existed, so the reference hashes didn't change.
+
+`physics-core/tests/differential.rs` covers:
+
+- one rear wheel on ice: torque to the wheel with grip, and the speed reached;
+- turn-in off and on the throttle for each rear differential;
+- an AWD car's 40/60 centre split.
+
 ## Surface ids (stable)
 
 Colliders, world files, the C ABI (`MV_SURFACE_*` in `vehicle-ffi`) and the Unreal plugin all refer to ground surfaces by these ids. **The table is a public contract: never renumber or reuse a value; only append new ones.** Unknown ids read as asphalt.

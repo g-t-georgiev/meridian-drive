@@ -327,6 +327,29 @@
           "description": "Stability control (brakes one corner)."
         }
       }
+    },
+    "differentials": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Axle and centre differentials; open everywhere if missing.",
+      "properties": {
+        "front": {
+          "$ref": "#/$defs/differential"
+        },
+        "rear": {
+          "$ref": "#/$defs/differential"
+        },
+        "centre": {
+          "$ref": "#/$defs/differential",
+          "description": "Between the axles, for cars driving both."
+        },
+        "front_share": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Share of torque the centre sends to the front axle. Missing: by driven-wheel count."
+        }
+      }
     }
   },
   "required": ["id", "name", "mass", "chassis", "wheels", "steering", "engine", "gearbox", "brakes", "tyre"],
@@ -336,6 +359,71 @@
       "enum": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
       "description": "Ground surface id, used by colliders, world files, the C ABI (MV_SURFACE_*) and the Unreal plugin. A stable table: values must NEVER be renumbered or reused, only appended. 0 asphalt, 1 concrete, 2 cobbles, 3 gravel, 4 dirt, 5 grass, 6 sand, 7 snow, 8 ice, 9 kerb.",
       "x-names": ["asphalt", "concrete", "cobbles", "gravel", "dirt", "grass", "sand", "snow", "ice", "kerb"]
+    },
+    "differential": {
+      "description": "One differential. Open splits torque equally; lsd (clutch) and torsen move torque to the slower side up to a locking limit; locked couples both sides.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "open"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "lsd"
+            },
+            "preload": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Locking torque at zero input, N m."
+            },
+            "power_ramp": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Extra locking torque per N m of input under power."
+            },
+            "coast_ramp": {
+              "type": "number",
+              "minimum": 0,
+              "description": "The same under engine braking."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "bias_ratio"],
+          "properties": {
+            "type": {
+              "const": "torsen"
+            },
+            "bias_ratio": {
+              "type": "number",
+              "minimum": 1,
+              "description": "Most torque the slower side may carry, as a multiple of the faster side's."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "const": "locked"
+            }
+          }
+        }
+      ]
     }
   }
 }
