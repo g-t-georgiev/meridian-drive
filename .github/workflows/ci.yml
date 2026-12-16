@@ -60,6 +60,18 @@ jobs:
       - run: vp run --filter @meridian/physics build:wasm
       - name: WASM tests (incl. bit-for-bit match with native)
         run: vp run --filter @meridian/physics test:wasm
+      - name: Vehicle FFI library (header must be up to date)
+        run: |
+          cargo build --locked -p vehicle-ffi --profile ffi
+          git diff --exit-code crates/vehicle-ffi/include
+      - name: Vehicle FFI C smoke test (same hash as the Rust API)
+        run: |
+          gcc -std=c11 -O2 -ffp-contract=off -Wall -Werror -I crates/vehicle-ffi/include crates/vehicle-ffi/tests/smoke.c \
+            -L target/ffi -lmeridian_vehicle -lm -o target/ffi-smoke
+          LD_LIBRARY_PATH=target/ffi ./target/ffi-smoke crates/vehicle/cars/sample-coupe.json > target/ffi-c.txt
+          cargo run --locked -p vehicle-ffi --profile ffi --example reference > target/ffi-native.txt
+          cat target/ffi-c.txt target/ffi-native.txt
+          diff target/ffi-c.txt target/ffi-native.txt
 
   render-smoke:
     name: Render smoke test

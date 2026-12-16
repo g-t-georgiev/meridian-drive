@@ -199,7 +199,7 @@ test('importWorld builds tiles, buildings with heights, and a full heightfield',
   assert.equal(r.manifest.stats.largestNetworkShare, 1);
 });
 
-test('Unreal export uses cm, Z up, Y south and a 16-bit landscape heightmap', async () => {
+test('Unreal export uses cm, Z up, X south, Y west and a 16-bit landscape heightmap', async () => {
   const { exportUnreal } = await import('../src/ue-export.ts');
   const { PNG } = await import('pngjs');
   const slope = { heightAt: (p: { lat: number; lon: number }) => 100 + (proj.project(p).x + 600) / 10 };
@@ -227,11 +227,18 @@ test('Unreal export uses cm, Z up, Y south and a 16-bit landscape heightmap', as
   const ue = exportUnreal(r, slope);
   assert.equal(ue.manifest.heightmap.size, 1009);
   const road = ue.roads[0];
-  // 100 m east and 50 m south -> X = 10000 cm, Y = 5000 cm.
-  assert.deepEqual(road.points.at(-1)!.slice(0, 2), [10000, 5000]);
+  // 100 m east and 50 m south -> X = 5000 cm (south), Y = -10000 cm (Y is west).
+  assert.deepEqual(road.points.at(-1)!.slice(0, 2), [5000, -10000]);
   assert.ok(Math.abs(road.points[0][2] - 16000) < 2, `Z ${road.points[0][2]}`);
   const png = PNG.sync.read(ue.heightmap, { skipRescale: true } as never);
   assert.equal(png.width, 1009);
   const { minZ, maxZ } = ue.manifest.heightmap;
   assert.ok(minZ < maxZ);
+  // The ground rises to the east, which is Unreal -Y: row 0 (min Y) is the high edge, and
+  // along a row (Unreal X, south) it stays level.
+  // pngjs returns 16-bit images as a Uint16Array of RGBA samples (grey in R, G and B).
+  const samples = png.data as unknown as Uint16Array;
+  const sample = (row: number, col: number) => samples[(row * png.width + col) * 4];
+  assert.ok(sample(0, 0) > sample(1008, 0) + 30000, `${sample(0, 0)} vs ${sample(1008, 0)}`);
+  assert.ok(Math.abs(sample(500, 0) - sample(500, 1008)) < 2);
 });

@@ -1,10 +1,12 @@
 # Rust crates
 
-| Crate          | What it is                                                                                                                                                            |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vehicle`      | The car model: `DriverInput`, car spec JSON, suspension, Pacejka tyres, drivetrain, automatic/manual gearbox, aero, surfaces and weather. Knows nothing about Rapier. |
-| `physics-core` | The physics world: Rapier rigid bodies and static colliders plus a `Vehicle` per car. One `step()` = one 120 Hz tick = three 360 Hz substeps.                         |
-| `physics-wasm` | `wasm-bindgen` bindings used by the game and the Node server (`packages/physics` loads them).                                                                         |
+| Crate          | What it is                                                                                                                                                                   |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vehicle`      | The car model: `DriverInput`, car spec JSON, suspension, Pacejka tyres, drivetrain, automatic/manual gearbox, aero, surfaces and weather. Knows nothing about Rapier.        |
+| `physics-core` | The physics world: Rapier rigid bodies and static colliders plus a `Vehicle` per car. One `step()` = one 120 Hz tick = three 360 Hz substeps.                                |
+| `physics-wasm` | `wasm-bindgen` bindings used by the game and the Node server (`packages/physics` loads them).                                                                                |
+| `vehicle-ffi`  | C ABI (`meridian_vehicle` DLL / .so / static lib) for the Unreal plugin: forces-only mode with two-phase wheel contacts. See [vehicle-ffi/README.md](vehicle-ffi/README.md). |
+| `coords`       | The single source of truth for Meridian ↔ Unreal coordinates (positions, directions, quaternions, angular velocity, torque), with shared test vectors.                       |
 
 ## Contracts
 
@@ -20,8 +22,10 @@ cargo test                                   # native tests
 cargo run --release -p physics-core --example reference > target/native-reference.txt
 bun run --filter @meridian/physics build:wasm   # needs the wasm32 target and wasm-bindgen-cli 0.2.130
 bun run --filter @meridian/physics test:wasm
+cargo build -p vehicle-ffi --profile ffi     # the C library (target/ffi), header in vehicle-ffi/include
+cargo run -p vehicle-ffi --profile ffi --example reference   # FFI reference hash (tests/smoke.c prints the same)
 ```
 
 ## Known gaps (next steps)
 
-Placeholder car numbers; no driver assists yet (traction control, ABS, stability), so full throttle spins the rear tyres and full brake locks the wheels; open differential; no tyre temperature or wear; no load sensitivity; terrain is a flat box or a trimesh (heightfield tiles come with the world streamer).
+Placeholder car numbers; no driver assists yet (traction control, ABS, stability), so full throttle spins the rear tyres and full brake locks the wheels; open differential; no tyre temperature or wear (the FFI reports temperature 0); no load sensitivity; terrain is a flat box or a trimesh (heightfield tiles come with the world streamer).

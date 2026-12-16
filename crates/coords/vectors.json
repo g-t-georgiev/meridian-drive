@@ -1,0 +1,50 @@
+{
+  "comment": "Meridian Drive frame (Y up, +Z forward, +X left, m) to Unreal (Z up, X forward, Y right, cm). Checked by crates/coords and packages/world-import.",
+  "vectors": [
+    {
+      "kind": "position",
+      "ours": [1, 2, 3],
+      "ue": [300, -100, 200]
+    },
+    {
+      "kind": "position",
+      "ours": [-12.5, 0.25, 40000.75],
+      "ue": [4000075.0, 1250.0, 25.0]
+    },
+    {
+      "kind": "position",
+      "ours": [0, 0, 1],
+      "ue": [100, 0, 0]
+    },
+    {
+      "kind": "direction",
+      "ours": [0, 0, 1],
+      "ue": [1, 0, 0]
+    },
+    {
+      "kind": "direction",
+      "ours": [1, 0, 0],
+      "ue": [0, -1, 0]
+    },
+    {
+      "kind": "direction",
+      "ours": [0, 1, 0],
+      "ue": [0, 0, 1]
+    },
+    {
+      "kind": "angular_velocity",
+      "ours": [0, 1, 0],
+      "ue": [0, 0, -1]
+    },
+    {
+      "kind": "angular_velocity",
+      "ours": [0.5, -2, 3],
+      "ue": [-3, 0.5, 2]
+    },
+    {
+      "kind": "quaternion",
+      "ours": [0, 0.29552020666133955, 0, 0.955336489125606],
+      "ue": [0, 0, -0.29552020666133955, 0.955336489125606]
+    }
+  ]
+}

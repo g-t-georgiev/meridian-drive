@@ -195,7 +195,7 @@ test('every output carries the schema version; readers migrate old and refuse ne
   // Version 1 files: `format` and positional ids.
   const v1Manifest = { format: 1, name: 'Old' };
   assert.deepEqual(readVersioned('manifest', v1Manifest), {
-    schemaVersion: 3,
+    schemaVersion: 4,
     name: 'Old',
     source: { datasets: attributionFor(['osm', 'terrain-tiles']).datasets },
   });
@@ -259,7 +259,7 @@ test('manifests credit every dataset used, with its licence', () => {
   // A v2 manifest gains the datasets its attribution named.
   const v2 = { schemaVersion: 2, source: { attribution: '© OpenStreetMap contributors (ODbL)' } };
   const migrated = readVersioned<typeof r.manifest>('manifest', v2);
-  assert.equal(migrated.schemaVersion, 3);
+  assert.equal(migrated.schemaVersion, 4);
   assert.deepEqual(
     migrated.source.datasets.map((d) => d.id),
     ['osm'],
