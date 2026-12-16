@@ -18,6 +18,7 @@
 import type { Area, Building, Footpath } from './features.ts';
 import type { Junction, RoadEdge } from './graph.ts';
 import type { Vec2 } from './projection.ts';
+import { EARTHWORKS_MODES, type EarthworksMode } from './earthworks.ts';
 import type { AreaKind, RoadAttributes, RoadClass, Surface } from './tags.ts';
 
 export const OVERLAY_SCHEMA_VERSION = 1;
@@ -37,11 +38,14 @@ type P2 = [number, number];
  *   a monotone cubic (no overshoot); the ends meet their junctions' ground height unless the
  *   profile sets them. Omitted: the road follows the ground (or a bridge's straight grade).
  * - `banking`: (s, radians, positive raises the left edge) points, linear between them.
+ * - `mode`: earthworks for a road with a profile (earthworks.ts): `auto` (default; fill or
+ *   cut, a deck where it is more than 4 m over the ground), `embankment` or `bridge`.
  */
 export interface RoadCurve {
   plan: P2[];
   profile?: P2[];
   banking?: P2[];
+  mode?: EarthworksMode;
 }
 
 /** What a land-cover polygon paints. */
@@ -148,7 +152,7 @@ export interface WorldModel {
   areas: (Omit<Area, 'kind'> & { kind: AreaKind | LandCover })[];
   footpaths: Footpath[];
   /** Height profile and banking of edited and added roads, by edge id, with the edit that set them. */
-  curves: Map<string, { edit: string; profile?: P2[]; banking?: P2[] }>;
+  curves: Map<string, { edit: string; profile?: P2[]; banking?: P2[]; mode?: EarthworksMode }>;
   /** Ground height, with the terrain edits applied. */
   ground: (p: Vec2) => number;
 }
@@ -268,9 +272,18 @@ export function applyOverlay(model: WorldModel, overlay: WorldOverlay): OverlayR
   };
   const curveOk = (id: string, curve: RoadCurve | undefined) => {
     const finite = (pts: P2[] | undefined) => (pts ?? []).every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
-    if (curve && finite(curve.plan) && finite(curve.profile) && finite(curve.banking)) return true;
-    report.invalid.push({ edit: id, reason: 'the road curve needs finite plan, profile and banking points' });
-    return false;
+    if (!curve || !finite(curve.plan) || !finite(curve.profile) || !finite(curve.banking)) {
+      report.invalid.push({ edit: id, reason: 'the road curve needs finite plan, profile and banking points' });
+      return false;
+    }
+    if (curve.mode !== undefined && !EARTHWORKS_MODES.includes(curve.mode)) {
+      report.invalid.push({
+        edit: id,
+        reason: `unknown earthworks mode ${String(curve.mode)} (auto, embankment, bridge)`,
+      });
+      return false;
+    }
+    return true;
   };
   const polygonOk = (e: OverlayEdit & { outline: P2[] }) => {
     if (e.outline.length >= 3 && e.outline.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) return true;
@@ -349,7 +362,12 @@ export function applyOverlay(model: WorldModel, overlay: WorldOverlay): OverlayR
         if (e.curve) {
           edge.points = roadGeometry(junctions.get(edge.from)!, junctions.get(edge.to)!, e.curve);
           edge.length = polylineLength(edge.points);
-          model.curves.set(edge.id, { edit: e.id, profile: e.curve.profile, banking: e.curve.banking });
+          model.curves.set(edge.id, {
+            edit: e.id,
+            profile: e.curve.profile,
+            banking: e.curve.banking,
+            mode: e.curve.mode,
+          });
         }
         model.edges[i] = edge;
         break;
@@ -397,7 +415,7 @@ export function applyOverlay(model: WorldModel, overlay: WorldOverlay): OverlayR
           length: polylineLength(points),
         };
         model.edges.push(edge);
-        model.curves.set(id, { edit: e.id, profile: e.curve.profile, banking: e.curve.banking });
+        model.curves.set(id, { edit: e.id, profile: e.curve.profile, banking: e.curve.banking, mode: e.curve.mode });
         attach(edge);
         break;
       }

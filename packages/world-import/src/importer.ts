@@ -1,3 +1,5 @@
+import { roadWidth } from './clearance.ts';
+import { deckSpans, Earthworks, type GradedRoad } from './earthworks.ts';
 import { FlatElevation, type ElevationSource } from './elevation.ts';
 import { extractAreas, extractBuildings, extractFootpaths, type Area, type Building } from './features.ts';
 import { buildRoadGraph, connectedComponents, type RoadGraph } from './graph.ts';
@@ -62,6 +64,15 @@ export interface GraphFile {
     points: P3[];
     /** Banking per point, radians, positive raises the left edge (only on edited roads that set it). */
     bank?: number[];
+    /**
+     * The road has its own height profile and the ground was shaped to it (earthworks.ts):
+     * it is drawn at its heights, not draped on the ground.
+     */
+    graded?: boolean;
+    /** Stretches of a graded road that are a deck on supports, [start, end] metres along it. */
+    decks?: [number, number][];
+    /** A graded road's original ground under each point (before its earthworks), metres. */
+    ground?: number[];
   })[];
 }
 
@@ -123,7 +134,9 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
     ground: elevation,
   };
   const overlayReport = opts.overlay ? applyOverlay(model, opts.overlay) : undefined;
-  const ground = (v: Vec2) => model.ground(v);
+  const original = (v: Vec2) => model.ground(v);
+  // Once the roads are placed, the ground with their earthworks (below).
+  let ground = original;
 
   const tiles = new Map<string, TileData>();
   const tile = (tx: number, tz: number): TileData => {
@@ -155,6 +168,9 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
   };
 
   const edgeHeights = new Map<string, H[]>();
+  // Graded roads (edited heights) and their deck spans; the roads the ground is shaped to.
+  const graded = new Map<string, { decks: [number, number][]; ground: number[] }>();
+  const shaped: GradedRoad[] = [];
   const edgeBanking = new Map<string, number[]>();
   const stationsOf = (pts: Vec2[]) => {
     const out = [0];
@@ -193,9 +209,21 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
       );
     }
     edgeHeights.set(e.id, pts);
+    if (curve?.profile?.length && !e.bridge && !e.tunnel) {
+      // Its own heights: the ground will be shaped to it, with a deck where it is high.
+      const s = stationsOf(pts);
+      const offsets = pts.map((p) => p.y - original(p));
+      const decks = deckSpans(s, offsets, curve.mode).map(([a, b]): [number, number] => [r2(a), r2(b)]);
+      graded.set(e.id, { decks, ground: offsets.map((d, i) => r2(pts[i].y - d)) });
+      shaped.push({ points: pts.map((p) => [p.x, p.y, p.z]), halfWidth: roadWidth(e) / 2, decks });
+    }
     for (const piece of splitByTiles(pts, lerp)) {
       tile(piece.tx, piece.tz).roads.push({ edge: e.id, points: piece.points.map(p3) });
     }
+  }
+  if (shaped.length) {
+    const works = new Earthworks(shaped, (x, z) => original({ x, z }));
+    ground = (v) => works.heightAt(v.x, v.z);
   }
 
   for (const f of model.footpaths) {
@@ -259,7 +287,14 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
       })),
     edges: model.edges.map((e) => {
       const bank = edgeBanking.get(e.id);
-      return { ...e, length: r2(e.length), points: edgeHeights.get(e.id)!.map(p3), ...(bank ? { bank } : {}) };
+      const g = graded.get(e.id);
+      return {
+        ...e,
+        length: r2(e.length),
+        points: edgeHeights.get(e.id)!.map(p3),
+        ...(bank ? { bank } : {}),
+        ...(g ? { graded: true, ...(g.decks.length ? { decks: g.decks } : {}), ground: g.ground } : {}),
+      };
     }),
   };
 

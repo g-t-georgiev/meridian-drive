@@ -13,6 +13,7 @@ import { MeshBuilder, tileHeightAt, type V3 } from './mesh-builder.ts';
 import {
   DECK_THICKNESS,
   isElevated,
+  onDeck,
   roadWidth,
   type RoadEdgeInfo,
   type RoadNetwork,
@@ -177,8 +178,16 @@ function markings(m: RoadMeshes, path: RoadPath, e: RoadEdgeInfo): void {
   }
 }
 
-/** Deck edges, barriers and pillars along an elevated road. */
-function structure(m: RoadMeshes, path: RoadPath, ground: (x: number, z: number) => number): void {
+/**
+ * Deck edges, barriers and pillars along an elevated road; `deck(k)` says which points are
+ * deck (default all; a graded road has decks only where it is high).
+ */
+function structure(
+  m: RoadMeshes,
+  path: RoadPath,
+  ground: (x: number, z: number) => number,
+  deck: (k: number) => boolean = () => true,
+): void {
   const half = path.halfWidth;
   for (const side of [1, -1]) {
     const top: V3[] = [];
@@ -193,6 +202,7 @@ function structure(m: RoadMeshes, path: RoadPath, ground: (x: number, z: number)
       barrierIn.push(path.at(k, side * (half - BARRIER_WIDTH), BARRIER_HEIGHT));
     }
     for (let k = 0; k + 1 < path.length; k++) {
+      if (!deck(k) || !deck(k + 1)) continue;
       // Outer face (deck edge and barrier) faces away from the road.
       const [a, b] = side > 0 ? [k + 1, k] : [k, k + 1];
       m.concrete.quad(bottom[a], bottom[b], barrierOut[b], barrierOut[a]);
@@ -207,12 +217,13 @@ function structure(m: RoadMeshes, path: RoadPath, ground: (x: number, z: number)
     return [p[0], p[1] - DECK_THICKNESS, p[2]];
   };
   for (let k = 0; k + 1 < path.length; k++)
-    m.concrete.quad(under(k, half), under(k + 1, half), under(k + 1, -half), under(k, -half));
+    if (deck(k) && deck(k + 1))
+      m.concrete.quad(under(k, half), under(k + 1, half), under(k + 1, -half), under(k, -half));
   // Pillars where the deck is well off the ground.
   const st = path.stations();
   let next = PILLAR_SPACING / 2;
   for (let k = 0; k < path.length; k++) {
-    if (st[k] < next) continue;
+    if (st[k] < next || !deck(k)) continue;
     next += PILLAR_SPACING;
     const c = path.at(k, 0);
     const bottomY = c[1] - DECK_THICKNESS;
@@ -252,7 +263,8 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
     if (!e || e.tunnel || piece.points.length < 2) continue;
     const points = piece.points.map((p): V3 => [p[0], network.heightAt(e.id, p[0], p[2], p[1]), p[2]]);
     const elevated = isElevated(e);
-    const deck = elevated ? (x: number, z: number) => deckWeight(network, e, x, z) : undefined;
+    // A graded road is at its own heights all along (the ground was shaped to it).
+    const deck = e.graded ? () => 1 : elevated ? (x: number, z: number) => deckWeight(network, e, x, z) : undefined;
     const path = new RoadPath(points, roadWidth(e) / 2, ground, deck);
     const cols = path.columns;
     for (let c = 0; c + 1 < cols.length; c++) {
@@ -265,7 +277,18 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
       m.asphalt.strip(left, right, (cols[c] - cols[c + 1]) / 3, 3);
     }
     markings(m, path, e);
-    if (elevated) structure(m, path, ground);
+    if (e.graded && e.decks?.length) {
+      // Pad the spans a little so the barrier reaches the abutment.
+      const pad = 1;
+      const decks = e.decks;
+      structure(m, path, ground, (k) => {
+        const c = path.at(k, 0);
+        return onDeck(
+          decks.map(([a, b]) => [a - pad, b + pad] as [number, number]),
+          network.stationAt(e.id, c[0], c[2]),
+        );
+      });
+    } else if (elevated && !e.graded) structure(m, path, ground);
   }
   return m;
 }

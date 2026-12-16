@@ -55,7 +55,13 @@ Edits show in the tiles before any rebuild: the tiles an edit touches are rebuil
 
 Handles are shape controls, not graph nodes: moving or adding one never splits the road or adds a junction. Splitting a road or adding a junction will be a separate, explicit operation.
 
-Known limitation: roads at grade are draped on the terrain, in the game and so in the editor. Raising an at-grade road changes its profile (the stems and the lit edges show the new height, and the clearance check uses it) but its surface stays on the ground until it is a bridge or the terrain follows it.
+**Earthworks.** A road given its own heights stops following the ground. The ground is shaped to meet it, in the world build (`packages/world-import/src/earthworks.ts`), so the game drives on exactly what the editor shows:
+
+- **Fill and cut.** Under the road and a 1 m shoulder, the ground sits just below the surface. Beyond that, a side slope of about 1:1.5 (never shorter than 3 m) blends back into the original ground. Above the ground this is an embankment; below it, a cut.
+- **Deck.** Where the road is more than 4 m above the original ground, it becomes a deck on pillars and the ground under it is left alone. The fill rises to the deck's ends and rounds off there like an abutment. Decks shorter than 8 m stay embankment, and decks with less than 12 m between them join into one.
+- **Per-road choice.** The selected road's panel offers **Ground**: _auto_ (the default, as above), _embankment only_ or _bridge (deck all along)_. It is saved as the road's `curve.mode` in the edits file. The panel also shows where the deck runs.
+
+The viewport previews the earthworks at once, shaped over the ground as it is loaded. A road that was already shaped and is edited again shows its new shape over its old one until **Rebuild**, which shapes it from the original ground. The graph keeps that original ground for graded roads (`ground`), so deck spans are worked out the same way before and after a rebuild. Roads tagged as bridges or tunnels in OSM keep their own rules.
 
 ## Where things are
 
@@ -74,6 +80,6 @@ Known limitation: roads at grade are draped on the terrain, in the game and so i
 ## Backlog
 
 - **Multi-segment height profiles:** edit the height along a chain of roads at once (a ramp or a viaduct spans several OSM ways), with the profile view showing the chain and the control points shared at the joins.
-- **Road earthworks (high priority, decided):** a road raised or lowered off the ground stops floating. In the world build (so the game and the editor show the same thing), the terrain is filled into an embankment under it or cut away around it, with side slopes that blend into the ground over a few metres. Where the road is more than about 4 m above the original ground, it becomes a deck on supports instead, with a smooth hand-over between the two. That is the default (`auto`); a per-road overlay setting `mode: auto | embankment | bridge` forces one or the other. Decided by Georgi on 16 December 2026 ("Auto: embankment, bridge when high"). This removes the known limitation above.
+- ~~Road earthworks~~ (done; see Earthworks above). Was: a road raised or lowered off the ground stops floating. In the world build (so the game and the editor show the same thing), the terrain is filled into an embankment under it or cut away around it, with side slopes that blend into the ground over a few metres. Where the road is more than about 4 m above the original ground, it becomes a deck on supports instead, with a smooth hand-over between the two. That is the default (`auto`); a per-road overlay setting `mode: auto | embankment | bridge` forces one or the other. Decided by Georgi on 16 December 2026 ("Auto: embankment, bridge when high"). This removes the known limitation above.
 - Fly mode (WASD at street level).
 - Splitting roads and adding junctions.

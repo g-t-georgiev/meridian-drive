@@ -29,6 +29,7 @@ import {
   parseOverlay,
   roadWidth,
   stringifyOverlay,
+  type EarthworksMode,
   type LandCover,
   type OverlayEdit,
   type OverlayReport,
@@ -555,6 +556,36 @@ async function main(): Promise<void> {
             : 'not edited',
         ),
       );
+      if (edit?.curve?.profile?.length && !sel.bridge && !sel.tunnel) {
+        // Earthworks for a road with its own heights (see packages/world-import/src/earthworks.ts).
+        const label = document.createElement('label');
+        label.textContent = 'Ground: ';
+        const pick = document.createElement('select');
+        pick.id = 'earthworks';
+        for (const [value, text] of [
+          ['auto', 'auto (fill or cut, deck above 4 m)'],
+          ['embankment', 'embankment only'],
+          ['bridge', 'bridge (deck all along)'],
+        ]) {
+          const o = document.createElement('option');
+          [o.value, o.textContent] = [value, text];
+          pick.append(o);
+        }
+        pick.value = edit.curve.mode ?? 'auto';
+        pick.addEventListener('change', () => {
+          const mode = pick.value as EarthworksMode;
+          const { mode: _old, ...rest } = edit.curve!;
+          edits.setRoadCurve(sel.id, mode === 'auto' ? rest : { ...rest, mode });
+        });
+        const decks = session.network.edge(sel.id)?.decks ?? [];
+        label.append(pick);
+        info.append(
+          label,
+          line(
+            decks.length ? `deck: ${decks.map(([a, b]) => `${a.toFixed(0)}–${b.toFixed(0)} m`).join(', ')}` : 'no deck',
+          ),
+        );
+      }
       if (edit) {
         const reset = document.createElement('button');
         reset.textContent = 'Reset to OSM';

@@ -5,6 +5,7 @@
  */
 import {
   CLEARANCE,
+  deckSpans,
   RoadNetwork,
   sampleCurve,
   simplifyPolyline,
@@ -187,7 +188,17 @@ export class EditorSession {
             ? editedHeights(data, st)
             : st.map((s) => interpolate(data.built, s))
           : st.map(() => e.points[0][1]);
-        return { ...e, points: line.map((p, i): P3 => [p[0], ys[i], p[1]]) };
+        const points = line.map((p, i): P3 => [p[0], ys[i], p[1]]);
+        if (!data?.control.length || e.bridge || e.tunnel) return { ...e, points };
+        // Its own heights: earthworks as the world build will make them (decks where high).
+        // The original ground: what the build kept for a graded road, else the road's own
+        // built heights (an at-grade road lies on the ground), stretched over the new line.
+        const length = st[st.length - 1] || 1;
+        const bst = stations(e.points, 2);
+        const btotal = bst[bst.length - 1] || 1;
+        const under = e.points.map((p, i): P2 => [(bst[i] / btotal) * length, e.ground?.[i] ?? p[1]]);
+        const offsets = st.map((s, i) => ys[i] - interpolate(under, s));
+        return { ...e, points, graded: true, decks: deckSpans(st, offsets, curve.mode) };
       });
     const net = new RoadNetwork(edges);
     net.solveClearance();

@@ -5,6 +5,7 @@
  */
 export type { GraphFile, TileData, WorldManifest } from './importer.ts';
 export * from './clearance.ts';
+export * from './earthworks.ts';
 export * from './overlay.ts';
 export * from './overview.ts';
 export { HEIGHT_RES, splitByTiles, TILE_SIZE } from './tiles.ts';

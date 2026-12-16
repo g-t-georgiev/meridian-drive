@@ -2,9 +2,19 @@
  * A tile as it will be after the edits, so the viewport shows the edited world with the
  * game's own meshes before a rebuild: removed and cleared buildings and areas drop out,
  * added buildings and painted land cover go in, and edited roads take their new, solved
- * centrelines (cut to this tile the way the importer cuts them).
+ * centrelines (cut to this tile the way the importer cuts them). The ground takes the
+ * earthworks of edited roads with their own heights, shaped over the ground as loaded (after
+ * a rebuild the world build shapes it from the original ground).
  */
-import { splitByTiles, TILE_SIZE, type RoadNetwork, type TileData } from '@meridian/world-import/browser';
+import {
+  Earthworks,
+  roadWidth,
+  splitByTiles,
+  TILE_SIZE,
+  type GradedRoad,
+  type RoadNetwork,
+  type TileData,
+} from '@meridian/world-import/browser';
 import { tileHeightAt } from '@meridian/world-render';
 import type { EditPreview } from './edits.ts';
 
@@ -25,15 +35,25 @@ export function editTile(
 ): TileData {
   const [x0, z0] = [tile.tx * TILE_SIZE, tile.tz * TILE_SIZE];
   const [x1, z1] = [x0 + TILE_SIZE, z0 + TILE_SIZE];
-  const overlaps = (pts: readonly (readonly number[])[]) => {
+  const overlaps = (pts: readonly (readonly number[])[], margin = 0) => {
     const [a, b, c, d] = bbox(pts);
-    return a <= x1 && c >= x0 && b <= z1 && d >= z0;
+    return a <= x1 + margin && c >= x0 - margin && b <= z1 + margin && d >= z0 - margin;
   };
 
   const roads = tile.roads.filter((r) => !preview.removedRoads.has(r.edge) && !edited.has(r.edge));
+  const graded: GradedRoad[] = [];
   for (const id of edited) {
     const e = network.edge(id);
-    if (!e || !overlaps(e.points.map((p) => [p[0], p[2]]))) continue;
+    if (
+      !e ||
+      !overlaps(
+        e.points.map((p) => [p[0], p[2]]),
+        60,
+      )
+    )
+      continue;
+    if (e.graded) graded.push({ points: e.points, halfWidth: roadWidth(e) / 2, decks: e.decks });
+    if (!overlaps(e.points.map((p) => [p[0], p[2]]))) continue;
     const pieces = splitByTiles(
       e.points.map((p) => ({ x: p[0], y: p[1], z: p[2] })),
       (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }),
@@ -59,7 +79,15 @@ export function editTile(
     if (overlaps(lc.outline))
       areas.push({ id: lc.id, kind: lc.kind, outline: lc.outline.map((p): P2 => [p[0], p[1]]) });
 
-  return { ...tile, roads, buildings, areas };
+  let heights = tile.heights;
+  if (graded.length) {
+    const works = new Earthworks(graded, (x, z) => tileHeightAt(tile.heights, tile.tx, tile.tz, x, z));
+    const res = Math.round(Math.sqrt(tile.heights.length));
+    const step = TILE_SIZE / (res - 1);
+    heights = tile.heights.map((_, k) => works.heightAt(x0 + (k % res) * step, z0 + Math.floor(k / res) * step));
+  }
+
+  return { ...tile, heights, roads, buildings, areas };
 }
 
 /** The world rectangle an edit touches (for deciding which tiles to rebuild). */
