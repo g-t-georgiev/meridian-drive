@@ -50,7 +50,7 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - name: Native reference hash
-        run: cargo run --release --locked -p physics-core --example reference > target/native-reference.txt
+        run: cargo run --release --locked -p physics-core --example physics-reference > target/native-reference.txt
       - name: Native handling scenarios (skidpad, step steer, braking, jump)
         run: cargo run --release --locked -p physics-core --example handling > target/native-handling.txt
       - uses: voidzero-dev/setup-vp@v1.22.1
@@ -75,7 +75,7 @@ jobs:
           gcc -std=c11 -O2 -ffp-contract=off -Wall -Werror -I crates/vehicle-ffi/include crates/vehicle-ffi/tests/smoke.c \
             -L target/ffi -lmeridian_vehicle -lm -o target/ffi-smoke
           LD_LIBRARY_PATH=target/ffi ./target/ffi-smoke crates/vehicle/cars/sample-coupe.json > target/ffi-c.txt
-          cargo run --locked -p vehicle-ffi --profile ffi --example reference > target/ffi-native.txt
+          cargo run --locked -p vehicle-ffi --profile ffi --example vehicle-reference > target/ffi-native.txt
           cat target/ffi-c.txt target/ffi-native.txt
           diff target/ffi-c.txt target/ffi-native.txt
       - name: Determinism matrix (native, WASM in Node, FFI from Rust and from C)

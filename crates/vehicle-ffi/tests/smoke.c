@@ -3,7 +3,7 @@
  * drives the sample car through the reference scenario with a host-side rigid body on a flat
  * plane, and prints the state hash. Also checks wheel descriptions, reset, weather and the
  * inertia conversion. CI compares it with
- * `cargo run -p vehicle-ffi --example reference`, which runs the same scenario on the Rust API.
+ * `cargo run -p vehicle-ffi --example vehicle-reference`, which runs the same scenario on the Rust API.
  *
  * The host maths mirrors src/reference.rs and forces::integrate operation for operation;
  * build with -ffp-contract=off so the compiler doesn't fuse multiply-adds.

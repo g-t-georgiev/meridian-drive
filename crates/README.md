@@ -30,12 +30,12 @@
 
 ```
 cargo test                                   # native tests
-cargo run --release -p physics-core --example reference > target/native-reference.txt
+cargo run --release -p physics-core --example physics-reference > target/native-reference.txt
 cargo run --release -p physics-core --example handling > target/native-handling.txt
 bun run --filter @meridian/physics build:wasm   # needs the wasm32 target and wasm-bindgen-cli 0.2.130
 bun run --filter @meridian/physics test:wasm
 cargo build -p vehicle-ffi --profile ffi     # the C library (target/ffi), header in vehicle-ffi/include
-cargo run -p vehicle-ffi --profile ffi --example reference   # FFI reference hash (tests/smoke.c prints the same)
+cargo run -p vehicle-ffi --profile ffi --example vehicle-reference   # FFI reference hash (tests/smoke.c prints the same)
 ```
 
 ## Known gaps (next steps)
