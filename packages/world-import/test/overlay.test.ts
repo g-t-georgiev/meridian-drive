@@ -3,7 +3,13 @@ import { test } from 'vite-plus/test';
 import { FlatElevation } from '../src/elevation.ts';
 import { HEIGHT_RES, importWorld, type TileData } from '../src/importer.ts';
 import type { OsmDocument, OsmWay } from '../src/osm.ts';
-import { OVERLAY_SCHEMA_VERSION, parseOverlay, type OverlayEdit, type WorldOverlay } from '../src/overlay.ts';
+import {
+  OVERLAY_SCHEMA_VERSION,
+  parseOverlay,
+  stringifyOverlay,
+  type OverlayEdit,
+  type WorldOverlay,
+} from '../src/overlay.ts';
 import { LocalProjection } from '../src/projection.ts';
 import { TILE_SIZE } from '../src/tiles.ts';
 
@@ -328,4 +334,26 @@ test('overlay files are checked for their version and duplicate ids', () => {
     /duplicate edit id a/,
   );
   assert.equal(parseOverlay({ schemaVersion: 1, edits: [] }).edits.length, 0);
+});
+
+test('the edits file keeps points on one line and parses back', () => {
+  const overlay = {
+    schemaVersion: OVERLAY_SCHEMA_VERSION,
+    edits: [
+      {
+        op: 'landcover' as const,
+        id: 'c',
+        kind: 'cornfield' as const,
+        outline: [
+          [1.5, -2],
+          [3, 4e-7],
+          [0, 1],
+        ] as [number, number][],
+      },
+    ],
+  };
+  const text = stringifyOverlay(overlay);
+  assert.ok(text.includes('[1.5, -2],'), text);
+  assert.ok(text.includes('[3, 4e-7],'), text);
+  assert.deepEqual(parseOverlay(JSON.parse(text)), overlay);
 });

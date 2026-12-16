@@ -1,0 +1,22 @@
+{
+  "name": "@meridian/editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The world editor: a zoomable map of the whole world (overview pyramid down to full tiles) and hybrid-map edits saved as an overlay on the OSM import.",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@meridian/world-import": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

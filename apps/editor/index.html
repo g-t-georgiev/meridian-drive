@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meridian Drive · World editor</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #16191d;
+        color: #d8dde3;
+        font:
+          13px/1.4 system-ui,
+          sans-serif;
+        overflow: hidden;
+      }
+      #app {
+        display: grid;
+        grid-template-columns: 1fr 300px;
+        grid-template-rows: 1fr 190px;
+        height: 100%;
+      }
+      #map {
+        grid-column: 1;
+        grid-row: 1;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+        cursor: crosshair;
+      }
+      #profile {
+        grid-column: 1;
+        grid-row: 2;
+        width: 100%;
+        height: 100%;
+        display: block;
+        border-top: 1px solid #2c3138;
+      }
+      aside {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        border-left: 1px solid #2c3138;
+        padding: 10px 12px;
+        overflow-y: auto;
+        background: #1b1f24;
+      }
+      h2 {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #8a929c;
+        margin: 14px 0 6px;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        background: #262b32;
+        border: 1px solid #353b44;
+        border-radius: 4px;
+        padding: 3px 8px;
+      }
+      button:hover:not(:disabled) {
+        background: #2f353d;
+      }
+      button:disabled {
+        opacity: 0.45;
+      }
+      button.on {
+        background: #3d8bfd;
+        border-color: #3d8bfd;
+        color: #fff;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        align-items: center;
+        margin-bottom: 5px;
+      }
+      #tool-help {
+        color: #8a929c;
+        font-size: 12px;
+      }
+      ol {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 12px;
+      }
+      li button {
+        padding: 0 5px;
+        margin-left: 3px;
+      }
+      li.orphan {
+        color: #ffb347;
+      }
+      #clashes a {
+        color: #ff8587;
+      }
+      #road button {
+        margin-top: 4px;
+      }
+      #status {
+        position: fixed;
+        left: 10px;
+        top: 8px;
+        background: rgba(22, 25, 29, 0.8);
+        padding: 2px 8px;
+        border-radius: 4px;
+        pointer-events: none;
+        font-size: 12px;
+      }
+      #flash {
+        position: fixed;
+        left: 50%;
+        top: 12px;
+        transform: translateX(-50%);
+        background: #2f353d;
+        padding: 6px 12px;
+        border-radius: 6px;
+        opacity: 0;
+        transition: opacity 0.3s;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="map"></canvas>
+      <canvas id="profile"></canvas>
+      <aside>
+        <div class="row">
+          <button id="undo" title="Ctrl+Z">Undo</button>
+          <button id="redo" title="Ctrl+Y">Redo</button>
+          <button id="save" title="Ctrl+S">Save</button>
+          <button id="rebuild">Rebuild</button>
+        </div>
+        <div class="row">
+          <button id="drive" title="Open the game on the selected road (or the map centre)">Drive here</button>
+          <button id="fit">Whole map</button>
+        </div>
+        <h2>Tools</h2>
+        <div class="row">
+          <button data-tool="select" title="S">Select road</button>
+          <button data-tool="landcover" title="L">Land cover</button>
+          <button data-tool="addBuilding" title="B">Add building</button>
+          <button data-tool="deleteBuilding" title="X">Delete building</button>
+        </div>
+        <div class="row">
+          <select id="cover-kind" title="Land cover to paint"></select>
+          <label><input id="cover-clear" type="checkbox" checked /> clear buildings</label>
+        </div>
+        <div class="row">
+          <label
+            >Building height
+            <input id="building-height" type="number" value="8" min="2" max="300" style="width: 56px" /> m</label
+          >
+        </div>
+        <div id="tool-help"></div>
+        <h2>Selected road</h2>
+        <div id="road"></div>
+        <h2>Clearance under 5 m (<span id="clash-count">0</span>)</h2>
+        <ol id="clashes"></ol>
+        <h2>Edits</h2>
+        <ol id="edits"></ol>
+        <div id="report"></div>
+      </aside>
+    </div>
+    <div id="status"></div>
+    <div id="flash"></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

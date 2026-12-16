@@ -24,6 +24,7 @@ Status: pre-alpha. The first region is Los Angeles.
 | `apps/sandbox`          | Renderer sandbox page (`bun run --filter @meridian/sandbox dev`) and its headless smoke test                            |
 | `packages/perf`         | Performance overlay and per-device-tier budgets ([docs/perf-budgets.md](docs/perf-budgets.md))                          |
 | `packages/world-import` | OpenStreetMap + elevation importer: world tiles, road graph, Unreal export                                              |
+| `apps/editor`           | World editor: whole-map overview down to full tiles, hybrid-map edits ([docs/editor.md](docs/editor.md))                |
 | `packages/`             | Engine and tool packages (TypeScript); the Rust crates live in `crates/`                                                |
 | `apps/`                 | Game client, level editor, server (to come)                                                                             |
 

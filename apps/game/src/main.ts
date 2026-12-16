@@ -36,9 +36,13 @@ const params = new URLSearchParams(location.search);
 async function loadWorld(): Promise<WorldSource> {
   const area = params.get('world') ?? (import.meta.env.VITE_DEFAULT_WORLD || 'hollywood');
   if (area === 'test') return new SyntheticWorld();
-  return HttpWorld.load(
+  const world = await HttpWorld.load(
     new URL(`world/${encodeURIComponent(area)}/`, new URL(import.meta.env.BASE_URL, location.href)).href,
   );
+  // `?at=x,z` starts on the road nearest that point (the editor's "Drive here").
+  const at = params.get('at')?.split(',').map(Number);
+  if (at?.length === 2 && at.every(Number.isFinite)) world.near = [at[0], at[1]];
+  return world;
 }
 
 async function main(): Promise<void> {

@@ -3,7 +3,7 @@ import { ChaseCamera } from '../src/chase-camera.ts';
 import { DriverControls, type InputSource } from '../src/input.ts';
 import { headingOf } from '../src/systems.ts';
 import { COARSE_STEP, lodHeights, terrainPrimitive } from '../src/terrain.ts';
-import { HEIGHT_RES, SyntheticWorld, TILE_SIZE } from '../src/world-source.ts';
+import { HEIGHT_RES, nearestOnRoads, SyntheticWorld, TILE_SIZE } from '../src/world-source.ts';
 
 class FakeInput implements InputSource {
   keys = new Set<string>();
@@ -138,4 +138,26 @@ describe('camera', () => {
     expect(cam.position[0]).toBeCloseTo(10);
     expect(cam.position[1]).toBeCloseTo(100.6); // lifted over the hill behind
   });
+});
+
+test("the editor's drive-here start lands on the nearest road, facing along it", () => {
+  const edges = [
+    {
+      tunnel: false,
+      points: [
+        [0, 10, 0],
+        [100, 12, 0],
+      ] as [number, number, number][],
+    },
+    {
+      tunnel: true,
+      points: [
+        [0, 0, 5],
+        [100, 0, 5],
+      ] as [number, number, number][],
+    },
+  ];
+  const s = nearestOnRoads(edges, [50, 4]);
+  expect(s.position).toEqual([50, 11, 0]);
+  expect(s.yaw).toBeCloseTo(Math.PI / 2);
 });

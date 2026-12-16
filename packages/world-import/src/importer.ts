@@ -14,10 +14,9 @@ import {
   type WorldOverlay,
 } from './overlay.ts';
 import { SCHEMA_VERSION } from './schema.ts';
-import { centroid, splitByTiles, tileKey, TILE_SIZE } from './tiles.ts';
+import { centroid, HEIGHT_RES, splitByTiles, tileKey, TILE_SIZE } from './tiles.ts';
 
-/** Heightfield samples per tile side (65 = 64 cells of 4 m on a 256 m tile, shared borders). */
-export const HEIGHT_RES = 65;
+export { HEIGHT_RES } from './tiles.ts';
 
 type P3 = [number, number, number];
 type P2 = [number, number];
