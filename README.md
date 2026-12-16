@@ -15,20 +15,20 @@ Status: pre-alpha. The first region is Los Angeles.
 
 ## Repository layout
 
-| Path                    | What it is                                                                                                              |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `packages/ecs`          | ECS core: typed-array components, queries, services, fixed-step scheduler                                               |
-| `packages/physics`      | Loader for the physics WASM module (game client and server)                                                             |
-| `crates/`               | Rust: `vehicle` model, `physics-core` (Rapier world), `physics-wasm` bindings, see [crates/README.md](crates/README.md) |
-| `packages/render`       | Custom WebGPU renderer: glTF loader, PBR with clearcoat paint, sky                                                      |
-| `apps/sandbox`          | Renderer sandbox page (`bun run --filter @meridian/sandbox dev`) and its headless smoke test                            |
-| `packages/perf`         | Performance overlay and per-device-tier budgets ([docs/perf-budgets.md](docs/perf-budgets.md))                          |
-| `packages/world-import` | OpenStreetMap + elevation importer: world tiles, road graph, Unreal export                                              |
-| `packages/world-render` | The world's meshes from tiles (shared by game and editor), far-LOD overview meshes, level-of-detail selection           |
-| `apps/game`             | The game client: ECS world, WASM physics at 120 Hz, streamed terrain, races with ghosts ([docs/race.md](docs/race.md))  |
-| `apps/editor`           | World editor in 3D: whole map down to street level, hybrid-map edits ([docs/editor.md](docs/editor.md))                 |
-| `packages/`             | Engine and tool packages (TypeScript); the Rust crates live in `crates/`                                                |
-| `apps/`                 | Game client, level editor, server (to come)                                                                             |
+| Path                    | What it is                                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/ecs`          | ECS core: typed-array components, queries, services, fixed-step scheduler                                                         |
+| `packages/physics`      | Loader for the physics WASM module (game client and server)                                                                       |
+| `crates/`               | Rust: `vehicle` model, `physics-core` (Rapier world), `physics-wasm` bindings, see [crates/README.md](crates/README.md)           |
+| `packages/render`       | Custom WebGPU renderer: glTF loader, PBR with clearcoat paint, sky, the generated hero car ([docs/hero-car.md](docs/hero-car.md)) |
+| `apps/sandbox`          | Renderer sandbox page (`bun run --filter @meridian/sandbox dev`) and its headless smoke test                                      |
+| `packages/perf`         | Performance overlay and per-device-tier budgets ([docs/perf-budgets.md](docs/perf-budgets.md))                                    |
+| `packages/world-import` | OpenStreetMap + elevation importer: world tiles, road graph, Unreal export                                                        |
+| `packages/world-render` | The world's meshes from tiles (shared by game and editor), far-LOD overview meshes, level-of-detail selection                     |
+| `apps/game`             | The game client: ECS world, WASM physics at 120 Hz, streamed terrain, races with ghosts ([docs/race.md](docs/race.md))            |
+| `apps/editor`           | World editor in 3D: whole map down to street level, hybrid-map edits ([docs/editor.md](docs/editor.md))                           |
+| `packages/`             | Engine and tool packages (TypeScript); the Rust crates live in `crates/`                                                          |
+| `apps/`                 | Game client, level editor, server (to come)                                                                                       |
 
 ## Development
 

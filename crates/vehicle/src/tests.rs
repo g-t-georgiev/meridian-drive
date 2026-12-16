@@ -159,3 +159,35 @@ fn json_schema_matches_the_spec_and_the_surface_table() {
     }
     assert_eq!(surface["enum"].as_array().unwrap().len(), names.len());
 }
+
+const HERO: &str = include_str!("../cars/hero-gt.json");
+
+#[test]
+fn every_shipped_car_parses_and_validates() {
+    for (name, json) in [("sample-coupe", SPEC), ("hero-gt", HERO)] {
+        let s = CarSpec::from_json(json).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(s.id, name);
+        assert_eq!(s.schema_version, CAR_SCHEMA_VERSION);
+        let names: Vec<&str> = s.wheels.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"], "{name}");
+    }
+}
+
+#[test]
+fn the_hero_car_has_tyre_temperature_and_wear_on() {
+    let s = CarSpec::from_json(HERO).unwrap();
+    assert!(s.tyre.thermal.is_some() && s.tyre.wear.is_some());
+    // The sample coupe keeps them off, so the reference hashes don't move.
+    assert!(spec().tyre.thermal.is_none() && spec().tyre.wear.is_none());
+    // Spinning the rear tyres on the spot heats and wears them.
+    let mut v = Vehicle::new(s);
+    let chassis = ChassisState { position: Vec3::new(0.0, 0.5, 0.0), ..Default::default() };
+    let input = DriverInput { throttle: 1.0, ..Default::default() };
+    for _ in 0..720 {
+        v.step(1.0 / 360.0, &input, &chassis, &Flat);
+    }
+    let rear = &v.wheels[2].tyre;
+    assert!(rear.surface_temp > 20.0, "rear tread {} °C", rear.surface_temp);
+    assert!(rear.wear > 0.0);
+    assert!(v.wheels[0].tyre.surface_temp < rear.surface_temp);
+}
