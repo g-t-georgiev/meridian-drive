@@ -1,0 +1,25 @@
+{
+  "name": "@meridian/world-import",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Imports OpenStreetMap extracts and elevation data into streamed world tiles and a road graph.",
+  "bin": {
+    "world-import": "./src/cli.ts"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "import": "node src/cli.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pngjs": "^6.0.5",
+    "typescript": "^5.9.0"
+  }
+}

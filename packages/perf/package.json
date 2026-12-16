@@ -1,0 +1,17 @@
+{
+  "name": "@meridian/perf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Performance overlay and per-device-tier budgets: frame, CPU, GPU pass and physics times, draw and instance counts, memory.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0"
+  }
+}

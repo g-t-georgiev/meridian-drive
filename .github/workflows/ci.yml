@@ -6,6 +6,10 @@ on:
   push:
     branches: [dev, main]
 
+env:
+  # No git hooks on CI runners (the prepare script runs vp config).
+  VP_GIT_HOOKS: '0'
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -17,11 +21,76 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm -r --if-present typecheck
-      - run: pnpm -r --if-present test
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - name: Format, lint and type check
+        run: vp check
+      - run: vp run typecheck
+      - run: vp test
+
+  rust:
+    name: Rust and WASM
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - name: Native reference hash
+        run: cargo run --release --locked -p physics-core --example reference > target/native-reference.txt
+      - uses: voidzero-dev/setup-vp@v1.22.1
+        with:
+          node-version-file: .nvmrc
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run --filter @meridian/physics build:wasm
+      - name: WASM tests (incl. bit-for-bit match with native)
+        run: vp run --filter @meridian/physics test:wasm
+      - name: Vehicle FFI library (header must be up to date)
+        run: |
+          cargo build --locked -p vehicle-ffi --profile ffi
+          git diff --exit-code crates/vehicle-ffi/include
+      - name: Vehicle FFI C smoke test (same hash as the Rust API)
+        run: |
+          gcc -std=c11 -O2 -ffp-contract=off -Wall -Werror -I crates/vehicle-ffi/include crates/vehicle-ffi/tests/smoke.c \
+            -L target/ffi -lmeridian_vehicle -lm -o target/ffi-smoke
+          LD_LIBRARY_PATH=target/ffi ./target/ffi-smoke crates/vehicle/cars/sample-coupe.json > target/ffi-c.txt
+          cargo run --locked -p vehicle-ffi --profile ffi --example reference > target/ffi-native.txt
+          cat target/ffi-c.txt target/ffi-native.txt
+          diff target/ffi-c.txt target/ffi-native.txt
+
+  render-smoke:
+    name: Render smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: voidzero-dev/setup-vp@v1.22.1
+        with:
+          node-version-file: .nvmrc
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp -C apps/sandbox exec playwright install --with-deps chromium
+      - name: Render the placeholder car in headless Chromium (WebGPU on SwiftShader)
+        run: vp run --filter @meridian/sandbox smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sandbox-render
+          path: apps/sandbox/test-output/
+          if-no-files-found: ignore

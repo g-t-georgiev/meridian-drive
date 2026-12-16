@@ -1,0 +1,12 @@
+[package]
+name = "coords"
+description = "Coordinate conventions: Meridian Drive's frame (Y up, +Z forward, +X left, metres) to and from Unreal Engine's (Z up, X forward, Y right, left-handed, centimetres)."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+serde_json.workspace = true

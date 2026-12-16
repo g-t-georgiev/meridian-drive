@@ -1,0 +1,322 @@
+/** WGSL sources. Kept as strings so the package needs no bundler plugin. */
+import { DRAW_LIST_WGSL } from './cull-pass.ts';
+import { IBL_WGSL } from './ibl-gpu.ts';
+import { CLUSTER_WGSL } from './light-pass.ts';
+
+const frameUniforms = /* wgsl */ `
+struct Frame {
+  viewProj: mat4x4f,
+  invViewProj: mat4x4f,
+  cameraPos: vec4f,
+  sunDir: vec4f,      // xyz: direction towards the sun
+  sunColor: vec4f,    // rgb: radiance, a: unused
+  skyZenith: vec4f,
+  skyHorizon: vec4f,
+  ground: vec4f,
+  params: vec4f,      // x: exposure, y: emissive scale
+  shadowMats: array<mat4x4f, 4>,
+  shadowSplits: vec4f,  // far view distance of each cascade
+  shadowTexel: vec4f,   // world size of a shadow texel per cascade
+  shadowParams: vec4f,  // x: normal offset (texels), y: blend fraction, z: debug tint, w: cascades
+  cameraForward: vec4f,
+  viewport: vec4f,      // width, height, 1/width, 1/height
+  clusters: vec4f,      // near, far, slices / log(far / near), light count
+  ibl: vec4f,           // x: use reflection probes, y: probe debug tint, z: hide the sun disk
+};
+@group(0) @binding(0) var<uniform> frame: Frame;
+`;
+
+export const PBR_WGSL = /* wgsl */ `
+${frameUniforms}
+@group(0) @binding(1) var shadowMap: texture_depth_2d_array;
+@group(0) @binding(2) var shadowSmp: sampler_comparison;
+${IBL_WGSL}
+${CLUSTER_WGSL}
+@group(3) @binding(0) var<storage, read> lights: array<Light>;
+@group(3) @binding(1) var<storage, read> clusterGrid: array<vec2u>;
+@group(3) @binding(2) var<storage, read> clusterLights: array<u32>;
+${DRAW_LIST_WGSL}
+// The fragment's instance (its material factors), loaded at the top of fs.
+var<private> draw: Instance;
+
+// Material textures (TEXTURE_SLOTS order). Empty slots hold 1x1 defaults.
+@group(2) @binding(0) var baseColorTex: texture_2d<f32>;
+@group(2) @binding(1) var baseColorSmp: sampler;
+@group(2) @binding(2) var metalRoughTex: texture_2d<f32>;
+@group(2) @binding(3) var metalRoughSmp: sampler;
+@group(2) @binding(4) var normalTex: texture_2d<f32>;
+@group(2) @binding(5) var normalSmp: sampler;
+@group(2) @binding(6) var occlusionTex: texture_2d<f32>;
+@group(2) @binding(7) var occlusionSmp: sampler;
+@group(2) @binding(8) var emissiveTex: texture_2d<f32>;
+@group(2) @binding(9) var emissiveSmp: sampler;
+
+struct VsOut {
+  @builtin(position) position: vec4f,
+  @location(0) worldPos: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) uv: vec2f,
+  @location(3) tangent: vec4f,
+  @location(4) @interpolate(flat) instance: u32,
+};
+
+@vertex
+fn vs(
+  @location(0) position: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) uv: vec2f,
+  @location(3) tangent: vec4f,
+  @builtin(instance_index) instanceIndex: u32,
+) -> VsOut {
+  var out: VsOut;
+  // The batch's visible list (filled by the cull pass) maps instance_index to the instance.
+  let id = visible[drawBatch.offset + instanceIndex];
+  let inst = instances[id];
+  out.instance = id;
+  let world = inst.model * vec4f(position, 1.0);
+  out.worldPos = world.xyz;
+  out.normal = normalize((inst.normalMatrix * vec4f(normal, 0.0)).xyz);
+  out.tangent = vec4f((inst.model * vec4f(tangent.xyz, 0.0)).xyz, tangent.w);
+  out.uv = uv;
+  out.position = frame.viewProj * world;
+  return out;
+}
+
+const PI = 3.14159265;
+
+fn ggx(nh: f32, a: f32) -> f32 {
+  let a2 = a * a;
+  let d = nh * nh * (a2 - 1.0) + 1.0;
+  return a2 / (PI * d * d);
+}
+
+fn smithG(nv: f32, nl: f32, a: f32) -> f32 {
+  let k = a * 0.5;
+  return (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
+}
+
+fn fresnel(f0: vec3f, vh: f32) -> vec3f {
+  return f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+}
+
+// 3x3 taps of bilinear comparison: a 4x4-texel PCF footprint.
+fn cascadeShadow(i: i32, worldPos: vec3f, ng: vec3f) -> f32 {
+  // Normal offset: push the lookup off the surface by a texel-sized amount (fights acne).
+  let p = worldPos + ng * frame.shadowTexel[i] * frame.shadowParams.x;
+  let clip = frame.shadowMats[i] * vec4f(p, 1.0);
+  let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
+  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || clip.z > 1.0) { return 1.0; }
+  let texel = 1.0 / f32(textureDimensions(shadowMap).x);
+  var lit = 0.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      lit += textureSampleCompareLevel(shadowMap, shadowSmp, uv + vec2f(f32(x), f32(y)) * texel, i, clip.z);
+    }
+  }
+  return lit / 9.0;
+}
+
+var<private> CASCADE_TINT: array<vec3f, 4> = array<vec3f, 4>(
+  vec3f(1.0, 0.35, 0.35), vec3f(0.35, 1.0, 0.35), vec3f(0.35, 0.5, 1.0), vec3f(1.0, 1.0, 0.35)
+);
+
+struct ShadowSample { lit: f32, cascade: i32 };
+
+// Sun visibility: the cascade covering this view depth, blended into the next one near its
+// far end, fading out at the shadow distance.
+fn sunShadow(worldPos: vec3f, ng: vec3f) -> ShadowSample {
+  let depth = dot(worldPos - frame.cameraPos.xyz, frame.cameraForward.xyz);
+  let count = i32(frame.shadowParams.w);
+  var i = 0;
+  while (i < count && depth > frame.shadowSplits[i]) { i++; }
+  if (i >= count) { return ShadowSample(1.0, count); }
+  let start = select(0.0, frame.shadowSplits[max(i - 1, 0)], i > 0);
+  let end = frame.shadowSplits[i];
+  let t = (depth - start) / max(end - start, 1e-4);
+  let blendStart = 1.0 - frame.shadowParams.y;
+  var lit = cascadeShadow(i, worldPos, ng);
+  if (t > blendStart) {
+    let w = (t - blendStart) / frame.shadowParams.y;
+    let next = select(1.0, cascadeShadow(i + 1, worldPos, ng), i + 1 < count);
+    lit = mix(lit, next, w);
+  }
+  return ShadowSample(lit, i);
+}
+
+// Cook-Torrance specular + Lambert diffuse for one light, times N.L.
+fn baseLobe(n: vec3f, v: vec3f, l: vec3f, albedo: vec3f, metallic: f32, a: f32, f0: vec3f) -> vec3f {
+  let h = normalize(v + l);
+  let nv = max(dot(n, v), 1e-4);
+  let nl = max(dot(n, l), 0.0);
+  let F = fresnel(f0, max(dot(v, h), 0.0));
+  let spec = ggx(max(dot(n, h), 0.0), a) * smithG(nv, nl, a) * F / max(4.0 * nv * nl, 1e-4);
+  let diffuse = (1.0 - F) * (1.0 - metallic) * albedo / PI;
+  return (diffuse + spec) * nl;
+}
+
+// The clearcoat's specular lobe for one light, times N.L.
+fn coatLobe(n: vec3f, v: vec3f, l: vec3f, cc: f32, a: f32) -> f32 {
+  let h = normalize(v + l);
+  let nv = max(dot(n, v), 1e-4);
+  let nl = max(dot(n, l), 0.0);
+  let fc = fresnel(vec3f(0.04), max(dot(v, h), 0.0)).x * cc;
+  return ggx(max(dot(n, h), 0.0), a) * smithG(nv, nl, a) * fc / max(4.0 * nv * nl, 1e-4) * nl;
+}
+
+struct LocalLight { dir: vec3f, radiance: vec3f };
+
+// Inverse-square falloff with a smooth window to zero at the range; spot cone smoothstep.
+fn localLight(light: Light, worldPos: vec3f) -> LocalLight {
+  let toLight = light.posRange.xyz - worldPos;
+  let d2 = max(dot(toLight, toLight), 1e-4);
+  let l = toLight * inverseSqrt(d2);
+  let x = d2 / (light.posRange.w * light.posRange.w);
+  let window = clamp(1.0 - x * x, 0.0, 1.0);
+  var atten = window * window / d2;
+  if (light.colorKind.w > 0.5) {
+    let spot = smoothstep(light.dirCos.w, light.extra.x, dot(-l, light.dirCos.xyz));
+    atten *= spot * spot;
+  }
+  return LocalLight(l, light.colorKind.rgb * atten);
+}
+
+// The cluster a fragment falls in, or none past the clustered depth range.
+fn clusterOf(fragXY: vec2f, depth: f32) -> i32 {
+  if (depth < frame.clusters.x || depth > frame.clusters.y) { return -1; }
+  let tile = min(vec2u(fragXY * frame.viewport.zw * vec2f(f32(CLUSTER_X), f32(CLUSTER_Y))), vec2u(CLUSTER_X - 1u, CLUSTER_Y - 1u));
+  let slice = min(u32(log(depth / frame.clusters.x) * frame.clusters.z), CLUSTER_Z - 1u);
+  return i32(tile.x + tile.y * CLUSTER_X + slice * CLUSTER_X * CLUSTER_Y);
+}
+
+@fragment
+fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  draw = instances[in.instance];
+  // Sample everything up front (uniform control flow).
+  let baseTexel = textureSample(baseColorTex, baseColorSmp, in.uv);
+  let mr = textureSample(metalRoughTex, metalRoughSmp, in.uv);
+  let normalTexel = textureSample(normalTex, normalSmp, in.uv).xyz;
+  let occlusionTexel = textureSample(occlusionTex, occlusionSmp, in.uv).r;
+  let emissiveTexel = textureSample(emissiveTex, emissiveSmp, in.uv).rgb;
+
+  // Normal mapping through the TBN (glTF: bitangent = cross(normal, tangent) * w).
+  var ng = normalize(in.normal);
+  var t = in.tangent.xyz - ng * dot(ng, in.tangent.xyz);
+  t = t / max(length(t), 1e-6);
+  let b = cross(ng, t) * in.tangent.w;
+  let tn = (normalTexel * 2.0 - 1.0) * vec3f(draw.maps.x, draw.maps.x, 1.0);
+  var n = normalize(t * tn.x + b * tn.y + ng * tn.z);
+  if (!front) { n = -n; ng = -ng; }
+  let shadow = sunShadow(in.worldPos, ng);
+  let v = normalize(frame.cameraPos.xyz - in.worldPos);
+  let nv = max(dot(n, v), 1e-4);
+
+  let metallic = draw.surface.x * mr.b;
+  let roughness = clamp(draw.surface.y * mr.g, 0.04, 1.0);
+  let a = roughness * roughness;
+  let albedo = draw.baseColor.rgb * baseTexel.rgb;
+  let ao = mix(1.0, occlusionTexel, draw.maps.y);
+  let f0 = mix(vec3f(0.04), albedo, metallic);
+  let cc = draw.surface.z;
+  let ca = max(draw.surface.w, 0.02);
+  let ca2 = ca * ca;
+
+  // Sun.
+  let sunL = normalize(frame.sunDir.xyz);
+  let sun = frame.sunColor.rgb * shadow.lit;
+  var color = baseLobe(n, v, sunL, albedo, metallic, a, f0) * sun;
+  var coat = coatLobe(n, v, sunL, cc, ca2) * sun;
+
+  // Point and spot lights of this fragment's cluster.
+  let depth = dot(in.worldPos - frame.cameraPos.xyz, frame.cameraForward.xyz);
+  let cluster = clusterOf(in.position.xy, depth);
+  if (cluster >= 0) {
+    let cell = clusterGrid[cluster];
+    for (var i = 0u; i < cell.y; i++) {
+      let local = localLight(lights[clusterLights[cell.x + i]], in.worldPos);
+      color += baseLobe(n, v, local.dir, albedo, metallic, a, f0) * local.radiance;
+      coat += coatLobe(n, v, local.dir, cc, ca2) * local.radiance;
+    }
+  }
+
+  // Image-based ambient: SH9 irradiance and the prefiltered environment (sky and up to two
+  // parallax-corrected probes) under the split-sum BRDF.
+  var env = EnvBlend(vec2i(-1), vec2f(0.0), 1.0);
+  if (frame.ibl.x > 0.5) { env = envBlend(in.worldPos); }
+  let r = reflect(-v, n);
+  let ab = envBrdfLut(nv, roughness);
+  let envSpec = f0 * ab.x + ab.y;
+  color += envIrradiance(env, n) / PI * albedo * (1.0 - metallic) * (1.0 - envSpec) * ao;
+  color += envSpecular(env, in.worldPos, r, roughness) * envSpec * ao;
+
+  // Clearcoat: a second, smooth dielectric lobe on top (car paint lacquer).
+  if (cc > 0.0) {
+    let fcEnv = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * cc;
+    color = color * (1.0 - fcEnv) + coat + envSpecular(env, in.worldPos, r, ca) * fcEnv;
+  }
+
+  color += draw.emissive.rgb * emissiveTexel * frame.params.y;
+  if (frame.shadowParams.z > 0.0 && shadow.cascade < 4) { color *= CASCADE_TINT[shadow.cascade]; }
+  // Probe debug: red the strongest probe's weight, green the second's, blue the sky's.
+  if (frame.ibl.y > 0.5) { color *= vec3f(0.25) + 0.75 * vec3f(env.weight.x, env.weight.y, env.sky); }
+  // Linear HDR radiance; the tonemap pass applies exposure and encodes for the display.
+  return vec4f(color, 1.0);
+}
+`;
+
+export const SKY_WGSL = /* wgsl */ `
+${frameUniforms}
+struct VsOut {
+  @builtin(position) position: vec4f,
+  @location(0) ndc: vec2f,
+};
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> VsOut {
+  // One triangle covering the screen, at the far plane.
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+  var out: VsOut;
+  out.position = vec4f(p, 1.0, 1.0);
+  out.ndc = p;
+  return out;
+}
+
+@fragment
+fn fs(in: VsOut) -> @location(0) vec4f {
+  let far = frame.invViewProj * vec4f(in.ndc, 1.0, 1.0);
+  let d = normalize(far.xyz / far.w - frame.cameraPos.xyz);
+  let up = d.y;
+  var c = mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, pow(clamp(up, 0.0, 1.0), 0.5));
+  if (up < 0.0) { c = mix(frame.skyHorizon.rgb, frame.ground.rgb, clamp(-up * 4.0, 0.0, 1.0)); }
+  let sun = max(dot(d, normalize(frame.sunDir.xyz)), 0.0) * (1.0 - frame.ibl.z);
+  c += frame.sunColor.rgb * (pow(sun, 2000.0) * 8.0 + pow(sun, 16.0) * 0.05);
+  return vec4f(c, 1.0);
+
+}
+`;
+
+const fullscreenTriangle = /* wgsl */ `
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+  return vec4f(p, 0.0, 1.0);
+}
+`;
+
+/**
+ * HDR to display: exposure, ACES fit (Narkowicz), then a 2.2 gamma encode unless the output
+ * format is already sRGB (the `encodeGamma` override).
+ */
+export const TONEMAP_WGSL = /* wgsl */ `
+${frameUniforms}
+@group(0) @binding(1) var hdr: texture_2d<f32>;
+override encodeGamma: bool = true;
+${fullscreenTriangle}
+@fragment
+fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let c = textureLoad(hdr, vec2i(p.xy), 0).rgb;
+  let x = c * frame.params.x;
+  var t = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+  if (encodeGamma) { t = pow(t, vec3f(1.0 / 2.2)); }
+  return vec4f(t, 1.0);
+}
+`;
