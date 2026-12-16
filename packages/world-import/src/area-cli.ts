@@ -92,5 +92,8 @@ const args = [
   join(root, '..', '.cache', 'elevation'),
   '--preview',
 ];
+// The hybrid-map edits for this area, if there are any (content/worlds/<area>/edits.json).
+const edits = join(root, '..', 'content', 'worlds', areaId, 'edits.json');
+if (existsSync(edits)) args.push('--overlay', edits);
 const run = spawnSync(process.execPath, args, { stdio: 'inherit' });
 process.exit(run.status ?? 1);
