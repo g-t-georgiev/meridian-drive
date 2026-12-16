@@ -17,6 +17,41 @@ This is an engineering record, not legal advice: check it before a public releas
 - **Share-alike.** The imported world files (graph, tiles, manifests) are a _derivative database_ of OSM. If we publicly use one, we must offer that database, or the changes from OSM, under ODbL. Game art built on top (meshes, textures, the rendered game) is a _produced work_. It can have any licence, but must carry the credit.
 - **Keep the provenance.** Every manifest records `source.osm` (the extract) and the datasets used, so we can rebuild or offer any shipped world.
 
+## Credits screen text (draft for review)
+
+The game's credits screen and the website show this text. Map views also carry a short corner credit: `© OpenStreetMap contributors`. Lines marked _regional_ are shown only when a shipped world contains elevation from that region. The wording follows [Tilezen's attribution document](https://github.com/tilezen/joerd/blob/master/docs/attribution.md); recheck it against each source's licence before release.
+
+```text
+Map data © OpenStreetMap contributors, available under the Open Database Licence
+(openstreetmap.org/copyright).
+
+Elevation data: Terrain Tiles (Mapzen / Tilezen), hosted by the AWS Open Data Registry.
+United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy
+of the U.S. Geological Survey.
+Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration.
+```
+
+Regional lines, added when a world is imported there:
+
+| Region         | Credit line                                                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Arctic         | ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and funded under National Science Foundation awards 1043681, 1559691, and 1542736 |
+| Australia      | Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017                                                                                |
+| Austria        | Austria terrain data © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich                                                                    |
+| Canada         | Canada terrain data contains information licensed under the Open Government Licence – Canada                                                                  |
+| Europe         | Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers                                               |
+| Mexico         | Mexico terrain data source: INEGI, Continental relief, 2016                                                                                                   |
+| New Zealand    | New Zealand terrain data Copyright 2011 Crown copyright (c) Land Information New Zealand and the New Zealand Government (All rights reserved)                 |
+| Norway         | Norway terrain data © Kartverket                                                                                                                              |
+| United Kingdom | United Kingdom terrain data © Environment Agency copyright and/or database right 2015. All rights reserved                                                    |
+
+Release check:
+
+- [ ] Every shipped world's manifest lists only datasets that appear above.
+- [ ] Regional lines added for every region a shipped world covers.
+- [ ] The derivative OSM database of each shipped world is offered under ODbL (see above).
+- [ ] The "New Zealand" and "United Kingdom" lines say "All rights reserved": confirm those sources allow use in a game before shipping a world there.
+
 ## Assets
 
 | Asset                                                      | Source                                                                          | Licence              |
