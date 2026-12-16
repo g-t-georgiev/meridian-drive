@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "hill-sprint",
+  "name": "Test hill sprint",
+  "world": "test",
+  "kind": "sprint",
+  "laps": 1,
+  "start": {
+    "at": [0, -500],
+    "yaw": 0
+  },
+  "gates": [
+    {
+      "at": [0, -300],
+      "heading": 0,
+      "width": 18
+    },
+    {
+      "at": [0, 0],
+      "heading": 0,
+      "width": 18
+    },
+    {
+      "at": [0, 300],
+      "heading": 0,
+      "width": 18
+    },
+    {
+      "at": [0, 600],
+      "heading": 0,
+      "width": 18
+    }
+  ]
+}

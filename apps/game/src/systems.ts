@@ -16,6 +16,7 @@ import {
   AudioService,
   CameraService,
   CarBody,
+  CarInput,
   CarModel,
   CarTelemetry,
   ControlsService,
@@ -27,22 +28,48 @@ import {
   TerrainService,
 } from './components.ts';
 
-/** Samples the local controls and hands them to the player's car. */
+/** Samples the local controls into the player's car input. */
 export class PlayerInputSystem extends System {
   readonly phase = Phase.Input;
   private query!: Query;
 
   init({ world }: SystemContext): void {
-    this.query = world.query([CarBody, PlayerControlled]);
+    this.query = world.query([CarInput, PlayerControlled]);
   }
 
   update({ world, services, dt }: SystemContext): void {
-    const physics = services.get(PhysicsService);
     const input = services.get(ControlsService).sample(dt);
+    for (let k = 0; k < this.query.size; k++) world.get(this.query.entities[k], CarInput)!.input = input;
+  }
+}
+
+/**
+ * Hands every car's input to the physics, last in the Input phase (after anything that
+ * adjusts it, such as a race holding the car during the countdown).
+ */
+export class CarInputSystem extends System {
+  readonly phase = Phase.Input;
+  readonly order = 10;
+  private query!: Query;
+
+  init({ world }: SystemContext): void {
+    this.query = world.query([CarBody, CarInput]);
+  }
+
+  update({ world, services }: SystemContext): void {
+    const physics = services.get(PhysicsService);
     const body = world.store(CarBody);
     for (let k = 0; k < this.query.size; k++) {
-      const car = body.id[indexOf(this.query.entities[k])];
-      physics.set_input(car, input.throttle, input.brake, input.steer, input.handbrake, input.shift);
+      const e = this.query.entities[k];
+      const car = body.id[indexOf(e)];
+      const c = world.get(e, CarInput)!;
+      if (c.wire) {
+        physics.set_input_wire(car, c.wire);
+        c.wire = undefined;
+      } else {
+        const i = c.input;
+        physics.set_input(car, i.throttle, i.brake, i.steer, i.handbrake, i.shift);
+      }
     }
   }
 }

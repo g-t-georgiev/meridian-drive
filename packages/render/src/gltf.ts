@@ -28,6 +28,11 @@ export interface Material {
   /** 0 ignores the occlusion texture, 1 applies it fully (default 1). */
   occlusionStrength?: number;
   emissiveTexture?: TextureRef;
+  /**
+   * Below 1, the surface is drawn see-through by screen-door dithering (no sorting, still
+   * depth-tested): glTF `alphaMode: BLEND` with the base colour's alpha. Default 1.
+   */
+  opacity?: number;
 }
 
 export interface Primitive {
@@ -246,6 +251,7 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
       occlusionTexture: ref(m.occlusionTexture),
       occlusionStrength: m.occlusionTexture?.strength ?? 1,
       emissiveTexture: ref(m.emissiveTexture),
+      opacity: m.alphaMode === 'BLEND' ? (pbr.baseColorFactor?.[3] ?? 1) : undefined,
     } satisfies Material;
   });
   const defaultMaterial = materials.length;
