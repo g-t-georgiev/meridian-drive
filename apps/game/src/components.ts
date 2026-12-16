@@ -5,6 +5,9 @@
 import { defineComponent, defineObject, defineTag, token } from '@meridian/ecs';
 import type { Physics } from '@meridian/physics';
 import type { DrawItem, GltfAsset, Quat, Renderer, Vec3 } from '@meridian/render';
+import type { AudioControls } from './audio/audio-controls.ts';
+import type { SoundBank } from './audio/bank.ts';
+import type { AudioSink } from './audio/web-audio.ts';
 import type { ChaseCamera } from './chase-camera.ts';
 import type { HudControls } from './hud/hud-controls.ts';
 import type { HudSink } from './hud/hud-view.ts';
@@ -69,5 +72,9 @@ export const CameraService = token<ChaseCamera>('camera');
 export const HudControlsService = token<HudControls>('hudControls');
 /** Where the HUD is drawn; absent when headless. */
 export const HudService = token<HudSink>('hud');
+/** The player car's sounds: the bank and where they play; absent when silent (tests, headless). */
+export const AudioService = token<{ bank: SoundBank; sink: AudioSink }>('audio');
+/** Mute and volume keys; absent when silent. */
+export const AudioControlsService = token<AudioControls>('audioControls');
 /** Absent when running without a GPU (headless simulation). */
 export const RendererService = token<Renderer>('renderer');

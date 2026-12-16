@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "car",
+  "description": "Sounds of a road car: a procedural engine in four rpm bands, tyre squeal, wind and surface rumble.",
+  "master": 0.8,
+  "cues": {
+    "engine": {
+      "source": { "kind": "procedural", "generator": "engine", "cylinders": 6, "seconds": 0.5 },
+      "bands": [
+        { "id": "low", "rpm": 900 },
+        { "id": "mid", "rpm": 2600 },
+        { "id": "high", "rpm": 4600 },
+        { "id": "top", "rpm": 6800 }
+      ],
+      "gain": { "offThrottle": 0.35, "fullThrottle": 0.9 },
+      "brightness": { "offThrottleHz": 900, "fullThrottleHz": 4200 }
+    },
+    "tyreSqueal": {
+      "source": { "kind": "procedural", "generator": "squeal", "seconds": 1 },
+      "slipRatio": [0.1, 0.35],
+      "slipAngleDeg": [5, 13],
+      "minSpeed": 2,
+      "gain": 0.45,
+      "pitch": [0.92, 1.12],
+      "surfaces": ["asphalt", "concrete", "kerb"]
+    },
+    "wind": {
+      "source": { "kind": "procedural", "generator": "noise", "colour": "pink", "seconds": 2 },
+      "speed": [6, 70],
+      "gain": [0, 0.4],
+      "cutoffHz": [350, 3000]
+    },
+    "rumble": {
+      "source": { "kind": "procedural", "generator": "noise", "colour": "brown", "seconds": 2 },
+      "speed": [1, 35],
+      "gain": 0.8,
+      "cutoffHz": [90, 450],
+      "surfaces": {
+        "asphalt": 0.06,
+        "concrete": 0.1,
+        "cobbles": 0.55,
+        "gravel": 0.6,
+        "dirt": 0.45,
+        "grass": 0.4,
+        "sand": 0.35,
+        "snow": 0.25,
+        "ice": 0.03,
+        "kerb": 0.7
+      }
+    }
+  }
+}
