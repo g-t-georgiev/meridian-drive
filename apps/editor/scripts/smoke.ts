@@ -3,7 +3,7 @@
 // importer, overview pyramid included, so no downloaded data is needed). Checks that the
 // whole map draws from the far levels, that zooming in streams full tiles, that clicking a
 // road selects it and raising one of its handles edits its height, and that nothing logs an
-// error. A screenshot goes to test-output/.
+// error.
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,18 +108,33 @@ try {
   const errors: string[] = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${url}?world=smoke`);
-  const idle = () =>
-    page.waitForFunction(
-      () => {
-        const e = window.__editor;
-        if (window.__error) return true;
-        return !!e && e.frames > 2 && !e.scene.stats.loading && !e.scene.stats.building;
-      },
-      null,
-      { timeout: 120_000 },
-    );
-  await idle();
+  await page.goto(`${url}?world=smoke&offscreen`);
+  const idle = (what: string) =>
+    page
+      .waitForFunction(
+        () => {
+          const e = window.__editor;
+          if (window.__error) return true;
+          return !!e && e.frames > 2 && !e.scene.stats.loading && !e.scene.stats.building;
+        },
+        null,
+        { timeout: 120_000 },
+      )
+      .catch(async (e: unknown) => {
+        const state = await page.evaluate(() => ({
+          error: window.__error,
+          frames: window.__editor?.frames,
+          stats: window.__editor?.scene.stats,
+          status: document.querySelector('#status')?.textContent,
+        }));
+        throw new Error(
+          `timed out waiting for ${what}: ${JSON.stringify(state)}\nconsole errors:\n${errors.join('\n')}`,
+          {
+            cause: e,
+          },
+        );
+      });
+  await idle('the whole map');
   const error = await page.evaluate(() => window.__error);
   if (error) throw new Error(`the editor failed to start: ${error}`);
   const far = await page.evaluate(() => ({ ...window.__editor!.scene.stats }));
@@ -132,7 +147,7 @@ try {
   });
   await page.mouse.move(10, 10);
   await page.waitForTimeout(500);
-  await idle();
+  await idle('street level');
   const near = await page.evaluate(() => ({ ...window.__editor!.scene.stats }));
 
   // Click the road at the screen centre (the camera looks at it).
@@ -158,9 +173,7 @@ try {
     h: window.__editor!.session.handles3d()[1][1],
     profile: window.__editor!.session.edits.roadEdit(window.__editor!.session.selected!)?.curve?.profile,
   }));
-  await idle();
-  await mkdir(join(root, 'test-output'), { recursive: true });
-  await page.screenshot({ path: join(root, 'test-output', 'editor.png') });
+  await idle('the raised road');
 
   console.log(
     `whole map: ${far.nodes} far pieces + ${far.tiles} tiles; street level: ${near.tiles} tiles + ${near.nodes} far; ` +

@@ -131,7 +131,5 @@ jobs:
         if: always()
         with:
           name: sandbox-render
-          path: |
-            apps/sandbox/test-output/
-            apps/editor/test-output/
+          path: apps/sandbox/test-output/
           if-no-files-found: ignore

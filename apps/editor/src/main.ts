@@ -3,6 +3,8 @@
  * game's own meshes, from the whole map down to street level.
  *
  * - `?world=<area>` edits `/world/<area>/` (default `hollywood`).
+ * - `?offscreen` renders into an offscreen texture instead of the canvas (headless browsers
+ *   can't present WebGPU canvases; the CI smoke test).
  * - Camera: left-drag pans, right-drag (or Alt+drag) orbits and tilts, the wheel zooms to
  *   the cursor. Home frames the whole map.
  * - Select (S): click a road. Drag a handle's marker over the ground; drag its stem (or
@@ -218,11 +220,25 @@ async function main(): Promise<void> {
   }
 
   // ---- Frame loop ----
+  const offscreen = params.has('offscreen');
+  let target: GPUTexture | undefined;
+  const offscreenTarget = () => {
+    const [w, h] = [Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight)];
+    if (!target || target.width !== w || target.height !== h) {
+      target?.destroy();
+      target = gpu.device.createTexture({
+        size: [w, h],
+        format: gpu.format,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+    }
+    return target;
+  };
   let last = performance.now();
   const frame = (now: number) => {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    gpu.resize();
+    if (!offscreen) gpu.resize();
     [camera.width, camera.height] = [canvas.clientWidth || 1, canvas.clientHeight || 1];
     const moving = camera.step(dt);
     if (moving) gizmoDirty = true;
@@ -233,7 +249,7 @@ async function main(): Promise<void> {
       const g = scene.heightAt(camera.target[0], camera.target[2]);
       const items = scene.frame(camera, Number.isNaN(g) ? 0 : g);
       if (gizmoItem) items.push(gizmoItem);
-      renderer.render(gpu.context.getCurrentTexture(), camera, items);
+      renderer.render(offscreen ? offscreenTarget() : gpu.context.getCurrentTexture(), camera, items);
       window.__editor!.frames++;
       const s = scene.stats;
       const away =
