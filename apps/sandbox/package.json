@@ -11,6 +11,7 @@
     "smoke": "node scripts/smoke.ts"
   },
   "dependencies": {
+    "@meridian/perf": "workspace:*",
     "@meridian/render": "workspace:*"
   },
   "devDependencies": {

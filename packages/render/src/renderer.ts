@@ -43,6 +43,7 @@ import { addEnvironmentPass, cubeFaceView, ENV_MAPS, ENV_SIZE, MAX_PROBES, type 
 import { EnvironmentMaps } from './ibl-gpu.ts';
 import { ClusteredLights } from './light-pass.ts';
 import { relativeCamera, relativeModel } from './origin.ts';
+import { GpuTimer } from './gpu-timer.ts';
 import { ShadowMaps } from './shadow-pass.ts';
 import { addShadowPasses, cameraFrustum, SHADOW_MAP, type ShadowSettings } from './shadows.ts';
 import { PBR_WGSL, SKY_WGSL, TONEMAP_WGSL } from './shaders.ts';
@@ -133,6 +134,10 @@ export class Renderer {
   /** This frame's draws: primitive and its slot in the draw buffer. */
   /** This frame's instanced batches: one per primitive drawn, with its instances. */
   private batches: { prim: GpuPrimitive; captureCount: number }[] = [];
+  /** Last frame's counts and CPU time, for the performance overlay. */
+  readonly stats = { cpuMs: 0, drawCalls: 0, batches: 0, instances: 0, lights: 0 };
+  /** GPU pass timings, once `enableGpuTiming` is called (and the device supports them). */
+  timer?: GpuTimer;
   /** Draws through GPU frustum culling and indirect args (off: every instance, every view). */
   gpuCulling = true;
   readonly culler: GpuCuller;
@@ -544,6 +549,8 @@ export class Renderer {
 
   /** Draws one frame into `target` (a canvas's current texture or an offscreen texture). */
   render(target: GPUTexture, camera: Camera, items: DrawItem[]): void {
+    const start = performance.now();
+    this.stats.drawCalls = 0;
     // The camera is the render origin. Cascades are fitted in world space (doubles); from
     // here on everything is relative to the origin.
     const origin: Vec3 = [...camera.position];
@@ -569,8 +576,22 @@ export class Renderer {
     this.prepareInstances(relative, items);
 
     const encoder = this.device.createCommandEncoder({ label: 'frame' });
-    this.graph.setSize(target.width, target.height).bind('output', target).execute(encoder);
+    const timed = this.timer?.wrap(encoder) ?? encoder;
+    this.graph.setSize(target.width, target.height).bind('output', target).execute(timed);
+    const readTimes = this.timer?.resolve(encoder);
     this.device.queue.submit([encoder.finish()]);
+    readTimes?.();
+    Object.assign(this.stats, {
+      cpuMs: performance.now() - start,
+      batches: this.batches.length,
+      instances: this.spheres.length,
+      lights: this.lights.length,
+    });
+  }
+
+  /** Times every pass on the GPU from the next frame (`timer.last`), if the device can. */
+  enableGpuTiming(): GpuTimer {
+    return (this.timer ??= new GpuTimer(this.device));
   }
 
   /**
@@ -657,6 +678,7 @@ export class Renderer {
       pass.setVertexBuffer(2, prim.uv);
       pass.setVertexBuffer(3, prim.tangent);
       pass.setIndexBuffer(prim.index, prim.indexFormat);
+      this.stats.drawCalls++;
       if (view === CAPTURE_VIEW) pass.drawIndexed(prim.count, captureCount);
       else pass.drawIndexedIndirect(this.culler.argsBuffer, this.culler.argsOffset(view, b));
     });
@@ -669,6 +691,7 @@ export class Renderer {
       pass.setBindGroup(1, this.culler.drawGroup, [this.culler.batchOffset(view, b)]);
       pass.setVertexBuffer(0, prim.position);
       pass.setIndexBuffer(prim.index, prim.indexFormat);
+      this.stats.drawCalls++;
       pass.drawIndexedIndirect(this.culler.argsBuffer, this.culler.argsOffset(view, b));
     });
   }
@@ -743,6 +766,7 @@ export class Renderer {
   destroy(): void {
     this.graph.destroy();
     this.shadows.destroy();
+    this.timer?.destroy();
     this.clustered.destroy();
     this.environmentMaps.destroy();
     for (const c of this.captureFrames) c.buffer.destroy();

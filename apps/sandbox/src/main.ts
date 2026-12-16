@@ -6,7 +6,9 @@
  * probe, blue the sky); `?env=sky` lights from the sky alone, without the probe; `?stress`
  * scatters 5,000 crates (2 instanced batches) and shows how many the GPU cull keeps,
  * `?nocull` draws everything; `?origin=40000` moves the whole scene 40 km east and 40 km
- * south (large-world precision: it should look the same, without jitter); `?offscreen`
+ * south (large-world precision: it should look the same, without jitter); `?perf` shows the
+ * performance overlay (frame, CPU and GPU pass times, draws, instances, memory) against the
+ * budget of `?tier=high|medium|low` (default high); `?offscreen`
  * renders only on request through `window.__capture` (headless smoke test).
  * The wheels spin and steer through their named nodes, as the game will drive them.
  */
@@ -30,11 +32,13 @@ import {
   quatMultiply,
   Renderer,
   worldMatrices,
+  trackGpuMemory,
   writeGlb,
   type DrawItem,
   type Quat,
   type Vec3,
 } from '@meridian/render';
+import { PerfOverlay, PERF_BUDGETS, type PerfTier } from '@meridian/perf';
 
 declare global {
   interface Window {
@@ -65,7 +69,13 @@ const sceneRoot = () => {
 async function main(): Promise<void> {
   const gpu = await initWebGpu(canvas);
   const sampleCount = Number(params.get('msaa') ?? 4);
+  // `?perf`: count GPU allocations from the start, so the renderer's own are included.
+  const perf = params.has('perf');
+  const memory = perf ? trackGpuMemory(gpu.device) : undefined;
   const renderer = new Renderer(gpu.device, gpu.format, { sampleCount });
+  const tier = (params.get('tier') ?? 'high') as PerfTier;
+  const overlay = perf ? new PerfOverlay(document.body, tier in PERF_BUDGETS ? tier : 'high') : undefined;
+  if (perf) renderer.enableGpuTiming();
   // `?cascades` tints each shadow cascade (red, green, blue, yellow from near to far).
   renderer.debugCascades = params.has('cascades');
   const night = params.has('night');
@@ -239,6 +249,7 @@ async function main(): Promise<void> {
   }
   renderer.gpuCulling = !params.has('nocull');
   let cullText = '';
+  let visible: number[] | undefined;
   // GPU visible counts against the CPU reference of the same frame (camera and cascades).
   window.__cullStats = async () => {
     const gpuStats = await renderer.cullStats();
@@ -288,7 +299,8 @@ async function main(): Promise<void> {
   let fps = 0;
   let spin = 0;
   const frame = (now: number) => {
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const frameMs = now - last;
+    const dt = Math.min(0.1, frameMs / 1000);
     last = now;
     fps = fps * 0.95 + (dt > 0 ? 1 / dt : 0) * 0.05;
     const t = still ? 1.2 : now / 1000;
@@ -307,10 +319,23 @@ async function main(): Promise<void> {
     renderer.lights = sceneLights();
     renderer.render(gpu.context.getCurrentTexture(), camera, [groundItem, carItem, ...lampItems, ...stressItems]);
     window.__frames++;
-    if (stressItems.length && window.__frames % 30 === 0)
+    if ((stressItems.length || perf) && window.__frames % 30 === 0)
       void renderer.cullStats().then((s) => {
-        cullText = ` · drawn ${s.visible[0]} / ${s.total} instances${renderer.gpuCulling ? '' : ' (culling off)'}`;
+        visible = s.visible;
+        if (stressItems.length)
+          cullText = ` · drawn ${s.visible[0]} / ${s.total} instances${renderer.gpuCulling ? '' : ' (culling off)'}`;
       });
+    overlay?.update({
+      frameMs,
+      cpuMs: renderer.stats.cpuMs,
+      gpu: renderer.timer?.supported ? renderer.timer.last : undefined,
+      drawCalls: renderer.stats.drawCalls,
+      instances: renderer.stats.instances,
+      visible,
+      lights: renderer.stats.lights,
+      memory,
+      resolution: [canvas.width, canvas.height],
+    });
     hud.textContent = `Meridian Drive renderer sandbox · ${canvas.width}x${canvas.height} · ${fps.toFixed(0)} fps${cullText} · drag to orbit, scroll to zoom`;
     requestAnimationFrame(frame);
   };

@@ -13,6 +13,7 @@
       "name": "@meridian/sandbox",
       "version": "0.1.0",
       "dependencies": {
+        "@meridian/perf": "workspace:*",
         "@meridian/render": "workspace:*",
       },
       "devDependencies": {
@@ -28,6 +29,14 @@
     },
     "packages/ecs": {
       "name": "@meridian/ecs",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/node": "^22.10.0",
+        "typescript": "^5.9.0",
+      },
+    },
+    "packages/perf": {
+      "name": "@meridian/perf",
       "version": "0.1.0",
       "devDependencies": {
         "@types/node": "^22.10.0",
@@ -90,6 +99,8 @@
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
     "@meridian/ecs": ["@meridian/ecs@workspace:packages/ecs"],
+
+    "@meridian/perf": ["@meridian/perf@workspace:packages/perf"],
 
     "@meridian/physics": ["@meridian/physics@workspace:packages/physics"],
 

@@ -18,7 +18,9 @@ export async function initWebGpu(
   if (!('gpu' in navigator)) throw new WebGpuUnavailableError('This browser has no WebGPU.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new WebGpuUnavailableError('No WebGPU adapter is available.');
-  const device = await adapter.requestDevice();
+  // Timestamp queries feed the performance overlay's GPU pass timings, where available.
+  const requiredFeatures: GPUFeatureName[] = adapter.features.has('timestamp-query') ? ['timestamp-query'] : [];
+  const device = await adapter.requestDevice({ requiredFeatures });
   void device.lost.then((info) => console.error(`WebGPU device lost (${info.reason}): ${info.message}`));
   const context = canvas.getContext('webgpu');
   if (!context) throw new WebGpuUnavailableError('Could not create a WebGPU canvas context.');

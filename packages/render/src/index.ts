@@ -21,3 +21,5 @@ export * from './ibl-gpu.ts';
 export * from './culling.ts';
 export * from './cull-pass.ts';
 export * from './origin.ts';
+export * from './gpu-timer.ts';
+export * from './gpu-memory.ts';

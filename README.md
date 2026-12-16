@@ -22,6 +22,7 @@ Status: pre-alpha. The first region is Los Angeles.
 | `crates/`               | Rust: `vehicle` model, `physics-core` (Rapier world), `physics-wasm` bindings, see [crates/README.md](crates/README.md) |
 | `packages/render`       | Custom WebGPU renderer: glTF loader, PBR with clearcoat paint, sky                                                      |
 | `apps/sandbox`          | Renderer sandbox page (`bun run --filter @meridian/sandbox dev`) and its headless smoke test                            |
+| `packages/perf`         | Performance overlay and per-device-tier budgets ([docs/perf-budgets.md](docs/perf-budgets.md))                          |
 | `packages/world-import` | OpenStreetMap + elevation importer: world tiles, road graph, Unreal export                                              |
 | `packages/`             | Engine and tool packages (TypeScript); the Rust crates live in `crates/`                                                |
 | `apps/`                 | Game client, level editor, server (to come)                                                                             |
@@ -63,3 +64,6 @@ Conventional Commits; reviews use Conventional Comments.
 
 Code: MIT, see [LICENSE](LICENSE). Map data © OpenStreetMap contributors, available under the
 Open Database License (ODbL). Elevation: AWS Terrain Tiles (USGS 3DEP, SRTM and others).
+Every dataset and asset, with its licence and required credit, is listed in
+[DATA_SOURCES.md](DATA_SOURCES.md). Performance targets per device tier are in
+[docs/perf-budgets.md](docs/perf-budgets.md).
