@@ -102,9 +102,17 @@ jobs:
   render-smoke:
     name: Render smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+      # The game smoke test drives the car, so it needs the physics WASM module.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
       - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: .nvmrc
@@ -114,6 +122,9 @@ jobs:
       - run: vp -C apps/sandbox exec playwright install --with-deps chromium
       - name: Render the placeholder car in headless Chromium (WebGPU on SwiftShader)
         run: vp run --filter @meridian/sandbox smoke
+      - run: vp run --filter @meridian/physics build:wasm
+      - name: Drive the game on the generated test world (headless Chromium, WebGPU on SwiftShader)
+        run: vp run --filter @meridian/game smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:

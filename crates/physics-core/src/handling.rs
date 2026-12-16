@@ -183,8 +183,9 @@ pub fn braking(name: &'static str, surface: Surface, wetness: f32) -> ScenarioRe
 }
 
 /// A jump: 20 m/s at a 12 m concrete ramp (lip 1.2 m up), flat landing. Metrics: airtime,
-/// jump length (lip to first touchdown), peak suspension compression at landing (0..1),
-/// and how long until the body settles (vertical speed under 0.05 m/s).
+/// jump length (lip to first touchdown), peak suspension compression at landing (metres;
+/// the bump stop is at twice the rest length) and how long until the body settles
+/// (vertical speed under 0.05 m/s).
 pub fn jump() -> ScenarioResult {
     let mut sim = Simulation::new();
     sim.add_ground(4000.0, Surface::Asphalt);

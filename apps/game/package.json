@@ -1,0 +1,28 @@
+{
+  "name": "@meridian/game",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The game client: the ECS world, the WASM physics at a fixed 120 Hz, streamed terrain, a chase camera and the WebGPU renderer.",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "typecheck": "tsc -p .",
+    "smoke": "node scripts/smoke.ts"
+  },
+  "dependencies": {
+    "@meridian/ecs": "workspace:*",
+    "@meridian/physics": "workspace:*",
+    "@meridian/render": "workspace:*"
+  },
+  "devDependencies": {
+    "@meridian/world-import": "workspace:*",
+    "@types/node": "^22.10.0",
+    "@webgpu/types": "^0.1.74",
+    "playwright": "1.63.0",
+    "typescript": "^5.9.0",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

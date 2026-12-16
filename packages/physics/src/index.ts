@@ -110,17 +110,19 @@ export function decodeCarState(f: Float32Array): CarState {
 
 /**
  * Loads and instantiates the module. `wasm` is the compiled bytes (Node, workers) or left
- * out in the browser. `moduleUrl` points at the wasm-bindgen JS glue.
+ * out in the browser. `moduleUrl` points at the wasm-bindgen JS glue. A bundled app passes
+ * `wasmUrl` (e.g. `import url from '@meridian/physics/pkg/physics_wasm_bg.wasm?url'`): the
+ * bundler moves the files, so the glue can't find the `.wasm` next to itself.
  */
 export async function loadPhysics(
-  options: { wasm?: BufferSource; moduleUrl?: string | URL } = {},
+  options: { wasm?: BufferSource; moduleUrl?: string | URL; wasmUrl?: string | URL } = {},
 ): Promise<PhysicsModule> {
   const url = options.moduleUrl ?? new URL('../pkg/physics_wasm.js', import.meta.url);
   const glue = (await import(url.toString())) as PhysicsModule & {
-    default(init?: { module_or_path?: BufferSource }): Promise<unknown>;
+    default(init?: { module_or_path?: BufferSource | string | URL }): Promise<unknown>;
     initSync(init: { module: BufferSource }): unknown;
   };
   if (options.wasm) glue.initSync({ module: options.wasm });
-  else await glue.default();
+  else await glue.default(options.wasmUrl ? { module_or_path: options.wasmUrl } : undefined);
   return glue;
 }
