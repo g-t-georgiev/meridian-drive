@@ -6,7 +6,8 @@
 import { DRAW_LIST_WGSL } from './cull-pass.ts';
 import { CascadeCache, DEFAULT_SHADOW_SETTINGS, type Cascade, type ShadowSettings } from './shadows.ts';
 import type { CameraFrustum } from './shadows.ts';
-import type { Vec3 } from './math.ts';
+import { mat4, type Mat4, type Vec3 } from './math.ts';
+import { relativeView } from './origin.ts';
 
 const LIGHT_STRIDE = 256;
 
@@ -38,6 +39,8 @@ export class ShadowMaps {
   cascades: Cascade[] = [];
   render: boolean[] = [];
   splits: number[] = [];
+  /** This frame's cascade view-projections, taking positions relative to the render origin. */
+  relative: Mat4[] = [];
 
   constructor(device: GPUDevice, drawLayout: GPUBindGroupLayout, settings: Partial<ShadowSettings> = {}) {
     this.device = device;
@@ -103,13 +106,17 @@ export class ShadowMaps {
     });
   }
 
-  /** Fits this frame's cascades and uploads the light matrices. */
-  prepare(frustum: CameraFrustum, sunDirection: Vec3): void {
+  /**
+   * Fits this frame's cascades (in world space, so texel snapping and caching follow the
+   * world, not the camera) and uploads their matrices relative to `origin`.
+   */
+  prepare(frustum: CameraFrustum, sunDirection: Vec3, origin: Vec3 = [0, 0, 0]): void {
     const { cascades, render, splits } = this.cache.update(frustum, sunDirection);
     this.cascades = cascades;
     this.render = render;
     this.splits = splits;
-    cascades.forEach((c, i) => this.lightData.set(c.viewProj, (i * LIGHT_STRIDE) / 4));
+    this.relative = cascades.map((c) => relativeView(mat4(), c.viewProj, origin));
+    this.relative.forEach((m, i) => this.lightData.set(m, (i * LIGHT_STRIDE) / 4));
     this.device.queue.writeBuffer(this.lightBuffer, 0, this.lightData);
   }
 

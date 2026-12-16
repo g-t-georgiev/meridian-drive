@@ -26,7 +26,7 @@ import {
   textureDecoderFor,
   type TextureSlot,
 } from './textures.ts';
-import { invert, mat4, normalize, perspective, type Mat4, type Vec3 } from './math.ts';
+import { invert, mat4, normalize, perspective, sub, type Mat4, type Vec3 } from './math.ts';
 import { addLightCullPass, CLUSTER_Z, LIGHT_GRID, type Light } from './clusters.ts';
 import {
   addCullPass,
@@ -42,6 +42,7 @@ import { FrameGraph } from './frame-graph.ts';
 import { addEnvironmentPass, cubeFaceView, ENV_MAPS, ENV_SIZE, MAX_PROBES, type ReflectionProbe } from './ibl.ts';
 import { EnvironmentMaps } from './ibl-gpu.ts';
 import { ClusteredLights } from './light-pass.ts';
+import { relativeCamera, relativeModel } from './origin.ts';
 import { ShadowMaps } from './shadow-pass.ts';
 import { addShadowPasses, cameraFrustum, SHADOW_MAP, type ShadowSettings } from './shadows.ts';
 import { PBR_WGSL, SKY_WGSL, TONEMAP_WGSL } from './shaders.ts';
@@ -136,9 +137,15 @@ export class Renderer {
   gpuCulling = true;
   readonly culler: GpuCuller;
   private instanceData = new Float32Array(INSTANCE_FLOATS * 64);
-  /** World-space bounding spheres of this frame's instances (for the CPU reference). */
+  /**
+   * This frame's render origin: the camera position. Everything the GPU sees (and the
+   * spheres and views below) is relative to it; see origin.ts.
+   */
+  origin: Vec3 = [0, 0, 0];
+  private readonly relativeWorld = mat4();
+  /** Bounding spheres of this frame's instances, relative to `origin` (for the CPU reference). */
   spheres: { center: Vec3; radius: number }[] = [];
-  /** This frame's culled view-projections: camera, then cascades. */
+  /** This frame's culled view-projections (relative to `origin`): camera, then cascades. */
   cullViews: Mat4[] = [];
   /** Instance indices per batch, this frame. */
   batchInstances: number[][] = [];
@@ -499,7 +506,6 @@ export class Renderer {
     const probes = JSON.stringify([sky, e.sunDirection, e.sunColor, e.emissiveScale, this.probes]);
     if (probes !== this.probeKey) {
       this.probeKey = probes;
-      this.environmentMaps.writeProbes(this.probes);
       this.updateProbes();
     }
     this.capturing = this.dirtyProbes.shift() ?? -1;
@@ -538,15 +544,29 @@ export class Renderer {
 
   /** Draws one frame into `target` (a canvas's current texture or an offscreen texture). */
   render(target: GPUTexture, camera: Camera, items: DrawItem[]): void {
-    const frustum = cameraFrustum(camera);
-    this.shadows.prepare(frustum, this.environment.sunDirection);
-    this.clustered.prepare(this.lights, camera.view, { ...frustum, far: CLUSTER_FAR });
+    // The camera is the render origin. Cascades are fitted in world space (doubles); from
+    // here on everything is relative to the origin.
+    const origin: Vec3 = [...camera.position];
+    this.origin = origin;
+    this.shadows.prepare(cameraFrustum(camera), this.environment.sunDirection, origin);
+    const relative = relativeCamera(camera, origin);
+    const frustum = cameraFrustum(relative);
+    const lights = this.lights.map((l) => ({ ...l, position: sub(l.position, origin) }));
+    this.clustered.prepare(lights, relative.view, { ...frustum, far: CLUSTER_FAR });
     this.viewport = [target.width, target.height];
     this.trackEnvironment();
-    this.writeFrame(camera);
-    if (this.capturing >= 0) this.writeCaptureFrames(this.probes[this.capturing].position);
+    this.environmentMaps.writeProbes(
+      this.probes.map((p) => ({
+        ...p,
+        position: sub(p.position, origin),
+        boxMin: sub(p.boxMin, origin),
+        boxMax: sub(p.boxMax, origin),
+      })),
+    );
+    this.writeFrame(relative);
+    if (this.capturing >= 0) this.writeCaptureFrames(sub(this.probes[this.capturing].position, origin));
 
-    this.prepareInstances(camera, items);
+    this.prepareInstances(relative, items);
 
     const encoder = this.device.createCommandEncoder({ label: 'frame' });
     this.graph.setSize(target.width, target.height).bind('output', target).execute(encoder);
@@ -556,6 +576,7 @@ export class Renderer {
   /**
    * Instance data for every (node, primitive) of the items, grouped into one batch per
    * primitive; then the cull inputs: batch offsets, the probe-capture list and the views.
+   * `camera` is already relative to the render origin; world matrices are made so here.
    */
   private prepareInstances(camera: Camera, items: DrawItem[]): void {
     const prims: GpuPrimitive[] = [];
@@ -585,9 +606,10 @@ export class Renderer {
     batches.forEach((b, i) => b.instances.forEach((j) => (batchOf[j] = i)));
     this.spheres = [];
     for (let i = 0; i < count; i++) {
-      const [center, radius] = transformSphere(worlds[i], ...prims[i].sphere);
+      const world = relativeModel(this.relativeWorld, worlds[i], this.origin);
+      const [center, radius] = transformSphere(world, ...prims[i].sphere);
       this.spheres.push({ center, radius });
-      this.writeInstance(i, worlds[i], prims[i].material, center, radius, batchOf[i]);
+      this.writeInstance(i, world, prims[i].material, center, radius, batchOf[i]);
     }
     // Probe captures draw every instance that's in probes, batch by batch (no culling).
     const capture: number[] = [];
@@ -604,7 +626,7 @@ export class Renderer {
     // Culled views: the camera, then each cascade (repeat the camera for missing cascades).
     const cameraViewProj = viewProjection(camera, mat4());
     this.cullViews = Array.from({ length: CULL_VIEWS }, (_, v) =>
-      v === 0 ? cameraViewProj : (this.shadows.cascades[v - 1]?.viewProj ?? cameraViewProj),
+      v === 0 ? cameraViewProj : (this.shadows.relative[v - 1] ?? cameraViewProj),
     );
     // Without GPU culling the lists hold every instance and the args their full counts.
     const all = this.gpuCulling ? undefined : new Uint32Array(batches.flatMap((b) => b.instances));
@@ -685,7 +707,7 @@ export class Renderer {
     f.set([e.exposure, e.emissiveScale ?? 1, 0, 0], 56);
     // Shadows: cascade matrices, far split per cascade, texel sizes, parameters, view axis.
     const sh = this.shadows;
-    sh.cascades.forEach((c, i) => f.set(c.viewProj, 60 + i * 16));
+    sh.relative.forEach((m, i) => f.set(m, 60 + i * 16));
     f.set(sh.splits.slice(1, 5), 124);
     f.set(
       sh.cascades.map((c) => c.texelSize),

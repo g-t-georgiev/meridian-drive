@@ -1,12 +1,15 @@
 /**
- * Column-major 4x4 matrices in Float32Arrays (the layout WGSL expects), plus the few
- * vector helpers the renderer needs. Functions write into `out` so hot paths don't allocate.
+ * Column-major 4x4 matrices (the layout WGSL expects), plus the few vector helpers the
+ * renderer needs. Functions write into `out` so hot paths don't allocate.
+ *
+ * Matrices are doubles on the CPU so world positions far from the origin stay exact; the
+ * renderer makes them camera-relative before they become f32 on the GPU (see origin.ts).
  */
-export type Mat4 = Float32Array;
+export type Mat4 = Float64Array;
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
 
-export const mat4 = (): Mat4 => identity(new Float32Array(16));
+export const mat4 = (): Mat4 => identity(new Float64Array(16));
 
 export function identity(out: Mat4): Mat4 {
   out.fill(0);
@@ -15,7 +18,7 @@ export function identity(out: Mat4): Mat4 {
 }
 
 export function multiply(out: Mat4, a: Mat4, b: Mat4): Mat4 {
-  const r = new Float32Array(16);
+  const r = new Float64Array(16);
   for (let c = 0; c < 4; c++) {
     for (let row = 0; row < 4; row++) {
       let s = 0;
@@ -127,7 +130,7 @@ export function invert(out: Mat4, m: Mat4): Mat4 | null {
   let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
   if (!det) return null;
   det = 1 / det;
-  const r = new Float32Array(16);
+  const r = new Float64Array(16);
   r[0] = (a[5] * b11 - a[6] * b10 + a[7] * b09) * det;
   r[1] = (a[2] * b10 - a[1] * b11 - a[3] * b09) * det;
   r[2] = (a[13] * b05 - a[14] * b04 + a[15] * b03) * det;

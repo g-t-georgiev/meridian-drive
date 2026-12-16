@@ -39,7 +39,7 @@ export function cubeDir(face: number, u: number, v: number): Vec3 {
  * Cube faces are mirrored relative to a right-handed camera, so this matrix has determinant
  * -1 and triangles wind the other way (capture pipelines use frontFace 'cw').
  */
-export function cubeFaceView(face: number, eye: Vec3, out: Mat4 = new Float32Array(16)): Mat4 {
+export function cubeFaceView(face: number, eye: Vec3, out: Mat4 = new Float64Array(16)): Mat4 {
   const f = cubeDir(face, 0, 0);
   const r = cubeDir(face, 1, 0).map((x, i) => x - f[i]) as Vec3;
   const down = cubeDir(face, 0, 1).map((x, i) => x - f[i]) as Vec3;

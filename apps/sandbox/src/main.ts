@@ -5,7 +5,8 @@
  * car's head and tail lights; `?probes` tints surfaces by reflection-probe weight (red the
  * probe, blue the sky); `?env=sky` lights from the sky alone, without the probe; `?stress`
  * scatters 5,000 crates (2 instanced batches) and shows how many the GPU cull keeps,
- * `?nocull` draws everything; `?offscreen`
+ * `?nocull` draws everything; `?origin=40000` moves the whole scene 40 km east and 40 km
+ * south (large-world precision: it should look the same, without jitter); `?offscreen`
  * renders only on request through `window.__capture` (headless smoke test).
  * The wheels spin and steer through their named nodes, as the game will drive them.
  */
@@ -32,6 +33,7 @@ import {
   writeGlb,
   type DrawItem,
   type Quat,
+  type Vec3,
 } from '@meridian/render';
 
 declare global {
@@ -49,6 +51,16 @@ window.__frames = 0;
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const hud = document.querySelector<HTMLDivElement>('#hud')!;
 const params = new URLSearchParams(location.search);
+// `?origin=d`: the scene sits d metres east and d metres south of the world origin.
+const offset = Number(params.get('origin') ?? 0);
+const at = (p: Vec3): Vec3 => [p[0] + offset, p[1], p[2] + offset];
+/** The scene's root transform (identity unless `?origin`). */
+const sceneRoot = () => {
+  const m = mat4();
+  m[12] = offset;
+  m[14] = offset;
+  return m;
+};
 
 async function main(): Promise<void> {
   const gpu = await initWebGpu(canvas);
@@ -60,7 +72,7 @@ async function main(): Promise<void> {
   if (night) renderer.environment = { ...NIGHT_ENVIRONMENT };
   // One reflection probe over the car's area; the car itself stays out of its captures.
   const probes: ReflectionProbe[] = [
-    { position: [0, 1.2, 0], boxMin: [-14, -0.53, -14], boxMax: [14, 9, 14], fade: 6 },
+    { position: at([0, 1.2, 0]), boxMin: at([-14, -0.53, -14]), boxMax: at([14, 9, 14]), fade: 6 },
   ];
   const configure = (r: Renderer) => {
     r.probes = probes;
@@ -102,7 +114,10 @@ async function main(): Promise<void> {
     ),
   );
   const carModel = await renderer.createModel(car);
-  const groundItem: DrawItem = { model: await renderer.createModel(ground), matrices: worldMatrices(ground) };
+  const groundItem: DrawItem = {
+    model: await renderer.createModel(ground),
+    matrices: worldMatrices(ground, sceneRoot()),
+  };
   const carItem: DrawItem = { model: carModel, matrices: [], inProbes: false };
 
   // Street lamps along both sides of the road at night: a post, a glowing head, a spot light.
@@ -144,13 +159,13 @@ async function main(): Promise<void> {
     for (let z = -60; z <= 60; z += 15)
       for (const x of [-7, 7]) {
         const root = mat4();
-        root[12] = x;
+        root[12] = x + offset;
         root[13] = -0.53;
-        root[14] = z + (x > 0 ? 7.5 : 0);
+        root[14] = z + (x > 0 ? 7.5 : 0) + offset;
         lampItems.push({ model: lampModel, matrices: worldMatrices(lamp, root) });
         lampLights.push({
           kind: 'spot',
-          position: [x, 5.0, root[14]],
+          position: [root[12], 5.0, root[14]],
           direction: [0, -1, 0],
           color: [1, 0.75, 0.45],
           intensity: 60,
@@ -214,9 +229,9 @@ async function main(): Promise<void> {
         0,
         Math.cos(a) * s,
         0,
-        x,
+        x + offset,
         -0.53,
-        z,
+        z + offset,
         1,
       ]);
       stressItems.push({ model: crateModel, matrices: worldMatrices(crate, root), inProbes: false });
@@ -245,6 +260,7 @@ async function main(): Promise<void> {
   const rest = wheels.map((i) => [...car.nodes[i].rotation] as Quat);
 
   const camera = new OrbitCamera();
+  camera.target = at([0, 0, 0]);
   camera.distance = 6.5;
   camera.pitch = 0.2;
   let dragging = false;
@@ -284,7 +300,7 @@ async function main(): Promise<void> {
       const yaw = quatFromAxisAngle([0, 1, 0], k < 2 ? steer : 0);
       car.nodes[node].rotation = quatMultiply(quatMultiply(yaw, roll), rest[k]);
     });
-    worldMatrices(car, mat4(), carItem.matrices);
+    worldMatrices(car, sceneRoot(), carItem.matrices);
 
     gpu.resize();
     camera.update(canvas.width / canvas.height);
@@ -314,7 +330,7 @@ async function main(): Promise<void> {
       { model: await capture.createModel(ground), matrices: groundItem.matrices },
       { model: await capture.createModel(car), matrices: carItem.matrices, inProbes: false },
     ];
-    worldMatrices(car, mat4(), carItem.matrices);
+    worldMatrices(car, sceneRoot(), carItem.matrices);
     camera.update(width / height);
     capture.environment = renderer.environment;
     configure(capture);
