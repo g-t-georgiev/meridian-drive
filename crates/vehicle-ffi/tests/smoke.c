@@ -239,6 +239,17 @@ int main(int argc, char **argv) {
   MvAssistState as = {sizeof as};
   CHECK(mv_vehicle_assist_state(car, &as));
   EXPECT(as.abs_level == 2 && as.tcs_level == 1 && as.esc_level == 2 && as.abs_active == 0);
+
+  /* Tyre state (1.2): the sample car has no thermal or wear model, so neutral values. */
+  EXPECT(mv_abi_minor() >= 2);
+  MvTyreState tyres[8];
+  for (int i = 0; i < 8; i++) {
+    memset(&tyres[i], 0, sizeof tyres[i]);
+    tyres[i].size = sizeof tyres[i];
+  }
+  CHECK(mv_vehicle_tyre_state(car, tyres, 8));
+  EXPECT(tyres[0].surface_temp == 0.0f && tyres[0].wear == 0.0f && tyres[0].grip == 1.0f);
+  CHECK(mv_vehicle_fit_tyres(car));
   CHECK(mv_vehicle_destroy(car));
 
   fprintf(stderr, "final position (%f, %f, %f)\n", end.p.x, end.p.y, end.p.z);

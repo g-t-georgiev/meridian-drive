@@ -271,6 +271,94 @@
           },
           "required": ["b", "c", "d", "e"],
           "description": "Pacejka magic formula coefficients."
+        },
+        "load_sensitivity": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 1,
+          "description": "k: mu falls by k per unit of load above nominal_load; 0 = off."
+        },
+        "nominal_load": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "N; load at which mu applies. Default: the car's weight shared by its wheels."
+        },
+        "thermal": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Two-node tyre temperature model; off if missing. Every field optional.",
+          "properties": {
+            "ambient": {
+              "type": "number",
+              "description": "\u00b0C, air and starting temperature (20)."
+            },
+            "optimal": {
+              "type": "number",
+              "description": "\u00b0C, centre of the optimal window (85)."
+            },
+            "window": {
+              "type": "number",
+              "description": "\u00b0C, half width of full grip (20)."
+            },
+            "falloff": {
+              "type": "number",
+              "description": "Grip lost one window-width outside the window, quadratic (0.04)."
+            },
+            "max_loss": {
+              "type": "number",
+              "description": "Most grip temperature can take, 0..1 (0.3)."
+            },
+            "surface_capacity": {
+              "type": "number",
+              "description": "J/K of the tread (1500)."
+            },
+            "core_capacity": {
+              "type": "number",
+              "description": "J/K of carcass and air (9000)."
+            },
+            "friction_heat": {
+              "type": "number",
+              "description": "Share of sliding power heating the tread (0.08)."
+            },
+            "rolling_heat": {
+              "type": "number",
+              "description": "W per N of load per m/s heating the core (0.0012)."
+            },
+            "conduction": {
+              "type": "number",
+              "description": "W/K tread to core (60)."
+            },
+            "convection": {
+              "type": "number",
+              "description": "W/K tread to air at rest (6)."
+            },
+            "convection_speed": {
+              "type": "number",
+              "description": "Extra W/K per m/s (1.2)."
+            },
+            "surface_weight": {
+              "type": "number",
+              "description": "Share of grip temperature from the tread (0.6)."
+            }
+          }
+        },
+        "wear": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Tread wear; off if missing.",
+          "properties": {
+            "rate": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Tread fraction worn per MJ of sliding energy (0.02)."
+            },
+            "grip_loss": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Grip lost when worn out (0.25)."
+            }
+          }
         }
       },
       "required": ["mu", "longitudinal", "lateral"]

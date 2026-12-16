@@ -28,9 +28,10 @@ use vehicle::{CarSpec, ChassisState, DriverInput, Quat, Vec3};
 /// Additions bump `MV_ABI_MINOR` instead.
 pub const MV_ABI_VERSION: u32 = 1;
 
-/// Additions within ABI version 1 (see CHANGELOG.md): 0 = 1.0.0, 1 = 1.1.0 (assists).
+/// Additions within ABI version 1 (see CHANGELOG.md): 0 = 1.0.0, 1 = 1.1.0 (assists),
+/// 2 = 1.2.0 (tyre temperature and wear).
 /// A host built against a newer header can check `mv_abi_minor()` before calling newer exports.
-pub const MV_ABI_MINOR: u32 = 1;
+pub const MV_ABI_MINOR: u32 = 2;
 
 pub const MV_OK: i32 = 0;
 /// A required pointer was null.
@@ -181,7 +182,7 @@ pub struct MvWheelTelemetry {
     pub slip_ratio: f32,
     /// rad
     pub slip_angle: f32,
-    /// °C; 0 until the thermal tyre model lands.
+    /// °C, tread surface; 0 when the car spec has no tyre thermal model.
     pub temperature: f32,
     pub surface: u32,
     pub in_contact: u32,
@@ -193,6 +194,21 @@ pub struct MvWheelTelemetry {
     pub steer_angle: f32,
     /// rad, wrapped to [0, 2π), integrated per substep: the angle to draw the wheel at.
     pub spin_angle: f32,
+}
+
+/// A tyre's temperatures, wear and resulting grip. Since 1.2.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MvTyreState {
+    pub size: u32,
+    /// °C, tread surface (0 without a thermal model).
+    pub surface_temp: f32,
+    /// °C, carcass (0 without a thermal model).
+    pub core_temp: f32,
+    /// 0 new .. 1 worn out (0 without a wear model).
+    pub wear: f32,
+    /// Grip factor from temperature and wear, 0..1 (1 without either model).
+    pub grip: f32,
 }
 
 /// Assist levels (0 off, 1 low, 2 high) and which assists acted on the last substep.
@@ -468,6 +484,45 @@ pub unsafe extern "C" fn mv_vehicle_assist_state(h: *mut MvVehicle, out: *mut Mv
     })
 }
 
+/// Each tyre's temperatures, wear and grip factor, in wheel order. `tyres` holds `capacity`
+/// elements with their `size` set. Since 1.2.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_tyre_state(h: *mut MvVehicle, tyres: *mut MvTyreState, capacity: u32) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        if tyres.is_null() {
+            return MV_ERR_NULL;
+        }
+        let veh = &v.sim.vehicle;
+        if (capacity as usize) < veh.wheels.len() {
+            return MV_ERR_CAPACITY;
+        }
+        let out = unsafe { core::slice::from_raw_parts_mut(tyres, veh.wheels.len()) };
+        if out.iter().any(|t| sized::<MvTyreState>(t.size).is_err()) {
+            return MV_ERR_SIZE;
+        }
+        let spec = &veh.spec.tyre;
+        for (o, w) in out.iter_mut().zip(&veh.wheels) {
+            o.surface_temp = w.tyre.surface_temp;
+            o.core_temp = w.tyre.core_temp;
+            o.wear = w.tyre.wear;
+            o.grip = spec.thermal.map_or(1.0, |t| t.grip(&w.tyre)) * spec.wear.map_or(1.0, |t| t.grip(&w.tyre));
+        }
+        MV_OK
+    })
+}
+
+/// New tyres at ambient temperature (a pit stop). `mv_vehicle_reset` keeps temperatures
+/// and wear: a respawned car still has the same tyres. Since 1.2.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mv_vehicle_fit_tyres(h: *mut MvVehicle) -> i32 {
+    guard(|| {
+        let v = tri!(unsafe { handle(h) });
+        v.sim.vehicle.fit_new_tyres();
+        MV_OK
+    })
+}
+
 /// Gravity for the model's prediction between substeps (default 0, -9.81, 0).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mv_vehicle_set_gravity(h: *mut MvVehicle, gravity: MvVec3) -> i32 {
@@ -637,7 +692,7 @@ pub unsafe extern "C" fn mv_vehicle_telemetry(
             o.load = w.load;
             o.slip_ratio = w.slip_ratio;
             o.slip_angle = w.slip_angle;
-            o.temperature = 0.0;
+            o.temperature = w.tyre.surface_temp;
             o.surface = w.surface as u32;
             o.in_contact = w.in_contact as u32;
             o.compression = w.compression;
@@ -776,6 +831,7 @@ mod tests {
         assert_eq!(size_of::<MvStepResult>(), 4 + 36 + 4);
         assert_eq!(size_of::<MvMassProperties>(), 4 + 4 + 36);
         assert_eq!(size_of::<MvAssistState>(), 7 * 4);
+        assert_eq!(size_of::<MvTyreState>(), 5 * 4);
         assert_eq!(size_of::<MvWheelTelemetry>(), 4 + 10 * 4);
         assert_eq!(size_of::<MvWheelDesc>(), 4 + 32 + 12 + 4 * 6);
         assert_eq!(MV_MAX_WHEELS as usize, vehicle::MAX_WHEELS);

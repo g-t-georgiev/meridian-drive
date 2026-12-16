@@ -27,6 +27,8 @@ The host keeps the chassis rigid body. Each physics step, for each car:
 
 **Assists** (since 1.1). `mv_vehicle_set_assists(h, abs, tcs, esc)` sets ABS, traction control and stability control, each 0 (off), 1 (low) or 2 (high). They start from the car spec's `assists` block and survive `mv_vehicle_reset`. `mv_vehicle_assist_state` reads the levels back, with flags for which assists acted on the last substep (for the HUD's warning lights). See [CHANGELOG.md](CHANGELOG.md) for what each minor version adds; check `mv_abi_minor()` before calling newer exports.
 
+**Tyres** (since 1.2). `mv_vehicle_tyre_state` gives each tyre's tread and core temperatures, wear and grip factor; `mv_vehicle_fit_tyres` fits new ones. A respawn keeps them.
+
 **Body setup.** `mv_vehicle_mass_properties` gives the mass, the principal inertia about the centre of mass, the chassis collision box (`half_extents`) and the box's offset from the centre of mass (`collider_offset`, usually above it). Build that box collider at that offset and set the body's centre of mass to the body origin, so the centre of mass sits below the collider as in our runtime. `MvChassisState.position` is always the centre of mass in world space, not the actor origin or the collider centre.
 
 **Host step rate.** Between host steps, the host's integrator never lands exactly where the model's prediction did. The model re-bases each wheel's suspension on the host's pose and keeps its compression rate, so the mismatch doesn't read as a damper spike. Tests drive a semi-implicit Euler host at 30, 60 and 120 Hz and require all of the following, against the native 120 Hz / 360 Hz Rapier run:

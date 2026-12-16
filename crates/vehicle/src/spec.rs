@@ -173,6 +173,22 @@ pub struct TyreSpec {
     pub mu: f32,
     pub longitudinal: MagicFormula,
     pub lateral: MagicFormula,
+    /// Load sensitivity k: μ falls by k per unit of load above `nominal_load` (0 = off).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub load_sensitivity: f32,
+    /// N; the load at which μ is `mu`. Missing: the car's weight shared by its wheels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nominal_load: Option<f32>,
+    /// Two-node tyre temperature model (off if missing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal: Option<crate::TyreThermal>,
+    /// Tread wear (off if missing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wear: Option<crate::TyreWear>,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -211,6 +227,20 @@ impl CarSpec {
         }
         if self.engine.torque_curve.len() < 2 || self.engine.torque_curve.windows(2).any(|w| w[1][0] <= w[0][0]) {
             return Err("torque_curve needs two or more points with rising rpm".into());
+        }
+        let t = &self.tyre;
+        if !(0.0..1.0).contains(&t.load_sensitivity) || t.nominal_load.is_some_and(|n| n <= 0.0) {
+            return Err("tyre.load_sensitivity must be in 0..1 and nominal_load positive".into());
+        }
+        if let Some(th) = &t.thermal
+            && (th.window <= 0.0 || th.surface_capacity <= 0.0 || th.core_capacity <= 0.0)
+        {
+            return Err("tyre.thermal window and capacities must be positive".into());
+        }
+        if let Some(w) = &t.wear
+            && (w.rate < 0.0 || !(0.0..=1.0).contains(&w.grip_loss))
+        {
+            return Err("tyre.wear rate must not be negative and grip_loss must be in 0..1".into());
         }
         let d = &self.differentials;
         for kind in [d.front, d.rear, d.centre] {

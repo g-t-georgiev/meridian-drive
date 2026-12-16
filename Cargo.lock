@@ -772,6 +772,7 @@ dependencies = [
  "coords",
  "libm",
  "physics-core",
+ "serde_json",
  "vehicle",
 ]
 

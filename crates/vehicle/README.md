@@ -39,6 +39,26 @@ With all assists off, results are bit-identical to the model without them; the r
 - turn-in off and on the throttle for each rear differential;
 - an AWD car's 40/60 centre split.
 
+## Tyres: load sensitivity, temperature and wear
+
+`tyre.rs` adds three optional effects in the car spec's `tyre` block. All are off if missing, so existing car files behave exactly as before and the reference hashes are unchanged.
+
+- **`load_sensitivity`** (k, 0..1) with **`nominal_load`** (N; defaults to the car's weight shared by its wheels): μ(Fz) = μ·(1 − k·(Fz − Fz₀)/Fz₀), floored at 40 % of μ. A tyre's peak force still rises with load, but less than linearly, so weight transfer costs an axle grip overall.
+- **`thermal`**: two nodes per tyre.
+  - The tread heats from the contact patch's sliding power (`friction_heat` share), conducts to the core, and cools to the air more with speed.
+  - The core heats from rolling (`rolling_heat` × load × speed).
+  - Grip follows a blend of tread and core (`surface_weight`). It's full inside `optimal ± window` and falls off quadratically outside it (`falloff`, at most `max_loss`), for cold and overheated tyres alike. Tyres start at `ambient`.
+- **`wear`**: the tread wears with the sliding energy (`rate` per MJ), and grip falls linearly to `1 − grip_loss` when worn out.
+
+`WheelState::tyre` holds the temperatures and wear. `Vehicle::reset` keeps them (same tyres) and `Vehicle::fit_new_tyres` replaces them.
+
+`physics-core/tests/tyres.rs` covers:
+
+- a load sweep;
+- the temperature window;
+- 12 laps of a 14 m/s skidpad from 20 °C: tread and core warm every lap, thermal grip climbs from under 0.92 to over 0.98, lap times drop by over 8 %, and wear grows steadily;
+- braking distance from 90 km/h with ABS: new 29.9 m, half worn 34.3 m, worn out 39.8 m.
+
 ## Surface ids (stable)
 
 Colliders, world files, the C ABI (`MV_SURFACE_*` in `vehicle-ffi`) and the Unreal plugin all refer to ground surfaces by these ids. **The table is a public contract: never renumber or reuse a value; only append new ones.** Unknown ids read as asphalt.
