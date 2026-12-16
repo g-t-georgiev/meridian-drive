@@ -5,30 +5,10 @@
   "world": "test",
   "kind": "sprint",
   "laps": 1,
-  "start": {
-    "at": [0, -500],
-    "yaw": 0
-  },
+  "start": { "at": [0, 0], "yaw": 0 },
   "gates": [
-    {
-      "at": [0, -300],
-      "heading": 0,
-      "width": 18
-    },
-    {
-      "at": [0, 0],
-      "heading": 0,
-      "width": 18
-    },
-    {
-      "at": [0, 300],
-      "heading": 0,
-      "width": 18
-    },
-    {
-      "at": [0, 600],
-      "heading": 0,
-      "width": 18
-    }
+    { "at": [0, 100], "heading": 0, "width": 20 },
+    { "at": [0, 220], "heading": 0, "width": 20 },
+    { "at": [0, 340], "heading": 0, "width": 20 }
   ]
 }

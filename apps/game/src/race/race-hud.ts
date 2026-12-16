@@ -146,6 +146,8 @@ export class RaceHudView implements RaceHudSink {
       .join('   ');
     this.hint.textContent = r.hint;
     const delta = r.splits[r.splits.length - 1];
+    // A new attempt (counting down) clears the last attempt's split.
+    if (/^\d$/.test(r.lights)) this.splitUntil = 0;
     if (delta !== undefined) {
       this.split.textContent = formatDelta(delta);
       this.split.className = `split show ${delta <= 0 ? 'ahead' : 'behind'}`;

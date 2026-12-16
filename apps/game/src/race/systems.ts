@@ -10,9 +10,12 @@
  */
 import { indexOf, Phase, System, type Query, type SystemContext } from '@meridian/ecs';
 import { fromTRS, mat4, worldMatrices } from '@meridian/render';
+import type { AssistLevel } from '@meridian/physics';
 import {
+  CarBody,
   CarInput,
   CarTelemetry,
+  PhysicsService,
   PlayerControlled,
   Pose,
   RaceHudService,
@@ -37,7 +40,13 @@ export class RaceInputSystem extends System {
     if (!run?.recording || this.query.size === 0) return;
     const e = this.query.entities[0];
     const drive = world.get(e, CarTelemetry)!.drive;
-    run.assists(drive[2], drive[3], drive[4]);
+    const set = run.assists(drive[2], drive[3], drive[4]);
+    if (set) {
+      const physics = services.get(PhysicsService);
+      const car = world.read(e, CarBody).id;
+      physics.set_assists(car, ...(set as [AssistLevel, AssistLevel, AssistLevel]));
+      world.get(e, CarTelemetry)!.drive = physics.car_telemetry(car);
+    }
     const c = world.get(e, CarInput)!;
     c.wire = run.input(c.input);
   }

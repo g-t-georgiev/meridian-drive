@@ -25,6 +25,7 @@ Status: pre-alpha. The first region is Los Angeles.
 | `packages/perf`         | Performance overlay and per-device-tier budgets ([docs/perf-budgets.md](docs/perf-budgets.md))                          |
 | `packages/world-import` | OpenStreetMap + elevation importer: world tiles, road graph, Unreal export                                              |
 | `packages/world-render` | The world's meshes from tiles (shared by game and editor), far-LOD overview meshes, level-of-detail selection           |
+| `apps/game`             | The game client: ECS world, WASM physics at 120 Hz, streamed terrain, races with ghosts ([docs/race.md](docs/race.md))  |
 | `apps/editor`           | World editor in 3D: whole map down to street level, hybrid-map edits ([docs/editor.md](docs/editor.md))                 |
 | `packages/`             | Engine and tool packages (TypeScript); the Rust crates live in `crates/`                                                |
 | `apps/`                 | Game client, level editor, server (to come)                                                                             |

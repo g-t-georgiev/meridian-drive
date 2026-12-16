@@ -1,15 +1,15 @@
 /**
  * One attempt at a course, tick by tick: the race rules (race.ts) and the recording
- * (ghost.ts) behind one small protocol that the game's systems and the headless replay
- * both follow, so a recorded run and its replay go through the same code:
+ * (ghost.ts) behind one small protocol that the race systems follow:
  *
- *   before each step: `input()` — the input to apply, held on the brakes during the
- *   countdown, recorded in the wire form; `assists()` when they may have changed;
- *   after each step: `afterStep()` with the chassis pose before and after.
+ *   before each step: `input()` gives the input to apply (held on the brakes during the
+ *   countdown, or the replayed ghost's), as the wire bytes it records; `assists()` notes
+ *   the assist levels (a replay hands back the recorded changes to apply instead);
+ *   after each step: `afterStep()` with the chassis position before and after.
  *
- * `replayGhost` plays a ghost's inputs back in a fresh physics world.
+ * A replay goes through exactly the same code as the run it replays, in a physics world
+ * set up the same way (race/director.ts), so it reaches the same state bit for bit.
  */
-import { CAR_HEADER, type Physics } from '@meridian/physics';
 import type { DriverInput } from '../input.ts';
 import type { Course } from './course.ts';
 import { encodeInput, GhostRecorder, INPUT_BYTES, type Ghost } from './ghost.ts';
@@ -26,11 +26,15 @@ export class RaceRun {
   private readonly recorder = new GhostRecorder();
   /** The finished run's ghost. */
   ghost?: Ghost;
+  /** The run being played back instead of the driver's input. */
+  readonly replay?: Ghost;
+  private replayAssist = 0;
 
-  constructor(course: Course, tickRate: number, car: string, best?: Ghost) {
+  constructor(course: Course, tickRate: number, car: string, best?: Ghost, replay?: Ghost) {
     this.best = best?.course === course.id && best.car === car ? best : undefined;
     this.race = new Race(course, tickRate, this.best?.splits);
     this.car = car;
+    this.replay = replay;
   }
 
   get recording(): boolean {
@@ -44,13 +48,27 @@ export class RaceRun {
 
   /** This tick's input as the wire bytes to apply (recorded while the run is on). */
   input(driver: DriverInput): Uint8Array {
-    const input = this.race.phase === 'countdown' ? HOLD : driver;
+    const t = this.race.ticks;
+    if (this.replay && this.recording && (t + 1) * INPUT_BYTES <= this.replay.inputs.length)
+      return this.recorder.wire(this.replay.inputs.subarray(t * INPUT_BYTES));
+    const input = this.race.phase === 'countdown' || this.replay ? HOLD : driver;
     return this.recording ? this.recorder.input(input) : encodeOnce(input);
   }
 
-  /** The assist levels in force from this tick on. */
-  assists(abs: number, tcs: number, esc: number): void {
+  /**
+   * The assist levels in force from this tick on (from the car). When replaying, returns
+   * the recorded levels to set on the car first, if they change on this tick.
+   */
+  assists(abs: number, tcs: number, esc: number): [number, number, number] | undefined {
+    let set: [number, number, number] | undefined;
+    const r = this.replay?.assists;
+    while (r && this.replayAssist < r.length && r[this.replayAssist][0] <= this.race.ticks) {
+      const a = r[this.replayAssist++];
+      set = [a[1], a[2], a[3]];
+    }
+    if (set) [abs, tcs, esc] = set;
     if (this.recording) this.recorder.setAssists(abs, tcs, esc);
+    return set;
   }
 
   /**
@@ -81,25 +99,3 @@ export class RaceRun {
 
 const scratch = new Uint8Array(INPUT_BYTES);
 const encodeOnce = (input: DriverInput) => encodeInput(input, scratch);
-
-/**
- * Plays a ghost's inputs on `car` from where it stands now (put it on the start line in a
- * world set up as when it was recorded), one physics step per recorded tick. Returns the
- * physics state hash at the end.
- */
-export function replayGhost(physics: Physics, car: number, ghost: Ghost): string {
-  const ticks = ghost.inputs.length / INPUT_BYTES;
-  let a = 0;
-  for (let t = 0; t < ticks; t++) {
-    while (a < ghost.assists.length && ghost.assists[a][0] === t) {
-      const [, abs, tcs, esc] = ghost.assists[a++];
-      physics.set_assists(car, abs as 0 | 1 | 2, tcs as 0 | 1 | 2, esc as 0 | 1 | 2);
-    }
-    physics.set_input_wire(car, ghost.inputs.subarray(t * INPUT_BYTES, (t + 1) * INPUT_BYTES));
-    physics.step();
-  }
-  return physics.state_hash();
-}
-
-/** The chassis pose (position, rotation) from a `car_state` array. */
-export const chassisPose = (state: Float32Array): Float32Array => state.subarray(0, Math.min(7, CAR_HEADER));

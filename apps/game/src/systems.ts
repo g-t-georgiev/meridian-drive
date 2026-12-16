@@ -134,11 +134,10 @@ export class TerrainSystem extends System {
       this.points[2 * k] = pose.x[i];
       this.points[2 * k + 1] = pose.z[i];
     }
+    const terrain = services.get(TerrainService);
+    if (terrain.paused) return;
     this.busy = true;
-    void services
-      .get(TerrainService)
-      .update(this.points.subarray(0, 2 * n))
-      .finally(() => (this.busy = false));
+    void terrain.update(this.points.subarray(0, 2 * n)).finally(() => (this.busy = false));
   }
 }
 

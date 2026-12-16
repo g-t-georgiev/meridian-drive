@@ -36,6 +36,8 @@ export interface Ghost {
   keyframes: Float32Array;
   /** When it was driven (ms since 1970). */
   date: number;
+  /** The physics state hash at the finish (a replay must reach the same). */
+  hash?: string;
 }
 
 /** The simulation's wire form of an input (vehicle crate `DriverInput::to_wire`). */
@@ -78,6 +80,14 @@ export class GhostRecorder {
     const at = this.ticks * INPUT_BYTES;
     if (at + INPUT_BYTES > this.inputs.length) this.inputs = grow(this.inputs);
     encodeInput(input, this.inputs, at);
+    return this.inputs.subarray(at, at + INPUT_BYTES);
+  }
+
+  /** Records this tick's input as given in wire form (a replay); returns the recorded bytes. */
+  wire(bytes: Uint8Array): Uint8Array {
+    const at = this.ticks * INPUT_BYTES;
+    if (at + INPUT_BYTES > this.inputs.length) this.inputs = grow(this.inputs);
+    this.inputs.set(bytes.subarray(0, INPUT_BYTES), at);
     return this.inputs.subarray(at, at + INPUT_BYTES);
   }
 

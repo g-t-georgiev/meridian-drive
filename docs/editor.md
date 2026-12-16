@@ -74,6 +74,6 @@ Known limitation: roads at grade are draped on the terrain, in the game and so i
 ## Backlog
 
 - **Multi-segment height profiles:** edit the height along a chain of roads at once (a ramp or a viaduct spans several OSM ways), with the profile view showing the chain and the control points shared at the joins.
-- Roads lifted off the ground drawn as decks or with embankments (see the known limitation above).
+- **Road earthworks (high priority, decided):** a road raised or lowered off the ground stops floating. In the world build (so the game and the editor show the same thing), the terrain is filled into an embankment under it or cut away around it, with side slopes that blend into the ground over a few metres. Where the road is more than about 4 m above the original ground, it becomes a deck on supports instead, with a smooth hand-over between the two. That is the default (`auto`); a per-road overlay setting `mode: auto | embankment | bridge` forces one or the other. Decided by Georgi on 16 December 2026 ("Auto: embankment, bridge when high"). This removes the known limitation above.
 - Fly mode (WASD at street level).
 - Splitting roads and adding junctions.

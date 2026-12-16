@@ -19,11 +19,17 @@ export interface RaceHost {
   readonly renderer?: Renderer;
   /** Draw items the game adds to its scene. */
   readonly scene: Set<DrawItem>;
-  /** Loads the terrain around these points (x, z) before returning. */
-  loadTerrain(points: [number, number][]): Promise<void>;
-  /** Puts the player's car at (x, z) on the ground, at rest, facing `yaw`. */
-  resetPlayer(x: number, z: number, yaw: number): void;
+  /**
+   * Sets up a fresh physics world with the terrain around these points (x, z) loaded and
+   * kept, and the player's car at rest on the ground at (x, z) facing `yaw`, its assists
+   * as they were. Every attempt starts from the same state this way, so it can replay.
+   */
+  setupRace(points: [number, number][], x: number, z: number, yaw: number): Promise<void>;
+  /** Lets the terrain stream around the car only again (the race is over). */
+  endRace(): void;
   groundHeight(x: number, z: number): number;
+  /** The physics state hash now. */
+  stateHash(): string;
 }
 
 export interface RaceResult {
@@ -79,24 +85,32 @@ export class RaceDirector {
    * Starts (or restarts) a course: the countdown begins once its terrain is loaded and the
    * car is on the start line. Without a course, the current one or the first.
    */
-  async start(course = this.course ?? this.courses[0]): Promise<void> {
+  async start(course = this.course ?? this.courses[0], replay?: Ghost): Promise<void> {
     if (!course || this.starting) return;
     this.starting = true;
     const generation = ++this.generation;
     try {
       this.run = undefined;
       this.result = undefined;
-      const [best] = await Promise.all([this.best(course), this.host.loadTerrain(coursePoints(course))]);
+      const best = await this.best(course);
       if (generation !== this.generation) return;
       if (course !== this.course) await this.setScene(course);
       this.course = course;
       await this.setGhost(best);
-      this.host.resetPlayer(course.start.at[0], course.start.at[1], course.start.yaw);
-      this.run = new RaceRun(course, this.host.tickRate, this.car, best);
+      await this.host.setupRace(coursePoints(course), course.start.at[0], course.start.at[1], course.start.yaw);
+      if (generation !== this.generation) return;
+      this.run = new RaceRun(course, this.host.tickRate, this.car, best, replay);
       this.events.length = 0;
     } finally {
       this.starting = false;
     }
+  }
+
+  /** Plays a recorded run back on its course (it must be this world's). */
+  replay(ghost: Ghost): Promise<void> {
+    const course = this.courses.find((c) => c.id === ghost.course);
+    if (!course) return Promise.reject(new Error(`no course ${ghost.course} in ${this.world}`));
+    return this.start(course, ghost);
   }
 
   /** The next course of this world (for the "next course" key). */
@@ -109,6 +123,7 @@ export class RaceDirector {
   /** Leaves the race: the gates and the ghost go, the car stays where it is. */
   stop(): void {
     this.generation++;
+    this.host.endRace();
     this.run = undefined;
     this.result = undefined;
     for (const item of [this.gates, this.marker, this.ghost]) if (item) this.drop(item);
@@ -122,6 +137,12 @@ export class RaceDirector {
     this.events.push(...events);
     const run = this.run;
     if (!run?.ghost || !events.some((e) => e.kind === 'finish')) return;
+    run.ghost.hash = this.host.stateHash();
+    // A replay only shows the result; it never replaces the best run.
+    if (run.replay) {
+      this.result = { course: run.race.course.id, time: run.ghost.ticks / run.race.tickRate, improved: false };
+      return;
+    }
     const time = run.ghost.ticks / run.race.tickRate;
     this.result = {
       course: run.race.course.id,
