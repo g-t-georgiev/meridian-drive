@@ -7,13 +7,15 @@
  * - `?offscreen` renders into an offscreen texture instead of the canvas (headless browsers
  *   can't present WebGPU canvases).
  *
- * Drive with W A S D or the arrow keys, Space for the handbrake, or a gamepad.
+ * Drive with W A S D or the arrow keys, Space for the handbrake, or a gamepad. T shows the
+ * telemetry overlay; 1, 2, 3 step ABS, TCS and ESC through off / low / high.
  */
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
 import { initWebGpu, Renderer } from '@meridian/render';
 import { Game } from './game.ts';
+import { HudView } from './hud/hud-view.ts';
 import { DriverControls, KeyboardSource } from './input.ts';
 import { HttpWorld, SyntheticWorld, type WorldSource } from './world-source.ts';
 
@@ -47,8 +49,10 @@ async function main(): Promise<void> {
     initWebGpu(canvas),
   ]);
   const renderer = new Renderer(gpu.device, gpu.format, { sampleCount: 4 });
-  const controls = new DriverControls(new KeyboardSource(window));
-  const game = await Game.create({ physics, world, controls, renderer });
+  const keyboard = new KeyboardSource(window);
+  const controls = new DriverControls(keyboard);
+  const hud = { view: new HudView(document), input: keyboard };
+  const game = await Game.create({ physics, world, controls, renderer, hud });
   window.__game = game;
   credit.textContent = world.attribution;
 
@@ -75,13 +79,11 @@ async function main(): Promise<void> {
     game.frame(dt, w / h);
     game.render(offscreen ? offscreenTarget() : gpu.context.getCurrentTexture());
     window.__frames++;
-    const s = game.playerState;
     const t = game.terrain.stats;
     status.textContent =
       `${world.name} · ${fps.toFixed(0)} fps\n` +
-      `${(s.speed * 3.6).toFixed(0)} km/h · gear ${s.gear < 0 ? 'R' : s.gear} · ${s.rpm.toFixed(0)} rpm\n` +
       `terrain ${t.full} full + ${t.loaded - t.full} coarse tiles${t.pending ? ` · ${t.pending} loading` : ''}\n` +
-      'W A S D / arrows to drive · Space handbrake · gamepad works too';
+      'W A S D / arrows drive · Space handbrake · T telemetry · 1 2 3 assists';
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

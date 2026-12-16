@@ -3,17 +3,20 @@
  *
  * - fixed 120 Hz: `PlayerInputSystem` (Input) → `PhysicsSystem` (Simulation) →
  *   `TerrainSystem` (PostSimulation);
- * - per frame: `CarRenderSystem` then `ChaseCameraSystem` (Render).
+ * - per frame: `CarRenderSystem` then `ChaseCameraSystem` (Render), `HudSystem` (Ui).
  */
 import { indexOf, Phase, System, type Query, type SystemContext } from '@meridian/ecs';
 import { CAR_HEADER, WHEEL_FIELDS } from '@meridian/physics';
 import { fromTRS, mat4, quatFromAxisAngle, quatMultiply, worldMatrices, type Quat } from '@meridian/render';
+import { hudReadout, nextLevel, type HudReadout } from './hud/readout.ts';
 import {
   CameraService,
   CarBody,
   CarModel,
   CarTelemetry,
   ControlsService,
+  HudControlsService,
+  HudService,
   PhysicsService,
   PlayerControlled,
   Pose,
@@ -193,5 +196,41 @@ export class ChaseCameraSystem extends System {
     const pose = interpolatedPose(world, indexOf(e), alpha);
     const speed = world.get(e, CarTelemetry)?.state[10] ?? 0;
     services.get(CameraService).follow(pose.position, headingOf(pose.rotation), speed, dt, this.aspect);
+  }
+}
+
+/**
+ * The player's HUD: reads the HUD controls (overlay toggle, assist levels), applies assist
+ * changes to the player's car, refreshes its `drive` telemetry once per frame and hands
+ * the readout to the HUD view. Without a HUD service it only keeps the telemetry fresh.
+ */
+export class HudSystem extends System {
+  readonly phase = Phase.Ui;
+  overlay = false;
+  /** The last readout shown (for tests and tools). */
+  last?: HudReadout;
+  private query!: Query;
+
+  init({ world }: SystemContext): void {
+    this.query = world.query([CarBody, CarTelemetry, PlayerControlled]);
+  }
+
+  update({ world, services }: SystemContext): void {
+    if (this.query.size === 0) return;
+    const physics = services.get(PhysicsService);
+    const e = this.query.entities[0];
+    const car = world.store(CarBody).id[indexOf(e)];
+    const telemetry = world.get(e, CarTelemetry)!;
+    const controls = services.has(HudControlsService) ? services.get(HudControlsService).sample() : undefined;
+    if (controls?.toggleOverlay) this.overlay = !this.overlay;
+    if (controls?.cycle.length) {
+      const t = telemetry.drive;
+      const levels = { abs: t[2], tcs: t[3], esc: t[4] } as Record<'abs' | 'tcs' | 'esc', 0 | 1 | 2>;
+      for (const name of controls.cycle) levels[name] = nextLevel(levels[name]);
+      physics.set_assists(car, levels.abs, levels.tcs, levels.esc);
+    }
+    telemetry.drive = physics.car_telemetry(car);
+    this.last = hudReadout(telemetry.state, telemetry.drive);
+    if (services.has(HudService)) services.get(HudService).show(this.last, this.overlay);
   }
 }

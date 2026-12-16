@@ -179,6 +179,45 @@ describe('road meshes', () => {
     expect(Math.min(...m.asphalt.positions.filter((_, i) => i % 3 === 1))).toBeCloseTo(10 + ROAD_LIFT, 6);
   });
 
+  test('an at-grade road above the heightfield is draped on it, with no ledge at its edges', () => {
+    // A cross-slope (rising 0.1 m per metre to +x) and a centreline 0.5 m above the ground.
+    const tile = flatTile();
+    const step = TILE_SIZE / (HEIGHT_RES - 1);
+    for (let j = 0; j < HEIGHT_RES; j++)
+      for (let i = 0; i < HEIGHT_RES; i++) tile.heights[j * HEIGHT_RES + i] = 10 + 0.1 * i * step;
+    const pts: [number, number, number][] = [
+      [100, 20.5, 20],
+      [100, 20.5, 200],
+    ];
+    tile.roads.push({ edge: 'r', points: pts });
+    const m = buildRoads(tile, new RoadNetwork([edge('r', pts)]), tile.heights);
+    const p = m.asphalt.positions;
+    for (let i = 0; i < p.length; i += 3) expect(p[i + 1]).toBeCloseTo(10 + 0.1 * p[i] + ROAD_LIFT, 4);
+  });
+
+  test('a deck blends into the draped road at its ends', () => {
+    const tile = flatTile();
+    const pts: [number, number, number][] = [
+      [20, 10, 100],
+      [60, 18, 100],
+      [180, 18, 100],
+      [220, 10, 100],
+    ];
+    tile.roads.push({ edge: 'deck', points: pts });
+    const net = new RoadNetwork([edge('deck', pts, { bridge: true, layer: 1 })]);
+    const m = buildRoads(tile, net, tile.heights);
+    const p = m.asphalt.positions;
+    let atEnd = -Infinity;
+    let mid = -Infinity;
+    for (let i = 0; i < p.length; i += 3) {
+      if (p[i] === 20 || p[i] === 220) atEnd = Math.max(atEnd, p[i + 1]);
+      if (Math.abs(p[i] - 120) < 1) mid = Math.max(mid, p[i + 1]);
+    }
+    expect(atEnd).toBeCloseTo(10 + ROAD_LIFT, 6);
+    expect(mid).toBeCloseTo(18 + ROAD_LIFT, 6);
+    expect(net.stationAt('deck', 120, 100)).toBeCloseTo(100, 6);
+  });
+
   test('elevated roads get decks, barriers and pillars; tunnels are skipped', () => {
     const tile = flatTile();
     tile.roads.push({

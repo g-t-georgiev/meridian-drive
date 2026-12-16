@@ -3,9 +3,10 @@
  * a deck edge, barriers and pillars (concrete). The same surfaces become the tile's
  * physics colliders, so the car drives on the road and on bridge decks, not the terrain.
  *
- * Height rule: each rail of a road sits at the solved centreline height (`RoadNetwork`,
- * clearance applied) or the terrain under it, whichever is higher, plus a few centimetres,
- * so roads never sink into the 4 m heightfield and decks stay where the solver put them.
+ * Height rule: at-grade roads are draped on the heightfield a few centimetres up, sampled
+ * across their width, so their edges meet the ground without a ledge a car could hang on.
+ * Elevated roads keep the solved centreline height (`RoadNetwork`, clearance applied),
+ * flat across the deck, and blend into the draped road near their ends.
  */
 import type { TileData } from '@meridian/world-import';
 import { MeshBuilder, tileHeightAt, type V3 } from './mesh-builder.ts';
@@ -15,6 +16,10 @@ import { DECK_THICKNESS, isElevated, roadWidth, type RoadEdgeInfo, type RoadNetw
 export const ROAD_LIFT = 0.06;
 const MARKING_LIFT = 0.015;
 const MAX_STEP = 4;
+/** Widest spacing between the surface's columns across the road, metres. */
+const MAX_COLUMN = 3;
+/** Over how many metres from an elevated edge's ends its deck blends into the draped road. */
+const DECK_BLEND = 15;
 const LINE = 0.12;
 const DASH = 3;
 const GAP = 9;
@@ -33,23 +38,41 @@ export interface RoadMeshes {
   concrete: MeshBuilder;
 }
 
-/** A road piece resampled every few metres, with its two rails' heights. */
+/**
+ * A road piece resampled every few metres along and every few metres across, with the
+ * surface height at each of those points.
+ *
+ * At-grade roads are draped on the heightfield (each point at the ground under it plus
+ * `ROAD_LIFT`), so their edges meet the terrain with no ledge and the terrain never pokes
+ * through. Elevated roads keep their solved centreline height, flat across the deck, and
+ * blend into the draped surface over `deck` = 0 .. 1 (0 at the edge's ends, where they join
+ * the roads around them).
+ */
 export class RoadPath {
   readonly centre: V3[] = [];
   /** Unit vector to the left of travel, per point (XZ). */
   readonly left: [number, number][] = [];
   readonly halfWidth: number;
-  readonly yLeft: number[] = [];
-  readonly yRight: number[] = [];
+  /** Lateral offsets of the columns, from +halfWidth (left) to -halfWidth. */
+  readonly columns: number[] = [];
+  /** Surface height per point and column. */
+  readonly heights: number[][] = [];
 
-  constructor(points: V3[], halfWidth: number, ground: (x: number, z: number) => number) {
+  constructor(
+    points: V3[],
+    halfWidth: number,
+    ground: (x: number, z: number) => number,
+    deck: (x: number, z: number) => number = () => 0,
+  ) {
     this.halfWidth = halfWidth;
+    const n = Math.max(1, Math.ceil((2 * halfWidth) / MAX_COLUMN));
+    for (let c = 0; c <= n; c++) this.columns.push(halfWidth - (c * 2 * halfWidth) / n);
     for (let k = 0; k < points.length; k++) {
       if (k > 0) {
         const [a, b] = [points[k - 1], points[k]];
-        const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / MAX_STEP));
-        for (let i = 1; i < n; i++) {
-          const t = i / n;
+        const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / MAX_STEP));
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
           this.centre.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
         }
       }
@@ -63,10 +86,14 @@ export class RoadPath {
       const len = Math.hypot(dx, dz) || 1;
       // Left of travel along (dx, dz) is (dz, -dx) with x east and z south.
       this.left.push([dz / len, -dx / len]);
-      const [lx, lz] = this.offset(k, halfWidth);
-      const [rx, rz] = this.offset(k, -halfWidth);
-      this.yLeft.push(Math.max(c[k][1], ground(lx, lz)) + ROAD_LIFT);
-      this.yRight.push(Math.max(c[k][1], ground(rx, rz)) + ROAD_LIFT);
+      const w = Math.min(1, Math.max(0, deck(c[k][0], c[k][2])));
+      this.heights.push(
+        this.columns.map((lat) => {
+          const [x, z] = this.offset(k, lat);
+          const g = ground(x, z);
+          return g + (Math.max(c[k][1], g) - g) * w + ROAD_LIFT;
+        }),
+      );
     }
   }
 
@@ -81,8 +108,14 @@ export class RoadPath {
   /** The road surface point `lateral` metres left of the centreline at sample `k`, raised by `lift`. */
   at(k: number, lateral: number, lift = 0): V3 {
     const [x, z] = this.offset(k, lateral);
-    const t = (lateral + this.halfWidth) / (2 * this.halfWidth);
-    return [x, this.yRight[k] + (this.yLeft[k] - this.yRight[k]) * t + lift, z];
+    const cols = this.columns;
+    const f = Math.min(
+      cols.length - 1 - 1e-9,
+      Math.max(0, ((this.halfWidth - lateral) / (2 * this.halfWidth)) * (cols.length - 1)),
+    );
+    const i = Math.floor(f);
+    const h = this.heights[k];
+    return [x, h[i] + (h[i + 1] - h[i]) * (f - i) + lift, z];
   }
 
   /** Distance along the path at each sample. */
@@ -191,6 +224,14 @@ function box(mesh: MeshBuilder, c: V3, h: V3): void {
   mesh.quad(p(-1, -1, -1), p(-1, -1, 1), p(-1, 1, 1), p(-1, 1, -1)); // -x
 }
 
+/** 0 at an elevated edge's ends rising to 1 `DECK_BLEND` metres in (smoothstep). */
+function deckWeight(network: RoadNetwork, e: RoadEdgeInfo, x: number, z: number): number {
+  const s = network.stationAt(e.id, x, z);
+  const total = e.stations[e.stations.length - 1];
+  const t = Math.min(1, Math.max(0, Math.min(s, total - s) / DECK_BLEND));
+  return t * t * (3 - 2 * t);
+}
+
 /** All road geometry of a tile. `heights` is the tile's full-resolution heightfield. */
 export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayLike<number>): RoadMeshes {
   const m: RoadMeshes = {
@@ -204,16 +245,21 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
     const e = network.edge(piece.edge);
     if (!e || e.tunnel || piece.points.length < 2) continue;
     const points = piece.points.map((p): V3 => [p[0], network.heightAt(e.id, p[0], p[2], p[1]), p[2]]);
-    const path = new RoadPath(points, roadWidth(e) / 2, ground);
-    const left: V3[] = [];
-    const right: V3[] = [];
-    for (let k = 0; k < path.length; k++) {
-      left.push(path.at(k, path.halfWidth));
-      right.push(path.at(k, -path.halfWidth));
+    const elevated = isElevated(e);
+    const deck = elevated ? (x: number, z: number) => deckWeight(network, e, x, z) : undefined;
+    const path = new RoadPath(points, roadWidth(e) / 2, ground, deck);
+    const cols = path.columns;
+    for (let c = 0; c + 1 < cols.length; c++) {
+      const left: V3[] = [];
+      const right: V3[] = [];
+      for (let k = 0; k < path.length; k++) {
+        left.push(path.at(k, cols[c]));
+        right.push(path.at(k, cols[c + 1]));
+      }
+      m.asphalt.strip(left, right, (cols[c] - cols[c + 1]) / 3, 3);
     }
-    m.asphalt.strip(left, right, roadWidth(e) / 3, 3);
     markings(m, path, e);
-    if (isElevated(e)) structure(m, path, ground);
+    if (elevated) structure(m, path, ground);
   }
   return m;
 }

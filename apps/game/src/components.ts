@@ -6,6 +6,8 @@ import { defineComponent, defineObject, defineTag, token } from '@meridian/ecs';
 import type { Physics } from '@meridian/physics';
 import type { DrawItem, GltfAsset, Quat, Renderer, Vec3 } from '@meridian/render';
 import type { ChaseCamera } from './chase-camera.ts';
+import type { HudControls } from './hud/hud-controls.ts';
+import type { HudSink } from './hud/hud-view.ts';
 import type { DriverControls } from './input.ts';
 import type { TerrainStreamer } from './terrain.ts';
 
@@ -33,9 +35,14 @@ export const Pose = defineComponent('Pose', {
   pqw: 'f64',
 });
 
-/** The car's latest `car_state` floats (speed, rpm, gear and per-wheel state). */
+/**
+ * The car's latest physics floats: `state` (`car_state`: pose, speed, rpm, gear, wheels)
+ * every tick; `drive` (`car_telemetry`: pedals, assists, tyre loads, temperatures, wear)
+ * once per frame for the player's HUD.
+ */
 export interface Telemetry {
   state: Float32Array;
+  drive: Float32Array;
 }
 export const CarTelemetry = defineObject<Telemetry>('CarTelemetry');
 
@@ -58,5 +65,9 @@ export const PhysicsService = token<Physics>('physics');
 export const ControlsService = token<DriverControls>('controls');
 export const TerrainService = token<TerrainStreamer>('terrain');
 export const CameraService = token<ChaseCamera>('camera');
+/** HUD controls (overlay toggle, assist levels); absent when headless. */
+export const HudControlsService = token<HudControls>('hudControls');
+/** Where the HUD is drawn; absent when headless. */
+export const HudService = token<HudSink>('hud');
 /** Absent when running without a GPU (headless simulation). */
 export const RendererService = token<Renderer>('renderer');
