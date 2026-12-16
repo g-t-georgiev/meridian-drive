@@ -6,6 +6,9 @@
  * - `?world=test` uses a generated world instead (no data needed; the CI smoke test).
  * - `?car=sample` drives the physics' sample coupe (placeholder model) instead of the
  *   hero car (crates/vehicle/cars/hero-gt.json, generated model in three levels of detail).
+ * - `?quality=high|medium|low` picks a quality tier (default: low on touch screens, else
+ *   medium; see quality.ts). Low caps at 30 fps with dynamic resolution and shows the
+ *   on-screen touch controls (`?touch` shows them on any tier).
  * - `?offscreen` renders into an offscreen texture instead of the canvas (headless browsers
  *   can't present WebGPU canvases).
  *
@@ -17,6 +20,7 @@
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
+import { FrameRateGovernor } from '@meridian/perf';
 import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
 import carSounds from '../../../content/audio/car.json' with { type: 'json' };
 import heroCarSpec from '../../../crates/vehicle/cars/hero-gt.json?raw';
@@ -28,7 +32,9 @@ import { HudView } from './hud/hud-view.ts';
 import { parseCourse, type Course } from './race/course.ts';
 import { defaultGhostStore } from './race/ghost-store.ts';
 import { RaceHudView } from './race/race-hud.ts';
-import { DriverControls, KeyboardSource } from './input.ts';
+import { DriverControls, KeyboardSource, type InputSource } from './input.ts';
+import { browserHints, pickQuality, resolutionCap } from './quality.ts';
+import { CombinedSource, TouchControlsView } from './touch.ts';
 import { HttpWorld, SyntheticWorld, type WorldSource } from './world-source.ts';
 
 declare global {
@@ -73,26 +79,30 @@ async function loadWorld(): Promise<WorldSource> {
 
 async function main(): Promise<void> {
   status.textContent = 'Loading physics and world…';
+  const quality = pickQuality(browserHints(params));
   const [physics, world, gpu] = await Promise.all([
     loadPhysics({ moduleUrl: new URL(physicsGlueUrl, location.href), wasmUrl: physicsWasmUrl }),
     loadWorld(),
-    initWebGpu(canvas),
+    initWebGpu(canvas, { maxPixelRatio: quality.maxPixelRatio }),
   ]);
-  const renderer = new Renderer(gpu.device, gpu.format, { sampleCount: 4 });
+  const renderer = new Renderer(gpu.device, gpu.format, { sampleCount: quality.msaa, shadows: quality.shadows });
   const keyboard = new KeyboardSource(window);
-  const controls = new DriverControls(keyboard);
-  const hud = { view: new HudView(document), input: keyboard };
-  const audio = startAudio(keyboard);
+  // On-screen controls on touch screens (or with `?touch`), alongside the keyboard.
+  const touch = quality.tier === 'low' || params.has('touch') ? new TouchControlsView(document) : undefined;
+  const input: InputSource = touch ? new CombinedSource(keyboard, touch.source) : keyboard;
+  const controls = new DriverControls(input);
+  const hud = { view: new HudView(document), input };
+  const audio = startAudio(input);
   const race = {
     world: area,
     courses: loadCourses(),
     store: defaultGhostStore(),
     hud: new RaceHudView(document),
-    input: keyboard,
+    input,
   };
   // The hero car by default; `?car=sample` drives the physics' sample coupe instead.
   const carSpec = params.get('car') === 'sample' ? physics.sample_car_json() : heroCarSpec;
-  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec });
+  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec, quality });
   window.__game = game;
   credit.textContent = world.attribution;
 
@@ -108,23 +118,35 @@ async function main(): Promise<void> {
     return target;
   };
 
+  const governor = new FrameRateGovernor(quality.budget);
+  // A frame is skipped when it comes sooner than this after the last (the tier's fps cap).
+  const minInterval = quality.fpsCap ? 1000 / quality.fpsCap - 3 : 0;
   let last = performance.now();
   let fps = 60;
+  let scale = 1;
   const frame = (now: number) => {
-    const dt = Math.min(0.25, (now - last) / 1000);
+    requestAnimationFrame(frame);
+    if (now - last < minInterval) return;
+    const interval = now - last;
+    const dt = Math.min(0.25, interval / 1000);
     last = now;
     fps = fps * 0.95 + (dt > 0 ? 1 / dt : 60) * 0.05;
-    if (!offscreen) gpu.resize();
+    if (!offscreen) {
+      const ratio = Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio);
+      scale =
+        governor.update(interval) *
+        resolutionCap(quality.budget, canvas.clientWidth * ratio, canvas.clientHeight * ratio);
+      gpu.resize(scale);
+    }
     const [w, h] = offscreen ? [960, 540] : [canvas.width, canvas.height];
     game.frame(dt, w / h);
     game.render(offscreen ? offscreenTarget() : gpu.context.getCurrentTexture());
     window.__frames++;
     const t = game.terrain.stats;
     status.textContent =
-      `${world.name} · ${fps.toFixed(0)} fps\n` +
+      `${world.name} · ${fps.toFixed(0)} fps · ${quality.tier} quality · ${w}×${h}\n` +
       `terrain ${t.full} full + ${t.loaded - t.full} coarse tiles${t.pending ? ` · ${t.pending} loading` : ''}\n` +
-      'W A S D / arrows drive · Space handbrake · T telemetry · 1 2 3 assists · M sound · R race';
-    requestAnimationFrame(frame);
+      (touch ? '' : 'W A S D / arrows drive · Space handbrake · T telemetry · 1 2 3 assists · M sound · R race');
   };
   requestAnimationFrame(frame);
 }
@@ -132,7 +154,7 @@ async function main(): Promise<void> {
 const VOLUME_KEY = 'meridian.volume';
 
 /** The car's sounds, with the saved volume; none when the browser has no Web Audio. */
-function startAudio(input: KeyboardSource) {
+function startAudio(input: InputSource) {
   try {
     const bank = parseSoundBank(carSounds);
     const sink = new WebAudioOutput(bank);

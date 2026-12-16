@@ -31,6 +31,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@meridian/ecs": "workspace:*",
+        "@meridian/perf": "workspace:*",
         "@meridian/physics": "workspace:*",
         "@meridian/render": "workspace:*",
         "@meridian/world-import": "workspace:*",
