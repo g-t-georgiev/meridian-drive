@@ -203,17 +203,31 @@ export class RoadNetwork {
   /** The solved height of edge `id` at the point of it nearest (x, z). */
   heightAt(id: string, x: number, z: number, fallback: number): number {
     const e = this.edges.get(id);
-    if (!e) return fallback;
+    const hit = e && this.nearest(e, x, z);
+    if (!e || !hit) return fallback;
+    const [a, b] = [e.points[hit.k], e.points[hit.k + 1]];
+    return a[1] + (b[1] - a[1]) * hit.t;
+  }
+
+  /** Distance along edge `id` to the point of it nearest (x, z); 0 for an unknown edge. */
+  stationAt(id: string, x: number, z: number): number {
+    const e = this.edges.get(id);
+    const hit = e && this.nearest(e, x, z);
+    if (!e || !hit) return 0;
+    return e.stations[hit.k] + (e.stations[hit.k + 1] - e.stations[hit.k]) * hit.t;
+  }
+
+  private nearest(e: RoadEdgeInfo, x: number, z: number): { k: number; t: number } | undefined {
     let best = Infinity;
-    let y = fallback;
+    let out: { k: number; t: number } | undefined;
     for (let k = 0; k + 1 < e.points.length; k++) {
       const [a, b] = [e.points[k], e.points[k + 1]];
       const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
       const len2 = dx * dx + dz * dz;
       const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / len2)) : 0;
       const d = Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z);
-      if (d < best) [best, y] = [d, a[1] + (b[1] - a[1]) * t];
+      if (d < best) [best, out] = [d, { k, t }];
     }
-    return y;
+    return out;
   }
 }

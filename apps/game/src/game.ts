@@ -13,14 +13,25 @@ import {
   CarModel,
   CarTelemetry,
   ControlsService,
+  HudControlsService,
+  HudService,
   PhysicsService,
   PlayerControlled,
   Pose,
   RendererService,
   TerrainService,
 } from './components.ts';
-import type { DriverControls } from './input.ts';
-import { ChaseCameraSystem, CarRenderSystem, PhysicsSystem, PlayerInputSystem, TerrainSystem } from './systems.ts';
+import type { DriverControls, InputSource } from './input.ts';
+import { HudControls } from './hud/hud-controls.ts';
+import type { HudSink } from './hud/hud-view.ts';
+import {
+  ChaseCameraSystem,
+  CarRenderSystem,
+  HudSystem,
+  PhysicsSystem,
+  PlayerInputSystem,
+  TerrainSystem,
+} from './systems.ts';
 import { TerrainStreamer } from './terrain.ts';
 import type { WorldSource } from './world-source.ts';
 
@@ -34,6 +45,8 @@ export interface GameOptions {
   renderer?: Renderer;
   /** Car spec JSON (default: the sample coupe). */
   carSpec?: string;
+  /** The HUD and where its keys come from; left out, there's no HUD. */
+  hud?: { view: HudSink; input: InputSource };
 }
 
 export class Game {
@@ -46,6 +59,7 @@ export class Game {
   readonly source: WorldSource;
   private readonly renderer?: Renderer;
   private readonly cameraSystem = new ChaseCameraSystem();
+  readonly hudSystem = new HudSystem();
   private readonly cars: DrawItem[] = [];
   player: Entity = -1;
 
@@ -64,6 +78,10 @@ export class Game {
       .provide(TerrainService, this.terrain)
       .provide(CameraService, this.camera);
     if (options.renderer) this.services.provide(RendererService, options.renderer);
+    if (options.hud)
+      this.services
+        .provide(HudService, options.hud.view)
+        .provide(HudControlsService, new HudControls(options.hud.input));
     this.scheduler = new Scheduler(this.world, this.services, { tickRate: options.physics.Physics.tick_rate() });
     this.scheduler.add(
       new PlayerInputSystem(),
@@ -71,6 +89,7 @@ export class Game {
       new TerrainSystem(),
       new CarRenderSystem(),
       this.cameraSystem,
+      this.hudSystem,
     );
   }
 
@@ -97,7 +116,7 @@ export class Game {
     const pose = { x: position[0], y: position[1], z: position[2], qx: 0, qy, qz: 0, qw };
     this.world.add(e, CarBody, { id });
     this.world.add(e, Pose, { ...pose, px: pose.x, py: pose.y, pz: pose.z, pqx: 0, pqy: qy, pqz: 0, pqw: qw });
-    this.world.add(e, CarTelemetry, { state: this.physics.car_state(id) });
+    this.world.add(e, CarTelemetry, { state: this.physics.car_state(id), drive: this.physics.car_telemetry(id) });
     if (this.renderer) {
       const asset = await loadGltf(placeholderCarGlb());
       const wheels = WHEEL_NODES.map((n) => findNode(asset, n));
