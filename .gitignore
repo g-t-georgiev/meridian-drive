@@ -3,3 +3,6 @@ node_modules/
 out/
 *.log
 /target
+# Derived world data: rebuild with `bun run --filter @meridian/world-import area <area>` (see data/README.md)
+/data/osm/
+/data/world/
