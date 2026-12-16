@@ -62,6 +62,10 @@ jobs:
       - run: vp run --filter @meridian/physics build:wasm
       - name: WASM tests (incl. bit-for-bit match with native)
         run: vp run --filter @meridian/physics test:wasm
+      - name: A race ghost replays to the same physics state (game client on the WASM build)
+        run: vp test run apps/game/test/race-replay.test.ts
+        env:
+          REQUIRE_WASM: '1'
       - name: Vehicle FFI library (header must be up to date)
         run: |
           cargo build --locked -p vehicle-ffi --profile ffi

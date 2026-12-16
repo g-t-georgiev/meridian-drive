@@ -11,7 +11,9 @@ import type { AudioSink } from './audio/web-audio.ts';
 import type { ChaseCamera } from './chase-camera.ts';
 import type { HudControls } from './hud/hud-controls.ts';
 import type { HudSink } from './hud/hud-view.ts';
-import type { DriverControls } from './input.ts';
+import type { DriverControls, DriverInput } from './input.ts';
+import type { RaceDirector } from './race/director.ts';
+import type { RaceHudSink } from './race/race-hud.ts';
 import type { TerrainStreamer } from './terrain.ts';
 
 /** A car in the physics world: its id there. */
@@ -49,6 +51,16 @@ export interface Telemetry {
 }
 export const CarTelemetry = defineObject<Telemetry>('CarTelemetry');
 
+/**
+ * What a car's driver asks for this tick. `wire`, when set, is the exact 6-byte form to
+ * apply instead (a recorded race run: see race/ghost.ts); it's used for one tick.
+ */
+export interface CarInputState {
+  input: DriverInput;
+  wire?: Uint8Array;
+}
+export const CarInput = defineObject<CarInputState>('CarInput');
+
 /** Driven by the local player's controls. */
 export const PlayerControlled = defineTag('PlayerControlled');
 
@@ -76,5 +88,11 @@ export const HudService = token<HudSink>('hud');
 export const AudioService = token<{ bank: SoundBank; sink: AudioSink }>('audio');
 /** Mute and volume keys; absent when silent. */
 export const AudioControlsService = token<AudioControls>('audioControls');
+/** Races: courses, the current attempt, personal bests; absent when the world has none. */
+export const RaceService = token<RaceDirector>('race');
+/** Where the race HUD is drawn; absent when headless. */
+export const RaceHudService = token<RaceHudSink>('raceHud');
+/** Extra draw items systems add to the scene (race gates, the ghost car). */
+export const SceneService = token<Set<DrawItem>>('scene');
 /** Absent when running without a GPU (headless simulation). */
 export const RendererService = token<Renderer>('renderer');

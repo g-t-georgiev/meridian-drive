@@ -758,7 +758,8 @@ export class Renderer {
     d.set(m.baseColor, o + 32);
     d.set([m.emissive[0], m.emissive[1], m.emissive[2], 0], o + 36);
     d.set([m.metallic, m.roughness, m.clearcoat, m.clearcoatRoughness], o + 40);
-    d.set([m.normalScale ?? 1, m.occlusionStrength ?? 1, 0, 0], o + 44);
+    // z: how see-through (1 - opacity), so instances written before it existed stay opaque.
+    d.set([m.normalScale ?? 1, m.occlusionStrength ?? 1, 1 - Math.min(1, Math.max(0, m.opacity ?? 1)), 0], o + 44);
     d.set([center[0], center[1], center[2], radius], o + 48);
     new Uint32Array(d.buffer, (o + 52) * 4, 4).set([batch, 0, 0, 0]);
   }

@@ -10,6 +10,7 @@
  * Drive with W A S D or the arrow keys, Space for the handbrake, or a gamepad. T shows the
  * telemetry overlay; 1, 2, 3 step ABS, TCS and ESC through off / low / high. M mutes the
  * sound, - and = change its volume; sound starts with the first key press or click.
+ * R starts (or restarts) the world's race from content/races, C switches course, Esc leaves it.
  */
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
@@ -21,6 +22,9 @@ import { parseSoundBank } from './audio/bank.ts';
 import { WebAudioOutput } from './audio/web-audio.ts';
 import { Game } from './game.ts';
 import { HudView } from './hud/hud-view.ts';
+import { parseCourse, type Course } from './race/course.ts';
+import { defaultGhostStore } from './race/ghost-store.ts';
+import { RaceHudView } from './race/race-hud.ts';
 import { DriverControls, KeyboardSource } from './input.ts';
 import { HttpWorld, SyntheticWorld, type WorldSource } from './world-source.ts';
 
@@ -38,8 +42,22 @@ const status = document.querySelector<HTMLDivElement>('#status')!;
 const credit = document.querySelector<HTMLDivElement>('#credit')!;
 const params = new URLSearchParams(location.search);
 
+const area = params.get('world') ?? (import.meta.env.VITE_DEFAULT_WORLD || 'hollywood');
+
+/** Every race course in content/races, checked. */
+function loadCourses(): Course[] {
+  const files = import.meta.glob<unknown>('../../../content/races/**/*.json', { eager: true, import: 'default' });
+  return Object.entries(files).flatMap(([path, json]) => {
+    try {
+      return [parseCourse(json)];
+    } catch (e) {
+      console.warn(`Skipping ${path}:`, e);
+      return [];
+    }
+  });
+}
+
 async function loadWorld(): Promise<WorldSource> {
-  const area = params.get('world') ?? (import.meta.env.VITE_DEFAULT_WORLD || 'hollywood');
   if (area === 'test') return new SyntheticWorld();
   const world = await HttpWorld.load(
     new URL(`world/${encodeURIComponent(area)}/`, new URL(import.meta.env.BASE_URL, location.href)).href,
@@ -62,7 +80,14 @@ async function main(): Promise<void> {
   const controls = new DriverControls(keyboard);
   const hud = { view: new HudView(document), input: keyboard };
   const audio = startAudio(keyboard);
-  const game = await Game.create({ physics, world, controls, renderer, hud, audio });
+  const race = {
+    world: area,
+    courses: loadCourses(),
+    store: defaultGhostStore(),
+    hud: new RaceHudView(document),
+    input: keyboard,
+  };
+  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race });
   window.__game = game;
   credit.textContent = world.attribution;
 
@@ -93,7 +118,7 @@ async function main(): Promise<void> {
     status.textContent =
       `${world.name} · ${fps.toFixed(0)} fps\n` +
       `terrain ${t.full} full + ${t.loaded - t.full} coarse tiles${t.pending ? ` · ${t.pending} loading` : ''}\n` +
-      'W A S D / arrows drive · Space handbrake · T telemetry · 1 2 3 assists · M sound';
+      'W A S D / arrows drive · Space handbrake · T telemetry · 1 2 3 assists · M sound · R race';
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

@@ -54,6 +54,14 @@ export class TerrainStreamer {
   private readonly ready: { tx: number; tz: number; coarse: boolean; tile: TileData | null }[] = [];
   private readonly missing = new Set<string>();
   private pendingCount = 0;
+  private disposed = false;
+  /**
+   * Points (x, z pairs) kept loaded besides the cars: a race course's corridor, so that
+   * nothing loads or unloads while a car stays on it and a run replays exactly.
+   */
+  anchors = new Float32Array(0);
+  /** While set, the terrain system leaves this streamer alone (it's being set up). */
+  paused = false;
 
   constructor(physics: TerrainPhysics, source: WorldSource, renderer?: Renderer) {
     this.physics = physics;
@@ -83,6 +91,13 @@ export class TerrainStreamer {
    * tiles it applied.
    */
   async update(points: Float32Array): Promise<number> {
+    if (this.disposed) return 0;
+    if (this.anchors.length) {
+      const all = new Float32Array(points.length + this.anchors.length);
+      all.set(this.anchors);
+      all.set(points, this.anchors.length);
+      points = all;
+    }
     const plan = this.physics.terrain_plan(points, this.near, this.far);
     for (let i = 0; i < plan.length; i += 3) {
       const [op, tx, tz] = [plan[i], plan[i + 1], plan[i + 2]];
@@ -145,10 +160,25 @@ export class TerrainStreamer {
     this.fetching.delete(key);
   }
 
-  /** Puts arrived tiles into physics and the renderer, in arrival order. */
+  /** Drops every tile; the streamer does nothing more (its physics world is going away). */
+  dispose(): void {
+    this.disposed = true;
+    for (const t of this.tiles.values()) {
+      t.item.model.destroy();
+      t.contentItem?.model.destroy();
+    }
+    this.tiles.clear();
+    this.ready.length = 0;
+  }
+
+  /**
+   * Puts arrived tiles into physics and the renderer, ordered by tile (not by arrival), so
+   * the same tiles always enter the physics world in the same order.
+   */
   private async apply(): Promise<number> {
     let applied = 0;
-    while (this.ready.length) {
+    while (this.ready.length && !this.disposed) {
+      this.ready.sort((a, b) => a.tz - b.tz || a.tx - b.tx || Number(a.coarse) - Number(b.coarse));
       const { tx, tz, coarse, tile } = this.ready.shift()!;
       const key = `${tx}_${tz}`;
       if (!tile) {
@@ -167,6 +197,11 @@ export class TerrainStreamer {
         if (content.glb) contentItem = await this.model(content.glb);
       }
       const item = await this.mesh(tx, tz, heights, res, content.groundPng);
+      if (this.disposed) {
+        item.model.destroy();
+        if (contentItem !== old?.contentItem) contentItem?.model.destroy();
+        break;
+      }
       old?.item.model.destroy();
       this.tiles.set(key, { coarse, item, content, contentItem });
       applied++;

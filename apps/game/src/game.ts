@@ -3,8 +3,8 @@
  * fixed 120 Hz scheduler, and a frame loop that renders between ticks. `Game.create` loads
  * the world around the spawn point before the car is placed, so it lands on ground.
  */
-import { Scheduler, Services, World, type Entity } from '@meridian/ecs';
-import type { Physics, PhysicsModule } from '@meridian/physics';
+import { indexOf, Scheduler, Services, World, type Entity } from '@meridian/ecs';
+import type { AssistLevel, Physics, PhysicsModule } from '@meridian/physics';
 import { findNode, loadGltf, placeholderCarGlb, Renderer, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
 import { ChaseCamera } from './chase-camera.ts';
 import {
@@ -12,6 +12,7 @@ import {
   AudioService,
   CameraService,
   CarBody,
+  CarInput,
   CarModel,
   CarTelemetry,
   ControlsService,
@@ -20,7 +21,10 @@ import {
   PhysicsService,
   PlayerControlled,
   Pose,
+  RaceHudService,
+  RaceService,
   RendererService,
+  SceneService,
   TerrainService,
 } from './components.ts';
 import { AudioControls, type VolumeState } from './audio/audio-controls.ts';
@@ -29,8 +33,14 @@ import type { AudioSink } from './audio/web-audio.ts';
 import type { DriverControls, InputSource } from './input.ts';
 import { HudControls } from './hud/hud-controls.ts';
 import type { HudSink } from './hud/hud-view.ts';
+import type { Course } from './race/course.ts';
+import { RaceDirector, type RaceHost } from './race/director.ts';
+import type { GhostStore } from './race/ghost-store.ts';
+import type { RaceHudSink } from './race/race-hud.ts';
+import { GhostRenderSystem, RaceControlsSystem, RaceHudSystem, RaceInputSystem, RaceSystem } from './race/systems.ts';
 import {
   AudioSystem,
+  CarInputSystem,
   ChaseCameraSystem,
   CarRenderSystem,
   HudSystem,
@@ -61,17 +71,28 @@ export interface GameOptions {
     volume: VolumeState;
     onVolume?: (v: VolumeState) => void;
   };
+  /** Races: this world's name and courses, where personal bests are kept, the race HUD and keys. */
+  race?: { world: string; courses: Course[]; store: GhostStore; hud?: RaceHudSink; input?: InputSource };
 }
 
-export class Game {
+const NEUTRAL = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shift: 0 };
+
+export class Game implements RaceHost {
   readonly world = new World();
   readonly services = new Services();
   readonly scheduler: Scheduler;
-  readonly physics: Physics;
-  readonly terrain: TerrainStreamer;
+  /** The physics world; a race starts each attempt in a fresh one (`setupRace`). */
+  physics: Physics;
+  terrain: TerrainStreamer;
+  readonly tickRate: number;
+  carSpec = '';
+  /** Draw items systems add (race gates, the ghost car). */
+  readonly scene = new Set<DrawItem>();
+  race?: RaceDirector;
+  private readonly module: PhysicsModule;
   readonly camera = new ChaseCamera();
   readonly source: WorldSource;
-  private readonly renderer?: Renderer;
+  readonly renderer?: Renderer;
   private readonly cameraSystem = new ChaseCameraSystem();
   readonly hudSystem = new HudSystem();
   readonly audioSystem = new AudioSystem();
@@ -81,6 +102,8 @@ export class Game {
   private constructor(options: GameOptions) {
     this.source = options.world;
     this.renderer = options.renderer;
+    this.module = options.physics;
+    this.tickRate = options.physics.Physics.tick_rate();
     this.physics = new options.physics.Physics();
     this.terrain = new TerrainStreamer(this.physics, options.world, options.renderer);
     this.camera.ground = (x, z) => {
@@ -91,7 +114,8 @@ export class Game {
       .provide(PhysicsService, this.physics)
       .provide(ControlsService, options.controls)
       .provide(TerrainService, this.terrain)
-      .provide(CameraService, this.camera);
+      .provide(CameraService, this.camera)
+      .provide(SceneService, this.scene);
     if (options.renderer) this.services.provide(RendererService, options.renderer);
     if (options.hud)
       this.services
@@ -104,29 +128,37 @@ export class Game {
         .provide(AudioService, { bank: options.audio.bank, sink: options.audio.sink })
         .provide(AudioControlsService, controls);
     }
-    this.scheduler = new Scheduler(this.world, this.services, { tickRate: options.physics.Physics.tick_rate() });
+    if (options.race) {
+      this.race = new RaceDirector(this, options.race.store, options.race.world, options.race.courses);
+      this.services.provide(RaceService, this.race);
+      if (options.race.hud) this.services.provide(RaceHudService, options.race.hud);
+    }
+    this.scheduler = new Scheduler(this.world, this.services, { tickRate: this.tickRate });
     this.scheduler.add(
       new PlayerInputSystem(),
+      new RaceInputSystem(),
+      new CarInputSystem(),
       new PhysicsSystem(),
+      new RaceSystem(),
+      new GhostRenderSystem(),
       new TerrainSystem(),
       new CarRenderSystem(),
       this.cameraSystem,
       this.audioSystem,
       this.hudSystem,
+      new RaceHudSystem(),
     );
+    if (options.race?.input) this.scheduler.add(new RaceControlsSystem(options.race.input));
   }
 
   static async create(options: GameOptions): Promise<Game> {
     const game = new Game(options);
+    game.carSpec = options.carSpec ?? options.physics.sample_car_json();
     const spawn = options.world.spawn();
     await game.terrain.loadAround(new Float32Array([spawn.position[0], spawn.position[2]]));
     const ground = game.physics.ground_height(spawn.position[0], spawn.position[2]);
     const y = (Number.isNaN(ground) ? spawn.position[1] : ground) + 0.7;
-    game.player = await game.spawnCar(
-      options.carSpec ?? options.physics.sample_car_json(),
-      [spawn.position[0], y, spawn.position[2]],
-      spawn.yaw,
-    );
+    game.player = await game.spawnCar(game.carSpec, [spawn.position[0], y, spawn.position[2]], spawn.yaw);
     game.world.add(game.player, PlayerControlled);
     return game;
   }
@@ -140,6 +172,7 @@ export class Game {
     this.world.add(e, CarBody, { id });
     this.world.add(e, Pose, { ...pose, px: pose.x, py: pose.y, pz: pose.z, pqx: 0, pqy: qy, pqz: 0, pqw: qw });
     this.world.add(e, CarTelemetry, { state: this.physics.car_state(id), drive: this.physics.car_telemetry(id) });
+    this.world.add(e, CarInput, { input: { ...NEUTRAL } });
     if (this.renderer) {
       const asset = await loadGltf(placeholderCarGlb());
       const wheels = WHEEL_NODES.map((n) => findNode(asset, n));
@@ -154,6 +187,58 @@ export class Game {
       });
     }
     return e;
+  }
+
+  async setupRace(points: [number, number][], x: number, z: number, yaw: number): Promise<void> {
+    const anchors = new Float32Array(points.flat());
+    // A fresh world: no history (bodies, contacts, tiles loaded on the way) leaks into the run.
+    const physics = new this.module.Physics();
+    const terrain = new TerrainStreamer(physics, this.source, this.renderer);
+    terrain.anchors = anchors;
+    terrain.paused = true;
+    try {
+      await terrain.loadAround(new Float32Array(0));
+    } catch (e) {
+      terrain.dispose();
+      physics.free();
+      throw e;
+    }
+    const old = { physics: this.physics, terrain: this.terrain };
+    this.physics = physics;
+    this.terrain = terrain;
+    this.services.replace(PhysicsService, physics).replace(TerrainService, terrain);
+    // The player's car, moved into the new world with its assists.
+    const telemetry = this.world.get(this.player, CarTelemetry)!;
+    const [abs, tcs, esc] = [telemetry.drive[2], telemetry.drive[3], telemetry.drive[4]] as AssistLevel[];
+    const ground = physics.ground_height(x, z);
+    const y = (Number.isNaN(ground) ? 0 : ground) + 0.7;
+    const id = physics.spawn_car(this.carSpec, x, y, z, yaw);
+    physics.set_assists(id, abs, tcs, esc);
+    const i = indexOf(this.player);
+    this.world.store(CarBody).id[i] = id;
+    const [qy, qw] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
+    const p = this.world.store(Pose);
+    [p.x[i], p.y[i], p.z[i], p.qx[i], p.qy[i], p.qz[i], p.qw[i]] = [x, y, z, 0, qy, 0, qw];
+    [p.px[i], p.py[i], p.pz[i], p.pqx[i], p.pqy[i], p.pqz[i], p.pqw[i]] = [x, y, z, 0, qy, 0, qw];
+    telemetry.state = physics.car_state(id);
+    telemetry.drive = physics.car_telemetry(id);
+    this.world.get(this.player, CarInput)!.input = { ...NEUTRAL };
+    terrain.paused = false;
+    old.terrain.dispose();
+    old.physics.free();
+  }
+
+  endRace(): void {
+    this.terrain.anchors = new Float32Array(0);
+  }
+
+  groundHeight(x: number, z: number): number {
+    const h = this.physics.ground_height(x, z);
+    return Number.isNaN(h) ? 0 : h;
+  }
+
+  stateHash(): string {
+    return this.physics.state_hash();
   }
 
   /** The player car's speed (m/s), rpm and gear. */
@@ -176,6 +261,6 @@ export class Game {
 
   /** Draws the current frame into `target`. */
   render(target: GPUTexture): void {
-    this.renderer?.render(target, this.camera, [...this.terrain.drawItems(), ...this.cars]);
+    this.renderer?.render(target, this.camera, [...this.terrain.drawItems(), ...this.cars, ...this.scene]);
   }
 }
