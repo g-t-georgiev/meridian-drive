@@ -4,6 +4,7 @@
  * Both hand out tiles in the importer's format (`TileData`) and a spawn point on a road.
  */
 import type { GraphFile, TileData, WorldManifest } from '@meridian/world-import';
+import { RoadNetwork } from './world/road-network.ts';
 
 /** Importer constants (packages/world-import: TILE_SIZE, HEIGHT_RES). */
 export const TILE_SIZE = 256;
@@ -26,6 +27,8 @@ export interface WorldSource {
   tile(tx: number, tz: number): Promise<TileData | null>;
   /** Where the player starts. */
   spawn(): Spawn;
+  /** The road graph with solved heights (clearance rules applied). */
+  readonly roads: RoadNetwork;
 }
 
 /** Point `t` (0..1) of the way along a polyline, and its direction. */
@@ -55,6 +58,7 @@ export class HttpWorld implements WorldSource {
   private readonly base: string;
   private readonly graph: GraphFile;
   private readonly known: Set<string>;
+  readonly roads: RoadNetwork;
 
   private constructor(base: string, manifest: WorldManifest, graph: GraphFile) {
     this.base = base;
@@ -62,6 +66,7 @@ export class HttpWorld implements WorldSource {
     this.attribution = manifest.source.attribution;
     this.graph = graph;
     this.known = new Set(manifest.tiles.map((t) => t.key));
+    this.roads = RoadNetwork.fromGraph(graph);
   }
 
   static async load(base: string): Promise<HttpWorld> {
@@ -110,9 +115,28 @@ export class SyntheticWorld implements WorldSource {
   readonly name = 'Test ground';
   readonly attribution = 'Generated terrain';
   readonly extent: number;
+  readonly roads: RoadNetwork;
 
   constructor(extent = 6) {
     this.extent = extent;
+    const z0 = -extent * TILE_SIZE;
+    const points: [number, number, number][] = [];
+    for (let z = z0; z <= -z0; z += 64) points.push([0, SyntheticWorld.height(0, z), z]);
+    this.roads = new RoadNetwork([
+      {
+        id: 'synthetic:0',
+        roadClass: 'secondary',
+        lanesForward: 2,
+        lanesBackward: 2,
+        laneWidth: 3.5,
+        bridge: false,
+        tunnel: false,
+        layer: 0,
+        from: 'a',
+        to: 'b',
+        points,
+      },
+    ]);
   }
 
   /** Ground height at (x, z). */
@@ -132,7 +156,7 @@ export class SyntheticWorld implements WorldSource {
       for (let i = 0; i < HEIGHT_RES; i++)
         heights.push(SyntheticWorld.height(tx * TILE_SIZE + i * step, tz * TILE_SIZE + j * step));
     const roads: TileData['roads'] =
-      tx === 0 || tx === -1
+      tx === 0
         ? [
             {
               edge: 'synthetic:0',

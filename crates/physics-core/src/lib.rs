@@ -33,6 +33,8 @@ pub struct Simulation {
     scratch: Vec<AppliedForce>,
     /// Loaded terrain tiles, in key order.
     terrain: BTreeMap<TileKey, (Lod, ColliderHandle)>,
+    /// Static meshes that belong to a tile (roads, bridge decks, building walls).
+    tile_meshes: BTreeMap<TileKey, Vec<ColliderHandle>>,
 }
 
 impl Default for Simulation {
@@ -83,6 +85,7 @@ impl Simulation {
             weather: Weather::default(),
             scratch: Vec::with_capacity(8),
             terrain: BTreeMap::new(),
+            tile_meshes: BTreeMap::new(),
         }
     }
 
@@ -148,6 +151,43 @@ impl Simulation {
         Ok(())
     }
 
+    /// Adds a static triangle mesh that belongs to tile `key` (its roads, bridge decks or
+    /// building walls), with one surface type. It stays until `remove_tile_meshes(key)`,
+    /// independent of the tile's heightfield and its level of detail.
+    pub fn add_tile_mesh(
+        &mut self,
+        key: TileKey,
+        vertices: &[f32],
+        indices: &[u32],
+        surface: Surface,
+    ) -> Result<(), String> {
+        if !vertices.len().is_multiple_of(3) || !indices.len().is_multiple_of(3) || indices.is_empty() {
+            return Err("a tile mesh needs whole triangles".into());
+        }
+        let n = (vertices.len() / 3) as u32;
+        if indices.iter().any(|&i| i >= n) || vertices.iter().any(|v| !v.is_finite()) {
+            return Err("tile mesh index out of range or non-finite vertex".into());
+        }
+        let verts = vertices.as_chunks::<3>().0.iter().map(|c| Vector::new(c[0], c[1], c[2])).collect();
+        let tris = indices.as_chunks::<3>().0.to_vec();
+        let collider = ColliderBuilder::trimesh(verts, tris)
+            .map_err(|e| format!("{e:?}"))?
+            .friction(0.8)
+            .user_data(surface as u128);
+        let handle = self.world.insert_collider(collider, None);
+        self.tile_meshes.entry(key).or_default().push(handle);
+        Ok(())
+    }
+
+    /// Removes every mesh added to tile `key`; returns how many there were.
+    pub fn remove_tile_meshes(&mut self, key: TileKey) -> usize {
+        let handles = self.tile_meshes.remove(&key).unwrap_or_default();
+        for &h in &handles {
+            self.world.remove_collider(h);
+        }
+        handles.len()
+    }
+
     /// Unloads a terrain tile; false if it wasn't loaded.
     pub fn remove_terrain_tile(&mut self, key: TileKey) -> bool {
         match self.terrain.remove(&key) {
@@ -197,6 +237,7 @@ impl Simulation {
             match lod {
                 None => {
                     self.remove_terrain_tile(key);
+                    self.remove_tile_meshes(key);
                     report.unloaded += 1;
                 }
                 Some(lod) => {

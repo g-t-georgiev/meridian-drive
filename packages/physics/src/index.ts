@@ -42,6 +42,9 @@ export interface Physics {
   /** Terrain tile as a heightfield: res x res heights, row-major from the tile's -x, -z corner. */
   add_terrain_tile(tx: number, tz: number, heights: Float32Array, res: number, coarse: boolean, surface: Surface): void;
   remove_terrain_tile(tx: number, tz: number): boolean;
+  /** Static mesh owned by a tile (roads, decks, walls): world-space xyz triples and triangle indices. */
+  add_tile_mesh(tx: number, tz: number, vertices: Float32Array, indices: Uint32Array, surface: Surface): void;
+  remove_tile_meshes(tx: number, tz: number): number;
   /** Streaming plan for car positions (x0, z0, x1, z1, ...): triples (op, tx, tz), op 0 unload, 1 full, 2 coarse. */
   terrain_plan(xz: Float32Array, near: number, far: number): Int32Array;
   /** Static ground height under (x, z), NaN where there is none. */

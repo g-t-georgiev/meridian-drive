@@ -25,6 +25,15 @@ Controls: W A S D or the arrow keys, Space for the handbrake. Hold brake when st
 | `ChaseCameraSystem` | `src/systems.ts`, `src/chase-camera.ts` | Each frame: follows the car with a heading lag and speed pull-back, kept above the ground.                                                             |
 | World sources       | `src/world-source.ts`                   | `HttpWorld` (importer files) or `SyntheticWorld` (generated). The spawn is the middle of the main road nearest the origin.                             |
 
-The terrain is drawn with the same triangles as the physics heightfield, so the wheels sit on what you see. Until roads get their own colliders, the ground is asphalt everywhere.
+The terrain is drawn with the same triangles as the physics heightfield, so the wheels sit on what you see. Off-road ground is grass to the physics.
+
+## The world on a tile
+
+When a tile first loads, `src/world/tile-content.ts` builds what stands on it, once, for both the renderer and the physics:
+
+- **Roads** (`roads.ts`): carriageways from the road graph's lanes and widths, lane markings (double yellow between directions, dashed white between lanes, white edge lines on bigger roads), each a few centimetres above the terrain. They are asphalt colliders, so the car drives on the road it sees.
+- **Elevated roads** (`road-network.ts`): a bridge deck keeps at least 5 m of headroom over every road it crosses on a lower layer, plus 0.9 m of deck. The solver raises the deck there and eases it back to its fixed ends at no more than the road class's grade (6 % motorway, 8 % primary/secondary, 12 % otherwise). A crossing it can't clear that way is listed in `roads.clashes` for the editor. Decks get edges, barriers and pillars, all concrete colliders. Tunnels aren't drawn yet.
+- **Buildings** (`buildings.ts`): footprints extruded from just below the ground to their height with a flat roof, one of six plain materials picked from the building's kind and id. Walls are colliders.
+- **Ground colour** (`terrain-texture.ts`): one texel per 4 m cell, dry grass on the flat, scrub on slopes, dirt where it's steep, and the land-use areas (parks, lawns, parking, water) painted over it.
 
 `bun run --filter @meridian/game smoke` builds the game and drives it in headless Chromium for 4 seconds of simulation. It uses SwiftShader as on CI; `SMOKE_GPU=1` uses the machine's GPU instead.

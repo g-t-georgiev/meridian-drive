@@ -62,6 +62,26 @@ impl Physics {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// Adds a static mesh (roads, bridge decks, walls) to tile (tx, tz): `vertices` as
+    /// x, y, z triples in world metres, `indices` as triangles. It stays until
+    /// `remove_tile_meshes` for that tile.
+    pub fn add_tile_mesh(
+        &mut self,
+        tx: i32,
+        tz: i32,
+        vertices: &[f32],
+        indices: &[u32],
+        surface: u8,
+    ) -> Result<(), JsError> {
+        self.sim
+            .add_tile_mesh(TileKey::new(tx, tz), vertices, indices, Surface::from_id(surface))
+            .map_err(|e| JsError::new(&e))
+    }
+
+    pub fn remove_tile_meshes(&mut self, tx: i32, tz: i32) -> usize {
+        self.sim.remove_tile_meshes(TileKey::new(tx, tz))
+    }
+
     pub fn remove_terrain_tile(&mut self, tx: i32, tz: i32) -> bool {
         self.sim.remove_terrain_tile(TileKey::new(tx, tz))
     }
