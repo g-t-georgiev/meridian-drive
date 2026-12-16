@@ -1,10 +1,12 @@
 // Builds the game, opens it in headless Chromium with WebGPU on SwiftShader on the
 // generated test world (no imported data needed), holds the throttle for four seconds of
 // simulation time and checks that the car drives forward on the streamed terrain, frames
-// render and nothing logs an error.
+// render and nothing logs an error. Then opens it again on the phone tier (`quality=low`) and
+// checks the tier's settings and its draw-call budget, and that the touch controls show.
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build, preview } from 'vite-plus';
+import { PERF_BUDGETS } from '../../../packages/perf/src/budgets.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 await build({ root, logLevel: 'error' });
@@ -58,6 +60,32 @@ try {
   if (!(end.speed > 5)) throw new Error(`the car didn't get going: ${end.speed} m/s`);
   if (!(moved > 5)) throw new Error(`the car didn't move: ${moved} m`);
   if (end.tiles.full !== 9) throw new Error(`expected 9 full-resolution terrain tiles, got ${end.tiles.full}`);
+
+  // Draw calls against the tier's budget (desktop tiers first, on this page).
+  const medium = await page.evaluate(() => window.__game!.renderer!.stats.drawCalls);
+  if (medium > PERF_BUDGETS.medium.drawCalls)
+    throw new Error(`${medium} draw calls, over the medium tier's ${PERF_BUDGETS.medium.drawCalls}`);
+
+  // The phone tier.
+  await page.goto(`${url}?world=test&offscreen&quality=low`);
+  await page.waitForFunction(() => (window.__game && window.__frames > 5) || window.__error, null, { timeout: 90_000 });
+  const low = await page.evaluate(() => ({
+    error: window.__error,
+    samples: window.__game!.renderer!.sampleCount,
+    drawCalls: window.__game!.renderer!.stats.drawCalls,
+    far: window.__game!.terrain.far,
+    touchButtons: document.querySelectorAll('.touch button').length,
+  }));
+  console.log(
+    `low tier: msaa ${low.samples}, draw calls ${low.drawCalls} (budget ${PERF_BUDGETS.low.drawCalls}), ` +
+      `terrain far ${low.far}, touch buttons ${low.touchButtons}`,
+  );
+  if (low.error) throw new Error(`the low tier failed to start: ${low.error}`);
+  if (low.samples !== 1 || low.far !== 2) throw new Error('the low tier settings were not applied');
+  if (low.drawCalls > PERF_BUDGETS.low.drawCalls)
+    throw new Error(`${low.drawCalls} draw calls, over the low tier's ${PERF_BUDGETS.low.drawCalls}`);
+  if (low.touchButtons < 5) throw new Error('the touch controls are missing on the low tier');
+  if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
 } catch (e) {
   failed = true;
   console.error(e);

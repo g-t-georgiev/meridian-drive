@@ -66,6 +66,8 @@ jobs:
           mkdir -p apps/game/dist/world
           tar -xzf "$RUNNER_TEMP/$WORLD_ASSET" -C apps/game/dist/world
           test -f apps/game/dist/world/hollywood/manifest.json
+      - name: First download within its 50 MB budget (game build plus the world's first load)
+        run: vp run --filter @meridian/game budget
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

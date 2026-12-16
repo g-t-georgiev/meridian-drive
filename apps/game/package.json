@@ -9,10 +9,12 @@
     "build": "vp build",
     "preview": "vp preview",
     "typecheck": "tsc -p .",
-    "smoke": "node scripts/smoke.ts"
+    "smoke": "node scripts/smoke.ts",
+    "budget": "node scripts/download-budget.ts"
   },
   "dependencies": {
     "@meridian/ecs": "workspace:*",
+    "@meridian/perf": "workspace:*",
     "@meridian/physics": "workspace:*",
     "@meridian/render": "workspace:*",
     "@meridian/world-import": "workspace:*",

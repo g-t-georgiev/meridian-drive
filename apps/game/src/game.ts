@@ -72,6 +72,8 @@ export interface GameOptions {
     volume: VolumeState;
     onVolume?: (v: VolumeState) => void;
   };
+  /** Quality settings the simulation side needs (terrain reach, car detail distances). */
+  quality?: { terrainFar: number; carLodScale: number };
   /** Races: this world's name and courses, where personal bests are kept, the race HUD and keys. */
   race?: { world: string; courses: Course[]; store: GhostStore; hud?: RaceHudSink; input?: InputSource };
 }
@@ -91,6 +93,7 @@ export class Game implements RaceHost {
   readonly scene = new Set<DrawItem>();
   race?: RaceDirector;
   private readonly module: PhysicsModule;
+  private readonly carLodScale: number;
   readonly camera = new ChaseCamera();
   readonly source: WorldSource;
   readonly renderer?: Renderer;
@@ -107,6 +110,8 @@ export class Game implements RaceHost {
     this.tickRate = options.physics.Physics.tick_rate();
     this.physics = new options.physics.Physics();
     this.terrain = new TerrainStreamer(this.physics, options.world, options.renderer);
+    if (options.quality) this.terrain.far = options.quality.terrainFar;
+    this.carLodScale = options.quality?.carLodScale ?? 1;
     this.camera.ground = (x, z) => {
       const h = this.physics.ground_height(x, z);
       return Number.isNaN(h) ? -Infinity : h;
@@ -189,7 +194,7 @@ export class Game implements RaceHost {
         wheels,
         restRotation: wheels.map((w): Quat => (w >= 0 ? [...asset.nodes[w].rotation] : [0, 0, 0, 1])),
         restTranslation: wheels.map((w): Vec3 => (w >= 0 ? [...asset.nodes[w].translation] : [0, 0, 0])),
-        lods: models.length > 1 ? { models, distances: glbs.distances } : undefined,
+        lods: models.length > 1 ? { models, distances: glbs.distances.map((d) => d * this.carLodScale) } : undefined,
       });
     }
     return e;
@@ -200,6 +205,8 @@ export class Game implements RaceHost {
     // A fresh world: no history (bodies, contacts, tiles loaded on the way) leaks into the run.
     const physics = new this.module.Physics();
     const terrain = new TerrainStreamer(physics, this.source, this.renderer);
+    terrain.near = this.terrain.near;
+    terrain.far = this.terrain.far;
     terrain.anchors = anchors;
     terrain.paused = true;
     try {

@@ -86,3 +86,42 @@ export function nextResolutionScale(scale: number, gpuMs: number, budget: PerfBu
   if (gpuMs < budget.gpuMs * 0.85) return Math.min(1, scale * 1.02);
   return scale;
 }
+
+/**
+ * The first download: everything a player fetches before driving (the game build plus the
+ * world data around the spawn point), on the slowest tier's connection. 50 MB.
+ */
+export const FIRST_DOWNLOAD_BUDGET_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Holds a capped frame rate by scaling the render resolution: when rendered frames come
+ * further apart than the tier's frame time (the device can't keep up), the scale steps
+ * down 5 % (to the tier's floor); after a second of frames on time, it steps back up 2 %.
+ * Fed the interval between rendered frames, so it works without GPU timestamps.
+ */
+export class FrameRateGovernor {
+  scale = 1;
+  private readonly budget: PerfBudget;
+  private mean: number;
+  private onTime = 0;
+
+  constructor(budget: PerfBudget) {
+    this.budget = budget;
+    this.mean = budget.frameMs;
+  }
+
+  /** The interval (ms) since the last rendered frame; returns the scale to render at. */
+  update(intervalMs: number): number {
+    if (!this.budget.dynamicResolution) return 1;
+    this.mean = this.mean * 0.9 + Math.min(intervalMs, 250) * 0.1;
+    if (this.mean > this.budget.frameMs * 1.15) {
+      this.scale = Math.max(this.budget.minScale, this.scale * 0.95);
+      this.mean = this.budget.frameMs;
+      this.onTime = 0;
+    } else if (this.mean < this.budget.frameMs * 1.05 && (this.onTime += intervalMs) > 1000) {
+      this.scale = Math.min(1, this.scale * 1.02);
+      this.onTime = 0;
+    }
+    return this.scale;
+  }
+}

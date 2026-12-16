@@ -26,3 +26,44 @@ Open the sandbox with `?perf` (and `?tier=medium` or `?tier=low` to judge agains
 - estimated GPU memory (buffers and textures, from their descriptors).
 
 Physics shows `n/a` in the renderer sandbox, which doesn't step the simulation. The game client passes its measured step time in `PerfSample.physicsMs`.
+
+## Quality tiers in the game
+
+The game picks a tier when it starts. `?quality=high|medium|low` sets it outright. Otherwise a phone or tablet gets **low** (a touch screen is the only pointer, `(pointer: coarse)` without `(any-pointer: fine)`), and everything else gets **medium**. **High** is only used on request until data from real devices says which ones can hold it. The settings are in [`apps/game/src/quality.ts`](../apps/game/src/quality.ts):
+
+| Tier   | MSAA | Pixel ratio cap | Frame rate                    | Terrain ring    | Shadows                  | Car detail distances |
+| ------ | ---- | --------------- | ----------------------------- | --------------- | ------------------------ | -------------------- |
+| High   | 4×   | 2               | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1.5                |
+| Medium | 4×   | 1.5             | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1                  |
+| Low    | off  | 1               | capped at 30 fps, dynamic res | 2 tiles (5 × 5) | 2 cascades, 1024², 90 m  | × 0.5                |
+
+On the low tier, the drawing buffer is first capped at the tier's pixel count (1280 × 720). Then `FrameRateGovernor` ([`packages/perf/src/budgets.ts`](../packages/perf/src/budgets.ts)) holds the 30 fps cap. When rendered frames come further apart than 33 ms, it renders 5 % fewer pixels per axis, down to 0.6×. After a second of frames on time, it steps back up 2 %. It works from the interval between frames, so it needs no GPU timestamps, which most phones don't expose. The status line shows the tier and the resolution being rendered.
+
+## Touch controls
+
+On the low tier (or with `?touch`), on-screen buttons appear:
+
+- bottom left: steer ◀ ▶;
+- bottom right: brake and go, with the handbrake above them;
+- top right: race and data (telemetry).
+
+They press the same keys the keyboard does, so the driver controls' ramps, the HUD and the race keys work unchanged. Several fingers work at once, and sliding a finger from ◀ to ▶ follows it. On screens narrower than 480 px, the buttons shrink, and the speed readout moves up, clear of the pedals.
+
+## First download: 50 MB
+
+A player's first download is the game build plus the world data fetched before the first drive: the manifest, the road graph and the terrain tiles around the spawn point. The budget is `FIRST_DOWNLOAD_BUDGET_BYTES`, 50 MB. `vp run --filter @meridian/game budget` checks a build ([`apps/game/scripts/download-budget.ts`](../apps/game/scripts/download-budget.ts)). The spawn point isn't known there, so it counts the 49 largest tiles (the 7 × 7 ring) as an upper bound.
+
+Today, measured on 17 December 2026:
+
+| Part                                             | Raw     | gzip   |
+| ------------------------------------------------ | ------- | ------ |
+| Game build (JS, physics WASM, HTML)              | 2.5 MB  | 0.9 MB |
+| Hollywood first load (manifest, graph, 49 tiles) | 3.4 MB  | 0.9 MB |
+| **First download**                               | 5.9 MB  | 1.8 MB |
+| The whole Hollywood world, for comparison        | 13.0 MB |        |
+
+## Checks in CI
+
+- **Download budget:** CI's render smoke job checks the game build. The Pages workflow checks the build plus the Hollywood world before it publishes, so a preview over budget isn't deployed.
+- **Draw calls and tier settings:** the game smoke test drives on the medium tier and checks its draw calls against the medium budget (1,500). It then opens the game with `?quality=low` and checks that MSAA is off, the terrain ring is 2, draw calls are within the low budget (600) and the touch controls are present.
+- Frame times aren't checked in CI. The runners render in software (SwiftShader), so their timings say nothing about real devices. Frame times are judged on devices with the `?perf` overlay.
