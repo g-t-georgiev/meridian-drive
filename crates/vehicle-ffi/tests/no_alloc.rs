@@ -1,17 +1,26 @@
 //! A step allocates nothing: queries, contacts, step and telemetry run under a counting
-//! allocator.
+//! allocator. Only this test's own thread is counted: the test harness's other threads may
+//! allocate at any time (output capture, timers), which made a process-wide count flaky.
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 use meridian_vehicle::reference::{DT, SAMPLE_CAR};
 use meridian_vehicle::*;
 
 struct Counting;
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    // `const` init: reading it never allocates, so it is safe inside the allocator.
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+fn allocations() -> usize {
+    ALLOCATIONS.with(Cell::get)
+}
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::SeqCst);
+        let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
         unsafe { System.alloc(layout) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
@@ -40,7 +49,7 @@ fn stepping_allocates_nothing() {
     let mut r = MvStepResult { size: size_of::<MvStepResult>() as u32, ..Default::default() };
     let mut tel = MvTelemetry { size: size_of::<MvTelemetry>() as u32, ..Default::default() };
     let mut wheels = [MvWheelTelemetry { size: size_of::<MvWheelTelemetry>() as u32, ..Default::default() }; 4];
-    let before = ALLOCATIONS.load(Ordering::SeqCst);
+    let before = allocations();
     for _ in 0..100 {
         let mut n = 0;
         unsafe {
@@ -57,6 +66,6 @@ fn stepping_allocates_nothing() {
             assert_eq!(mv_vehicle_telemetry(h, &mut tel, wheels.as_mut_ptr(), 4), MV_OK);
         }
     }
-    assert_eq!(ALLOCATIONS.load(Ordering::SeqCst), before, "a step allocated");
+    assert_eq!(allocations(), before, "a step allocated");
     unsafe { mv_vehicle_destroy(h) };
 }
