@@ -31,6 +31,8 @@ function worldData(): Plugin {
 }
 
 export default defineConfig({
+  // GitHub Pages serves the preview under /<repo>/ (the Pages workflow sets GAME_BASE).
+  base: process.env.GAME_BASE ?? '/',
   build: { target: 'es2023' },
   server: { port: 5190 },
   plugins: [worldData()],
