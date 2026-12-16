@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 
 /// Ground surface under a wheel. Colliders carry this id; the world importer and editor
 /// assign it from OSM surface tags and painted zones.
+///
+/// The numeric ids are a stable, public contract: the C ABI (`MV_SURFACE_*`), saved worlds
+/// and the Unreal plugin use them. NEVER renumber or reuse a value; only append new ones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[repr(u8)]

@@ -5,12 +5,13 @@
  *
  * Version 1 files called the field `format` and used array positions as road and junction
  * ids. Version 2 has stable ids (see graph.ts). Version 3 adds the datasets used, with
- * their licences, to the manifests (`source.datasets`, see provenance.ts).
+ * their licences, to the manifests (`source.datasets`, see provenance.ts). Version 4 moves the
+ * Unreal export to the project-wide axis convention of crates/coords (X south, Y west).
  */
 import { compareEdgeIds, edgeId, junctionId } from './graph.ts';
 import { attributionFor, type DatasetId } from './provenance.ts';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export type SchemaKind = 'manifest' | 'graph' | 'tile' | 'ue-manifest';
 
@@ -85,15 +86,19 @@ const addUeDatasets: Migration = (doc) => ({
   datasets: attributionFor(v2Datasets(doc.attribution)).datasets,
 });
 
+const rejectUeV3: Migration = () => {
+  throw new SchemaError('Unreal export schema 3 used X east / Y south axes: re-export the world with --ue');
+};
+
 const rejectTileV1: Migration = () => {
   throw new SchemaError('tile schema 1 refers to roads by array position, which no longer exists: re-import the world');
 };
 
 export const MIGRATIONS: Record<SchemaKind, Record<number, Migration>> = {
-  manifest: { 1: renameFormat, 2: addDatasets },
-  'ue-manifest': { 1: renameFormat, 2: addUeDatasets },
-  graph: { 1: migrateGraphV1, 2: bump(3) },
-  tile: { 1: rejectTileV1, 2: bump(3) },
+  manifest: { 1: renameFormat, 2: addDatasets, 3: bump(4) },
+  'ue-manifest': { 1: renameFormat, 2: addUeDatasets, 3: rejectUeV3 },
+  graph: { 1: migrateGraphV1, 2: bump(3), 3: bump(4) },
+  tile: { 1: rejectTileV1, 2: bump(3), 3: bump(4) },
 };
 
 /** The schema version of a parsed document (`format` in version 1 files). */

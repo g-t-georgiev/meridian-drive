@@ -4,11 +4,13 @@ import type { ImportResult } from './importer.ts';
 import { LocalProjection } from './projection.ts';
 import type { DatasetCredit } from './provenance.ts';
 import { SCHEMA_VERSION } from './schema.ts';
+import { positionToUe } from './ue-coords.ts';
 
 /**
- * Unreal Engine export. Unreal is Z-up, left-handed, in centimetres; with X = east and
- * Y = south it is the same real-world layout as our x = east, z = south, y = up, so a
- * point maps as (x, y, z) -> (x * 100, z * 100, y * 100) with no flips.
+ * Unreal Engine export, in the project-wide convention of `crates/coords` (see ue-coords.ts):
+ * a point maps as (x, y, z) -> 100 * (z, -x, y), so Unreal +X is south, +Y west, +Z up, in
+ * centimetres. Cars and the world share it, so a car facing +Z here faces +X there. The map
+ * mirrors, so footprint outlines change winding.
  */
 
 /** Landscape sizes Unreal accepts without resampling (component layouts of 63/127/252 quads). */
@@ -36,7 +38,7 @@ export interface UeExport {
   manifest: {
     schemaVersion: number;
     units: 'cm';
-    axes: 'X east, Y south, Z up';
+    axes: string;
     origin: { lat: number; lon: number };
     heightmap: {
       file: 'heightmap.png';
@@ -74,9 +76,11 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
   const heights = new Float32Array(size * size);
   let lo = Infinity;
   let hi = -Infinity;
+  // Column i runs along Unreal X (our z, south), row j along Unreal Y (our -x, west).
+  const maxX0 = minX + extent;
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
-      const h = elevation.heightAt(proj.unproject({ x: minX + i * step, z: minZ + j * step }));
+      const h = elevation.heightAt(proj.unproject({ x: maxX0 - j * step, z: minZ + i * step }));
       heights[j * size + i] = h;
       if (h < lo) lo = h;
       if (h > hi) hi = h;
@@ -84,7 +88,7 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
   }
   if (hi - lo < 1) hi = lo + 1;
 
-  // 16-bit grayscale PNG, big-endian samples; row 0 is the north (min Y) edge.
+  // 16-bit grayscale PNG; row 0 is the east (min Unreal Y) edge, column 0 the north.
   const png = new PNG({
     width: size,
     height: size,
@@ -93,9 +97,11 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
     inputColorType: 0,
     inputHasAlpha: false,
   });
+  // pngjs takes 16-bit samples little-endian (native) and writes them big-endian as PNG
+  // requires; handing it big-endian bytes byte-swapped every height.
   const data = Buffer.alloc(size * size * 2);
   for (let k = 0; k < heights.length; k++) {
-    data.writeUInt16BE(Math.round(((heights[k] - lo) / (hi - lo)) * 65535), k * 2);
+    data.writeUInt16LE(Math.round(((heights[k] - lo) / (hi - lo)) * 65535), k * 2);
   }
   png.data = data;
   const heightmap = PNG.sync.write(png, { bitDepth: 16, colorType: 0, inputColorType: 0, inputHasAlpha: false });
@@ -114,7 +120,7 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
     tunnel: e.tunnel,
     layer: e.layer,
     name: e.name,
-    points: e.points.map(([x, y, z]) => [cm(x), cm(z), cm(y)]),
+    points: e.points.map((p) => positionToUe(p).map(Math.round) as [number, number, number]),
   }));
 
   const buildings = [...tiles.values()].flatMap((t) =>
@@ -123,7 +129,7 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
       kind: b.kind,
       baseZ: cm(b.base),
       height: cm(b.height),
-      outline: b.outline.map(([x, z]) => [cm(x), cm(z)] as [number, number]),
+      outline: b.outline.map(([x, z]) => [cm(z), cm(-x)] as [number, number]),
     })),
   );
 
@@ -131,12 +137,12 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
     manifest: {
       schemaVersion: SCHEMA_VERSION,
       units: 'cm',
-      axes: 'X east, Y south, Z up',
+      axes: 'X south, Y west, Z up (crates/coords: ue = 100 * (z, -x, y))',
       origin: manifest.origin,
       heightmap: {
         file: 'heightmap.png',
         size,
-        extent: { minX: cm(minX), minY: cm(minZ), maxX: cm(minX + extent), maxY: cm(minZ + extent) },
+        extent: { minX: cm(minZ), minY: cm(-maxX0), maxX: cm(minZ + extent), maxY: cm(-minX) },
         minZ: cm(lo),
         maxZ: cm(hi),
         landscapeScale: {
@@ -144,7 +150,7 @@ export function exportUnreal(result: ImportResult, elevation: ElevationSource): 
           y: Math.round(step * 100 * 1000) / 1000,
           z: Math.round(zScale * 1000) / 1000,
         },
-        landscapeLocation: { x: cm(minX), y: cm(minZ), z: cm((lo + hi) / 2) },
+        landscapeLocation: { x: cm(minZ), y: cm(-maxX0), z: cm((lo + hi) / 2) },
       },
       attribution: manifest.source.attribution,
       datasets: manifest.source.datasets,

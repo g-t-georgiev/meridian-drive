@@ -15,7 +15,7 @@ pub mod surface;
 
 pub use input::DriverInput;
 pub use math::{Quat, Vec3};
-pub use spec::{CAR_SCHEMA_VERSION, CarSpec};
+pub use spec::{CAR_SCHEMA_VERSION, CarSpec, MAX_WHEEL_NAME, MAX_WHEELS};
 pub use surface::{Surface, Weather};
 
 use spec::MagicFormula;
@@ -44,6 +44,23 @@ pub struct GroundHit {
 /// ignoring the car's own body.
 pub trait ChassisQuery {
     fn cast_suspension(&self, origin: Vec3, dir: Vec3, max_distance: f32) -> Option<GroundHit>;
+
+    /// The cast for wheel `wheel` (in spec order). Hosts that resolve contacts per wheel
+    /// (see the FFI's two-phase contacts) override this; the default casts a ray.
+    fn cast_wheel(&self, wheel: usize, origin: Vec3, dir: Vec3, max_distance: f32) -> Option<GroundHit> {
+        let _ = wheel;
+        self.cast_suspension(origin, dir, max_distance)
+    }
+}
+
+/// A wheel's suspension cast: from the top of its travel, along the chassis' down axis.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SuspensionRay {
+    pub origin: Vec3,
+    pub dir: Vec3,
+    /// Suspension rest length + wheel radius.
+    pub length: f32,
+    pub radius: f32,
 }
 
 /// A force to apply to the chassis at a world-space point.
@@ -82,6 +99,9 @@ pub struct DrivetrainState {
     pub gear: i8,
     /// m/s along the car's forward axis
     pub speed: f32,
+    /// Pedals as applied this step (after quantising; swapped in reverse).
+    pub throttle: f32,
+    pub brake: f32,
     shift_timer: f32,
     reverse_timer: f32,
     last_shift: i8,
@@ -101,6 +121,8 @@ pub struct Vehicle {
     forces: Vec<AppliedForce>,
     /// Mean radius of the driven wheels, for road-speed rpm.
     road_radius: f32,
+    /// Indices of the driven wheels (kept so a step allocates nothing).
+    driven: Vec<usize>,
 }
 
 impl Vehicle {
@@ -108,13 +130,39 @@ impl Vehicle {
         let wheels = vec![WheelState::default(); spec.wheels.len()];
         let driven: Vec<f32> = spec.wheels.iter().filter(|w| w.drive).map(|w| w.radius).collect();
         let road_radius = driven.iter().sum::<f32>() / driven.len().max(1) as f32;
+        let driven = (0..spec.wheels.len()).filter(|&i| spec.wheels[i].drive).collect();
+        // Per wheel a tyre force and possibly an anti-roll force, plus aero.
+        let forces = Vec::with_capacity(spec.wheels.len() * 2 + 1);
         Self {
             road_radius,
+            driven,
             spec,
             wheels,
             drivetrain: DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() },
             weather: Weather::default(),
-            forces: Vec::with_capacity(8),
+            forces,
+        }
+    }
+
+    /// Back to the state `new` gives: wheels at rest (no spin, compression, slip or steer),
+    /// gearbox in 1st with no shift pending. Weather is kept. For a teleport or respawn.
+    pub fn reset(&mut self) {
+        self.wheels.fill(WheelState::default());
+        self.drivetrain = DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() };
+        self.forces.clear();
+    }
+
+    /// Where wheel `i`'s suspension cast starts and goes, for this chassis pose.
+    pub fn suspension_ray(&self, i: usize, chassis: &ChassisState) -> SuspensionRay {
+        let ws = &self.spec.wheels[i];
+        let rot = chassis.rotation;
+        let up = rot.rotate(Vec3::Y);
+        let local = Vec3::new(ws.position[0], ws.position[1], ws.position[2]);
+        SuspensionRay {
+            origin: chassis.position + rot.rotate(local + Vec3::Y * ws.suspension.rest_length),
+            dir: -up,
+            length: ws.suspension.rest_length + ws.radius,
+            radius: ws.radius,
         }
     }
 
@@ -137,6 +185,8 @@ impl Vehicle {
         // Arcade convention: in reverse the brake pedal drives and the throttle brakes.
         let reversing = self.drivetrain.gear < 0;
         let (throttle, brake) = if reversing { (input.brake, input.throttle) } else { (input.throttle, input.brake) };
+        self.drivetrain.throttle = throttle;
+        self.drivetrain.brake = brake;
 
         self.update_gearbox(dt, &input, speed);
         let wheel_torque = self.engine_torque(throttle, dt);
@@ -148,7 +198,7 @@ impl Vehicle {
 
         let air = if self.weather.air_density > 0.0 { self.weather.air_density } else { 1.225 };
         let n = self.spec.wheels.len();
-        let mut compressions = [0.0f32; 8];
+        let mut compressions = [0.0f32; MAX_WHEELS];
 
         for i in 0..n {
             let ws = &self.spec.wheels[i];
@@ -160,7 +210,7 @@ impl Vehicle {
             let local = Vec3::new(ws.position[0], ws.position[1], ws.position[2]);
             let mount = chassis.position + rot.rotate(local + Vec3::Y * ws.suspension.rest_length);
             let reach = ws.suspension.rest_length + ws.radius;
-            let hit = query.cast_suspension(mount, -up, reach);
+            let hit = query.cast_wheel(i, mount, -up, reach);
 
             let prev_compression = state.compression;
             let Some(hit) = hit else {
@@ -179,7 +229,7 @@ impl Vehicle {
             };
 
             let compression = (reach - hit.distance).clamp(0.0, ws.suspension.rest_length * 2.0);
-            compressions[i.min(7)] = compression;
+            compressions[i] = compression;
             let contact = mount - up * hit.distance;
             state.in_contact = true;
             state.compression = compression;
@@ -258,7 +308,7 @@ impl Vehicle {
                 }
             }
             if let (Some(l), Some(rr)) = (left, right) {
-                let f = (compressions[l.min(7)] - compressions[rr.min(7)]) * k;
+                let f = (compressions[l] - compressions[rr]) * k;
                 for (i, sign) in [(l, 1.0f32), (rr, -1.0)] {
                     if self.wheels[i].in_contact {
                         let p = self.wheels[i].center - up * self.spec.wheels[i].radius;
@@ -292,7 +342,7 @@ impl Vehicle {
     fn engine_torque(&mut self, throttle: f32, dt: f32) -> f32 {
         let ratio = self.total_ratio();
         let e = &self.spec.engine;
-        let driven: Vec<usize> = (0..self.spec.wheels.len()).filter(|&i| self.spec.wheels[i].drive).collect();
+        let driven = &self.driven;
         let avg_spin = driven.iter().map(|&i| self.wheels[i].spin_rate).sum::<f32>() / driven.len() as f32;
         let rpm = (avg_spin * ratio).abs() * 60.0 / TAU;
         self.drivetrain.rpm = rpm.max(e.idle_rpm);

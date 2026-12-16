@@ -36,6 +36,10 @@ fn bad_specs_are_rejected() {
     s.wheels.iter_mut().for_each(|w| w.drive = false);
     assert!(s.validate().is_err());
     assert!(CarSpec::from_json("{\"id\": 1}").is_err());
+    let mut many = spec();
+    many.wheels = (0..9).map(|_| many.wheels[0].clone()).collect();
+    let err = many.validate().unwrap_err();
+    assert!(err.contains("at most 8 wheels"), "{err}");
 }
 
 #[test]
@@ -118,4 +122,31 @@ fn loose_surfaces_and_rain_cost_grip() {
     assert!(g.grip < a.grip && g.stiffness < a.stiffness);
     assert_eq!(Surface::from_id(3), Surface::Gravel);
     assert_eq!(Surface::from_id(200), Surface::Asphalt);
+}
+
+#[test]
+fn json_schema_matches_the_spec_and_the_surface_table() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!("../cars/car.schema.json")).unwrap();
+    let keys = |v: &serde_json::Value| -> Vec<String> {
+        let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+        k.sort();
+        k
+    };
+    // Every field a spec serialises is in the schema, and nothing else.
+    let spec = serde_json::to_value(spec()).unwrap();
+    assert_eq!(keys(&schema["properties"]), keys(&spec));
+    assert_eq!(keys(&schema["properties"]["wheels"]["items"]["properties"]), keys(&spec["wheels"][0]));
+    for field in ["chassis", "steering", "engine", "gearbox", "brakes", "tyre", "aero"] {
+        assert_eq!(keys(&schema["properties"][field]["properties"]), keys(&spec[field]), "{field}");
+    }
+    assert_eq!(schema["properties"]["wheels"]["maxItems"], MAX_WHEELS);
+    // The surface table: ids 0..9 in Surface order, never renumbered.
+    let surface = &schema["$defs"]["surface"];
+    let names = surface["x-names"].as_array().unwrap();
+    for (id, name) in names.iter().enumerate() {
+        let s = Surface::from_id(id as u8);
+        assert_eq!(s as usize, id);
+        assert_eq!(serde_json::to_value(s).unwrap(), *name);
+    }
+    assert_eq!(surface["enum"].as_array().unwrap().len(), names.len());
 }

@@ -4,6 +4,12 @@ use serde::{Deserialize, Serialize};
 /// older files are stepped up by `migrate`, newer ones are rejected.
 pub const CAR_SCHEMA_VERSION: u32 = 1;
 
+/// Most wheels a car may have (the model's fixed per-wheel buffers, and the FFI's).
+pub const MAX_WHEELS: usize = 8;
+
+/// Longest wheel name in bytes (the FFI's fixed name buffer holds it plus a NUL).
+pub const MAX_WHEEL_NAME: usize = 31;
+
 /// A car's data file: everything the vehicle model needs, in SI units, in the car's local
 /// frame (Y up, +Z forward, +X left: the glTF convention, so wheel positions can be read
 /// straight off the `wheel_FL`.. nodes of the model). The origin is the centre of mass.
@@ -188,6 +194,9 @@ impl CarSpec {
         if self.wheels.is_empty() {
             return Err("a car needs wheels".into());
         }
+        if self.wheels.len() > MAX_WHEELS {
+            return Err(format!("a car has at most {MAX_WHEELS} wheels, this one has {}", self.wheels.len()));
+        }
         if !self.wheels.iter().any(|w| w.drive) {
             return Err("no driven wheel".into());
         }
@@ -198,6 +207,9 @@ impl CarSpec {
             return Err("torque_curve needs two or more points with rising rpm".into());
         }
         for w in &self.wheels {
+            if w.name.is_empty() || w.name.len() > MAX_WHEEL_NAME || w.name.contains('\0') {
+                return Err(format!("wheel name {:?} must be 1 to {MAX_WHEEL_NAME} bytes with no NUL", w.name));
+            }
             if w.radius <= 0.0 || w.suspension.rest_length <= 0.0 {
                 return Err(format!("{}: radius and rest_length must be positive", w.name));
             }
