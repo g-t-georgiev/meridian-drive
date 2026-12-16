@@ -4,7 +4,7 @@
  * on a tile's heightfield.
  */
 import type { WriterPrimitive } from '@meridian/render';
-import { HEIGHT_RES, TILE_SIZE } from '../world-source.ts';
+import { HEIGHT_RES, TILE_SIZE } from '@meridian/world-import/browser';
 
 export type V3 = [number, number, number];
 

@@ -1,6 +1,6 @@
 # The overview pyramid: large maps at any zoom
 
-A viewer that shows the whole world at once (the editor's map, later the game's far scenery) can't load every full-detail tile. The world build therefore also writes an **overview pyramid**: the world at decreasing detail, in a quadtree over the tile grid. A viewer loads only the level that matches its zoom and only the nodes in view, however large the map.
+A viewer that shows the whole world at once (the 3D editor, later the game's far scenery) can't load every full-detail tile. The world build therefore also writes an **overview pyramid**: the world at decreasing detail, in a quadtree over the tile grid. A viewer loads only the level that matches its zoom and only the nodes in view, however large the map.
 
 Code: `packages/world-import/src/overview.ts`; tests: `packages/world-import/test/overview.test.ts`.
 
@@ -22,7 +22,7 @@ Files sit beside the tiles: `overview/index.json` (the levels and their node key
 
 ## Choosing what to load
 
-- `levelForScale(metresPerPixel, maxLevel)` picks the coarsest level whose cells are still at most 4 px across. 0 means the full tiles.
+- `levelForScale(metresPerPixel, maxLevel)` picks the coarsest level whose cells are still at most 4 px across. 0 means the full tiles. A perspective view mixes levels instead: `selectLod` in `packages/world-render` refines node by node by screen-space error, and `overviewGlb` turns a node into a far mesh.
 - `nodesInView(view, level, available)` lists the nodes overlapping the view rectangle.
 
 A viewer keeps the coarser level drawn while finer nodes load, so zooming never shows holes.

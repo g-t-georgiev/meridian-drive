@@ -4,7 +4,7 @@
  * picked per building from its stable id, so the same building always looks the same.
  * The walls also become the tile's building colliders.
  */
-import type { TileData } from '@meridian/world-import';
+import type { TileData } from '@meridian/world-import/browser';
 import { MeshBuilder, type V3 } from './mesh-builder.ts';
 
 /** Walls start this far below the footprint's base, so they meet sloping ground. */

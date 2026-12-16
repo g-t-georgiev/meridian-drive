@@ -1,6 +1,6 @@
-# The world editor (v0)
+# The world editor
 
-`apps/editor` is a map of the whole world that you can zoom into down to full detail and edit, non-destructively, on top of the OpenStreetMap import. Edits are saved as the hybrid-map overlay (`content/worlds/<area>/edits.json`, see [hybrid-maps.md](hybrid-maps.md)); the OSM data is never changed.
+`apps/editor` shows the world in 3D, exactly as the game draws it — the game's renderer (`packages/render`) and the game's own tile meshes (`packages/world-render`) — from the whole map down to street level, and edits it non-destructively on top of the OpenStreetMap import. Zoomed out, the world looks small and flat; up close it is in full detail, with its real heights, so the height and placement of roads, buildings and land cover are tuned where you can see them. Edits are saved as the hybrid-map overlay (`content/worlds/<area>/edits.json`, see [hybrid-maps.md](hybrid-maps.md)); the OSM data is never changed.
 
 ```
 bun run --filter @meridian/world-import area hollywood   # build the world once
@@ -8,43 +8,72 @@ bun run --filter @meridian/editor dev                    # http://localhost:5191
 bun run --filter @meridian/game dev                      # for "Drive here" (http://localhost:5190/)
 ```
 
-## Large maps
+The editor needs WebGPU (current Chrome or Edge), like the game.
 
-The map never loads the whole world:
+## Camera
 
-- Zoomed out, it draws the **overview pyramid** ([world-overview.md](world-overview.md)): the level whose cells are about 4 px on screen, and only the nodes in view. The whole of Hollywood is 4 files totalling 72 KB.
-- Zoomed in below about 4 m per pixel, it switches to the **full tiles**, again only those in view.
-- While finer pieces load, the nearest coarser level already loaded is drawn in their place, so zooming never shows holes.
-- Loaded pieces sit in a bounded cache (400 pieces); a bigger world adds levels on top without slowing the zoomed-out view.
+| Input                             | Does                                                                   |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| Left-drag (on empty ground)       | Pan                                                                    |
+| Right-drag, middle-drag, Alt+drag | Orbit and tilt, from straight down to just above the horizon           |
+| Wheel                             | Zoom towards the point under the cursor (eased), from 40 km out to 4 m |
+| Arrow keys                        | Pan                                                                    |
+| Home / **Whole map**              | Frame the whole world from straight above                              |
 
-The map is a top-down 2D canvas: a flat map is what these tools need, and it runs everywhere. A 3D view, using the game's renderer and tile streaming, is a later step.
+The camera (`src/camera.ts`) orbits a target on the ground; its near and far planes follow the distance, so the same view works at street level and over the whole map. The renderer draws relative to the camera, so precision holds anywhere on a large map.
+
+## Large maps: levels of detail
+
+The editor never loads the whole world. Each frame, `selectLod` (`packages/world-render/src/lod.ts`) walks the overview pyramid ([world-overview.md](world-overview.md)) from its top down to the full tiles:
+
+- A piece is refined while its cells would look bigger than a few pixels on screen (screen-space error, 12 px in the editor), so near the camera you get full 256 m tiles and further away coarser and coarser overview nodes, down to a handful of files for the whole map.
+- Pieces outside the view are skipped (frustum culling).
+- Coarse first: a piece is fetched before its children, and until all of a piece's children are ready the piece itself is drawn in their place, so zooming never shows holes.
+- Far pieces are real meshes (`overview-mesh.ts`): the ground from the node's height grid, coloured by its land cover, with its main roads and big buildings.
+- Full tiles are built by the same code as in the game (`buildTileContent`, `terrainGlb`): terrain, roads, bridge decks, footpaths, buildings, land cover.
+- Data and GPU models sit in bounded caches (600 pieces of data, 500 models), the least recently drawn evicted first; at most 12 fetches and 3 model builds run at once.
+
+`packages/world-render` is shared with the game: the game's terrain uses it for its tiles, and can use `selectLod` and the far meshes for distant scenery.
 
 ## Tools
 
-| Tool                | How                                                                                                                                                                                                                                                                                |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pan / zoom          | Drag the map; wheel to zoom at the cursor. **Whole map** frames everything.                                                                                                                                                                                                        |
-| Select road (S)     | Click a road: the side panel shows its class, lanes and bridge/layer, and the profile view below shows its height.                                                                                                                                                                 |
-| Reshape a road      | Drag its white **handles**. Double-click the road to add one; right-click a handle to remove it. The ends stay on their junctions. The road is redrawn as the same spline the build uses (centripetal Catmull-Rom, sampled every ≤2 m).                                            |
-| Height profile      | In the profile view: click to add a height control point, drag one to move it, right-click to delete. The profile is a smooth monotone curve through the points, anchored to the road's ends. Stretches steeper than the road class allows are drawn red, with the steepest grade. |
-| Clearance           | The side panel lists every crossing with less than 5 m of headroom after the build's clearance solver, live as you edit; click one to zoom to it and select the deck. The profile view marks the height the deck needs there.                                                      |
-| Land cover (L)      | Click the corners of an area, double-click or Enter to finish. Pick the cover (grass, meadow, cropfield, cornfield, desert, forest, mixed, urban, park, water…); **clear buildings** removes the buildings inside.                                                                 |
-| Add building (B)    | Click the corners of a footprint; the height comes from the side panel.                                                                                                                                                                                                            |
-| Delete building (X) | Click a building (in full detail).                                                                                                                                                                                                                                                 |
-| Undo / redo         | Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z). Each edit can also be removed from the **Edits** list; **Reset to OSM** drops a road's edit.                                                                                                                                                     |
-| Save                | Ctrl+S writes `content/worlds/<area>/edits.json` (through the dev server).                                                                                                                                                                                                         |
-| Rebuild             | Saves, runs the world build with the edits and shows the overlay report (applied, orphaned, invalid, grade warnings). Reload to see the rebuilt world.                                                                                                                             |
-| Drive here          | Opens the game on the road nearest the selected road's middle (or the map centre), facing along it (`?at=x,z`).                                                                                                                                                                    |
+| Tool                | How                                                                                                                                                                                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Select road (S)     | Click a road (picking is in 3D, so a bridge deck picks over what runs under it). Its edges light up; the side panel shows its class, lanes and bridge/layer, and the profile view below shows its height.                                                                                                   |
+| Reshape a road      | Its handles stand on the road as white markers on stems. Drag a **marker** to move the handle over the ground; drag its **stem** (or Shift+drag) to raise or lower the road there. Double-click the road to add a handle; right-click a handle to remove it. The ends stay on their junctions.              |
+| Height profile      | The profile view stays as a precise helper: click to add a height control point, drag one to move it, right-click to delete. The profile is a smooth monotone curve through the points, anchored to the road's ends. Stretches steeper than the road class allows are red, with the steepest grade.         |
+| Clearance           | Crossings with less than 5 m of headroom (after the build's clearance solver, live as you edit) show in 3D: the deck in red and an orange frame at the height it needs. The side panel lists them; click one to fly to it and select the deck.                                                              |
+| Land cover (L)      | Click the corners of an area on the ground, double-click or Enter to finish; the outline is draped on the terrain and the area is painted in the tiles at once. Pick the cover (grass, meadow, cropfield, cornfield, desert, forest, mixed, urban, park, water…); **clear buildings** removes those inside. |
+| Add building (B)    | Click the corners of a footprint on the ground; the building stands on the terrain, with the height from the side panel.                                                                                                                                                                                    |
+| Delete building (X) | Click a building (in full detail): it is outlined in red under the cursor.                                                                                                                                                                                                                                  |
+| Undo / redo         | Ctrl+Z, Ctrl+Y (or Ctrl+Shift+Z). Each edit can also be removed from the **Edits** list; **Reset to OSM** drops a road's edit.                                                                                                                                                                              |
+| Save                | Ctrl+S writes `content/worlds/<area>/edits.json` (through the dev server).                                                                                                                                                                                                                                  |
+| Rebuild             | Saves, runs the world build with the edits and shows the overlay report (applied, orphaned, invalid, grade warnings). Reload to see the rebuilt world.                                                                                                                                                      |
+| Drive here          | Opens the game on the road nearest the selected road's middle (or the view's centre), facing along it (`?at=x,z`).                                                                                                                                                                                          |
+
+Edits show in the tiles before any rebuild: the tiles an edit touches are rebuilt with it applied (`edited-tile.ts`: edited roads take their new solved centrelines, cut to each tile the way the importer cuts them; removed or cleared buildings and areas drop out; new buildings and land cover go in), the old model staying on screen until the new one is ready.
 
 Handles are shape controls, not graph nodes: moving or adding one never splits the road or adds a junction. Splitting a road or adding a junction will be a separate, explicit operation.
 
+Known limitation: roads at grade are draped on the terrain, in the game and so in the editor. Raising an at-grade road changes its profile (the stems and the lit edges show the new height, and the clearance check uses it) but its surface stays on the ground until it is a bridge or the terrain follows it.
+
 ## Where things are
 
-- `src/world-store.ts`: what to load for a view and zoom, the cache and the coarse stand-ins.
-- `src/map-renderer.ts`: the 2D drawing (ground shaded by the terrain, land cover, buildings, roads by class, edits, handles, clashes).
-- `src/session.ts`: the editor model apart from the DOM: selection, handles, profile, validation.
-- `src/edits.ts`: the edit list with undo/redo, and what the map shows for it before a rebuild.
+- `src/camera.ts`: the orbit camera, rays and projection, frustum test.
+- `src/world-store.ts`: what exists (manifest, overview index), fetching pieces once, the data cache.
+- `src/scene.ts`: the level-of-detail walk each frame, building GPU models from pieces (spread over frames), the model cache, rebuilding tiles when edits change.
+- `src/edited-tile.ts`: a tile with the edits applied.
+- `src/picking.ts`: ray against the ground (marched over the loaded heights), roads (a grid of segments), buildings.
+- `src/gizmos.ts`: the 3D markers (selection, handles and stems, clashes, outlines) as one small model.
+- `src/session.ts`: the editor model apart from the DOM: selection, handles (2D and 3D), profile, the edited and solved road network.
+- `src/edits.ts`: the edit list with undo/redo, and what the edits change before a rebuild.
 - `src/profile.ts`: the height profile view.
 - `vite.config.ts`: the dev server's local API (`/api/edits/<area>`, `/api/build/<area>`). It exists only in the dev server; a static build of the editor saves by download instead.
+- `scripts/smoke.ts`: CI's smoke test — the editor in headless Chromium on a generated world: the whole map, zooming to street level, selecting a road and raising it by its stem.
 
-The clearance rules (`RoadNetwork`) moved from the game into `packages/world-import` (`clearance.ts`) so the game and the editor share them, from the browser-safe entry `@meridian/world-import/browser`.
+## Backlog
+
+- **Multi-segment height profiles:** edit the height along a chain of roads at once (a ramp or a viaduct spans several OSM ways), with the profile view showing the chain and the control points shared at the joins.
+- Roads lifted off the ground drawn as decks or with embankments (see the known limitation above).
+- Fly mode (WASD at street level).
+- Splitting roads and adding junctions.

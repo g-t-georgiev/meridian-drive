@@ -8,9 +8,15 @@
  * Elevated roads keep the solved centreline height (`RoadNetwork`, clearance applied),
  * flat across the deck, and blend into the draped road near their ends.
  */
-import type { TileData } from '@meridian/world-import';
+import type { TileData } from '@meridian/world-import/browser';
 import { MeshBuilder, tileHeightAt, type V3 } from './mesh-builder.ts';
-import { DECK_THICKNESS, isElevated, roadWidth, type RoadEdgeInfo, type RoadNetwork } from './road-network.ts';
+import {
+  DECK_THICKNESS,
+  isElevated,
+  roadWidth,
+  type RoadEdgeInfo,
+  type RoadNetwork,
+} from '@meridian/world-import/browser';
 
 /** How far road surfaces sit above the terrain, metres. */
 export const ROAD_LIFT = 0.06;

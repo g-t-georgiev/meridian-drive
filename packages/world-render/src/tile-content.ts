@@ -4,18 +4,19 @@
  * plus the ground's colour map. Built once per tile when it first loads.
  */
 import { asphaltPngs, encodePng, writeGlb, type Material, type WriterPrimitive } from '@meridian/render';
-import type { TileData } from '@meridian/world-import';
+import type { TileData } from '@meridian/world-import/browser';
 import { buildBuildings, BUILDING_MATERIAL_COUNT } from './buildings.ts';
-import type { RoadNetwork } from './road-network.ts';
+import type { RoadNetwork } from '@meridian/world-import/browser';
 import { buildRoads } from './roads.ts';
 import { terrainColours, TEXTURE_SIZE } from './terrain-texture.ts';
-import { TILE_SIZE } from '../world-source.ts';
+import { TILE_SIZE } from '@meridian/world-import/browser';
 import type { V3 } from './mesh-builder.ts';
 
 /** Surface ids (vehicle::Surface). */
 export const SURFACE = { asphalt: 0, concrete: 1, grass: 5 } as const;
 
-const plain = (name: string, rgb: V3, roughness: number, emissive: V3 = [0, 0, 0]): Material => ({
+/** A plain, untextured material. */
+export const plainMaterial = (name: string, rgb: V3, roughness: number, emissive: V3 = [0, 0, 0]): Material => ({
   name,
   baseColor: [rgb[0], rgb[1], rgb[2], 1],
   metallic: 0,
@@ -28,13 +29,13 @@ const plain = (name: string, rgb: V3, roughness: number, emissive: V3 = [0, 0, 0
 /** Material order in a tile's content glTF. */
 const M = { asphalt: 0, white: 1, yellow: 2, concrete: 3, buildings: 4 } as const;
 
-const BUILDING_MATERIALS: Material[] = [
-  plain('stucco_cream', [0.72, 0.66, 0.55], 0.85),
-  plain('stucco_white', [0.78, 0.77, 0.73], 0.85),
-  plain('stucco_terracotta', [0.66, 0.45, 0.33], 0.85),
-  plain('concrete_grey', [0.52, 0.52, 0.5], 0.8),
-  plain('glass_blue', [0.22, 0.3, 0.36], 0.25),
-  plain('brick', [0.5, 0.31, 0.24], 0.9),
+export const BUILDING_MATERIALS: Material[] = [
+  plainMaterial('stucco_cream', [0.72, 0.66, 0.55], 0.85),
+  plainMaterial('stucco_white', [0.78, 0.77, 0.73], 0.85),
+  plainMaterial('stucco_terracotta', [0.66, 0.45, 0.33], 0.85),
+  plainMaterial('concrete_grey', [0.52, 0.52, 0.5], 0.8),
+  plainMaterial('glass_blue', [0.22, 0.3, 0.36], 0.25),
+  plainMaterial('brick', [0.5, 0.31, 0.24], 0.9),
 ];
 
 let asphaltCache: ReturnType<typeof asphaltPngs> | undefined;
@@ -73,16 +74,16 @@ export function buildTileContent(tile: TileData, network: RoadNetwork): TileCont
     asphaltCache ??= asphaltPngs();
     const materials: Material[] = [
       {
-        ...plain('asphalt', [1, 1, 1], 1),
+        ...plainMaterial('asphalt', [1, 1, 1], 1),
         metallic: 1,
         baseColorTexture: { index: 0 },
         metallicRoughnessTexture: { index: 1 },
         occlusionTexture: { index: 1 },
         normalTexture: { index: 2 },
       },
-      plain('marking_white', [0.8, 0.8, 0.78], 0.6),
-      plain('marking_yellow', [0.8, 0.6, 0.12], 0.6),
-      plain('concrete', [0.6, 0.59, 0.56], 0.85),
+      plainMaterial('marking_white', [0.8, 0.8, 0.78], 0.6),
+      plainMaterial('marking_yellow', [0.8, 0.6, 0.12], 0.6),
+      plainMaterial('concrete', [0.6, 0.59, 0.56], 0.85),
       ...BUILDING_MATERIALS,
     ];
     if (materials.length !== M.buildings + BUILDING_MATERIAL_COUNT) throw new Error('building materials out of step');

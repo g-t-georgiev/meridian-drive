@@ -125,9 +125,13 @@ jobs:
       - run: vp run --filter @meridian/physics build:wasm
       - name: Drive the game on the generated test world (headless Chromium, WebGPU on SwiftShader)
         run: vp run --filter @meridian/game smoke
+      - name: Open the world editor on a generated world, zoom in and edit a road (headless Chromium, WebGPU on SwiftShader)
+        run: vp run --filter @meridian/editor smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: sandbox-render
-          path: apps/sandbox/test-output/
+          path: |
+            apps/sandbox/test-output/
+            apps/editor/test-output/
           if-no-files-found: ignore

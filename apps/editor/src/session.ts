@@ -27,6 +27,10 @@ export class EditorSession {
   private readonly edges: Map<string, Edge>;
   selected?: string;
   clashes: ClearanceClash[] = [];
+  /** The road graph with the edits applied and the clearance rules solved (what the world shows). */
+  network!: RoadNetwork;
+  /** Roads whose shape or height the edits change. */
+  edited = new Set<string>();
 
   readonly graph: GraphFile;
 
@@ -98,6 +102,39 @@ export class EditorSession {
     return true;
   }
 
+  /** Where a handle stands in 3D: on the road (its edited, solved height). */
+  handles3d(id = this.selected): P3[] {
+    const line = id ? this.network.edge(id)?.points : undefined;
+    return this.handles(id).map(([x, z]): P3 => {
+      if (!line?.length) return [x, 0, z];
+      const flat = line.map((p): P2 => [p[0], p[2]]);
+      const hit = nearestOnPolyline([x, z], flat);
+      const [a, b] = [line[hit.i], line[Math.min(line.length - 1, hit.i + 1)]];
+      return [x, a[1] + (b[1] - a[1]) * hit.t, z];
+    });
+  }
+
+  /**
+   * Sets the road's height at handle `i` (not its ends: they stay on their junctions) by
+   * putting a profile control point at the handle's distance along the road.
+   */
+  setHandleHeight(i: number, y: number): boolean {
+    const id = this.selected;
+    const h = this.handles();
+    if (!id || i <= 0 || i >= h.length - 1) return false;
+    const line = this.centreline();
+    const st = stations(line);
+    const hit = nearestOnPolyline(h[i], line);
+    const s = st[hit.i] + hit.t * ((st[hit.i + 1] ?? st[hit.i]) - st[hit.i]);
+    const control = (this.edits.roadEdit(id)?.curve?.profile ?? [])
+      .map((p): P2 => [p[0], p[1]])
+      .filter((p) => Math.abs(p[0] - s) > 2);
+    control.push([Math.round(s * 10) / 10, Math.round(y * 100) / 100]);
+    control.sort((a, b) => a[0] - b[0]);
+    this.setProfile(control);
+    return true;
+  }
+
   /** The selected road's profile, for the profile view. */
   profile(id = this.selected): ProfileData | undefined {
     const e = id ? this.edges.get(id) : undefined;
@@ -154,7 +191,11 @@ export class EditorSession {
       });
     const net = new RoadNetwork(edges);
     net.solveClearance();
+    this.network = net;
     this.clashes = [...net.clashes];
+    this.edited = new Set(
+      this.edits.list.filter((e) => e.op === 'editRoad' && e.curve).map((e) => (e as { target: string }).target),
+    );
   }
 }
 

@@ -2,19 +2,24 @@
   "name": "@meridian/editor",
   "version": "0.1.0",
   "private": true,
-  "description": "The world editor: a zoomable map of the whole world (overview pyramid down to full tiles) and hybrid-map edits saved as an overlay on the OSM import.",
+  "description": "The world editor: the world in 3D with the game's renderer and meshes, from the whole map (far levels of detail) down to street level, editing hybrid-map overlays on the OSM import.",
   "type": "module",
   "scripts": {
     "dev": "vp dev",
     "build": "vp build",
     "preview": "vp preview",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "smoke": "node scripts/smoke.ts"
   },
   "dependencies": {
-    "@meridian/world-import": "workspace:*"
+    "@meridian/render": "workspace:*",
+    "@meridian/world-import": "workspace:*",
+    "@meridian/world-render": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@webgpu/types": "^0.1.74",
+    "playwright": "1.63.0",
     "typescript": "^5.9.0",
     "vite": "catalog:",
     "vite-plus": "catalog:"

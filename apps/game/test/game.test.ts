@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vite-plus/test';
 import { ChaseCamera } from '../src/chase-camera.ts';
 import { DriverControls, type InputSource } from '../src/input.ts';
 import { headingOf } from '../src/systems.ts';
-import { COARSE_STEP, lodHeights, terrainPrimitive } from '../src/terrain.ts';
+import { buildTileContent, COARSE_STEP, lodHeights, terrainPrimitive } from '@meridian/world-render';
 import { HEIGHT_RES, nearestOnRoads, SyntheticWorld, TILE_SIZE } from '../src/world-source.ts';
 
 class FakeInput implements InputSource {
@@ -160,4 +160,17 @@ test("the editor's drive-here start lands on the nearest road, facing along it",
   const s = nearestOnRoads(edges, [50, 4]);
   expect(s.position).toEqual([50, 11, 0]);
   expect(s.yaw).toBeCloseTo(Math.PI / 2);
+});
+
+test('the synthetic world builds a road model and colliders on tile 0 only', () => {
+  const world = new SyntheticWorld();
+  return Promise.all([world.tile(0, 0), world.tile(1, 0)]).then(([t0, t1]) => {
+    const c0 = buildTileContent(t0!, world.roads);
+    expect(c0.glb).toBeDefined();
+    expect(c0.colliders.length).toBeGreaterThan(0);
+    expect(c0.colliders[0].surface).toBe(0);
+    const c1 = buildTileContent(t1!, world.roads);
+    expect(c1.glb).toBeUndefined();
+    expect(c1.groundPng.subarray(1, 4)).toEqual(new Uint8Array([80, 78, 71]));
+  });
 });
