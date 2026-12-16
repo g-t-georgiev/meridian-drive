@@ -8,11 +8,13 @@
 //! Frames: world is Y up. Car local is Y up, +Z forward, +X left (glTF); the chassis
 //! position passed in is the centre of mass.
 
+pub mod assists;
 pub mod input;
 pub mod math;
 pub mod spec;
 pub mod surface;
 
+pub use assists::{AssistActivity, AssistLevel, AssistLevels, AssistOutput, Assists};
 pub use input::DriverInput;
 pub use math::{Quat, Vec3};
 pub use spec::{CAR_SCHEMA_VERSION, CarSpec, MAX_WHEEL_NAME, MAX_WHEELS};
@@ -99,7 +101,8 @@ pub struct DrivetrainState {
     pub gear: i8,
     /// m/s along the car's forward axis
     pub speed: f32,
-    /// Pedals as applied this step (after quantising; swapped in reverse).
+    /// Pedals as applied this step (after quantising, swapped in reverse; the throttle after
+    /// the traction-control cut).
     pub throttle: f32,
     pub brake: f32,
     shift_timer: f32,
@@ -118,6 +121,8 @@ pub struct Vehicle {
     pub wheels: Vec<WheelState>,
     pub drivetrain: DrivetrainState,
     pub weather: Weather,
+    /// ABS, TCS and ESC; levels start from the spec's `assists` and can change at runtime.
+    pub assists: Assists,
     forces: Vec<AppliedForce>,
     /// Mean radius of the driven wheels, for road-speed rpm.
     road_radius: f32,
@@ -133,6 +138,7 @@ impl Vehicle {
         let driven = (0..spec.wheels.len()).filter(|&i| spec.wheels[i].drive).collect();
         // Per wheel a tyre force and possibly an anti-roll force, plus aero.
         let forces = Vec::with_capacity(spec.wheels.len() * 2 + 1);
+        let spec_assists = spec.assists;
         Self {
             road_radius,
             driven,
@@ -140,6 +146,7 @@ impl Vehicle {
             wheels,
             drivetrain: DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() },
             weather: Weather::default(),
+            assists: Assists::new(spec_assists),
             forces,
         }
     }
@@ -150,6 +157,7 @@ impl Vehicle {
         self.wheels.fill(WheelState::default());
         self.drivetrain = DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() };
         self.forces.clear();
+        self.assists.reset();
     }
 
     /// Where wheel `i`'s suspension cast starts and goes, for this chassis pose.
@@ -185,10 +193,12 @@ impl Vehicle {
         // Arcade convention: in reverse the brake pedal drives and the throttle brakes.
         let reversing = self.drivetrain.gear < 0;
         let (throttle, brake) = if reversing { (input.brake, input.throttle) } else { (input.throttle, input.brake) };
+        self.update_gearbox(dt, &input, speed);
+        let assist =
+            self.assists.update(dt, (throttle, brake), &self.spec, &self.wheels, chassis, self.drivetrain.gear);
+        let throttle = assist.throttle;
         self.drivetrain.throttle = throttle;
         self.drivetrain.brake = brake;
-
-        self.update_gearbox(dt, &input, speed);
         let wheel_torque = self.engine_torque(throttle, dt);
 
         // Steering, rate-limited.
@@ -219,7 +229,8 @@ impl Vehicle {
                 state.load = 0.0;
                 state.center = mount - up * ws.suspension.rest_length;
                 // Free wheel: drive and brakes act on spin only.
-                let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share
+                let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share * assist.brake_scale[i]
+                    + assist.extra_brake[i]
                     + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 };
                 let drive_t = if ws.drive { wheel_torque } else { 0.0 };
                 state.spin_rate += drive_t / ws.inertia * dt;
@@ -262,7 +273,8 @@ impl Vehicle {
             let peak = mu * load;
             let fy_raw = -peak * magic(&self.spec.tyre.lateral, slip_angle, sp.stiffness);
             let drive_t = if ws.drive { wheel_torque } else { 0.0 };
-            let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share
+            let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share * assist.brake_scale[i]
+                + assist.extra_brake[i]
                 + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 };
 
             // Wheel spin against the longitudinal tyre force. The tyre is far stiffer than

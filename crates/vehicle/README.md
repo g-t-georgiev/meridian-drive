@@ -6,6 +6,20 @@ The car model: driver input, car spec JSON, suspension, Pacejka tyres, drivetrai
 
 `cars/*.json`, validated by `CarSpec::from_json`. Their JSON Schema is [`cars/car.schema.json`](cars/car.schema.json), and a test keeps it in step with `spec.rs`. A car has 1 to 8 wheels (`MAX_WHEELS`).
 
+## Driver assists
+
+`assists.rs` sits between `DriverInput` and the tyre model. Each substep it reads the previous substep's wheel slip, yaw rate and speed, and returns a throttle cut, a per-wheel scale on the brake pedal's torque and extra per-wheel brake torque. Levels are `off`, `low` and `high`, set by the car spec's `assists` block (all off if missing) and changeable at runtime (`Vehicle::assists.levels`, `mv_vehicle_set_assists`).
+
+- **ABS** holds each braked wheel near a target slip (low 18 %, high 12 %) by releasing and reapplying that wheel's pedal torque. Off below 2 m/s, so the car can stop. The handbrake is never modulated.
+- **TCS** cuts the throttle while a driven wheel spins past a target slip (low 25 %, high 12 %), and restores it gradually.
+- **ESC** compares the yaw rate with a reference: the kinematic rate for the steering angle and speed, with a mild understeer gradient, capped at what the tyres' grip allows. Past a deadband it brakes one wheel: the outer front when oversteering, the inner rear when understeering. When oversteering it also halves the throttle. Active above 5 m/s.
+
+With all assists off, results are bit-identical to the model without them; the reference hashes didn't change. `physics-core/tests/assists.rs` checks each assist on the full simulation:
+
+- ABS: no wheel lock, and at least 15 % shorter stops from 100 km/h.
+- TCS: less wheelspin and a quicker 0–50 km/h.
+- ESC: less yaw-rate overshoot and body slip in a 90 km/h step steer.
+
 ## Surface ids (stable)
 
 Colliders, world files, the C ABI (`MV_SURFACE_*` in `vehicle-ffi`) and the Unreal plugin all refer to ground surfaces by these ids. **The table is a public contract: never renumber or reuse a value; only append new ones.** Unknown ids read as asphalt.

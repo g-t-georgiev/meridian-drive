@@ -38,6 +38,9 @@ pub struct CarSpec {
     /// N/m of compression difference, per axle (front, rear).
     #[serde(default)]
     pub anti_roll: [f32; 2],
+    /// Driver assists the car ships with (all off if missing); changeable at runtime.
+    #[serde(default)]
+    pub assists: crate::AssistLevels,
     #[serde(default)]
     pub overrides: serde_json::Map<String, serde_json::Value>,
 }

@@ -302,6 +302,31 @@
     "overrides": {
       "type": "object",
       "description": "Per-engine extras (e.g. an `unreal` block), ignored by the model."
+    },
+    "assists": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Driver assists the car ships with; all off if missing. Changeable at runtime (Vehicle::assists, mv_vehicle_set_assists).",
+      "properties": {
+        "abs": {
+          "type": "string",
+          "enum": ["off", "low", "high"],
+          "default": "off",
+          "description": "Anti-lock brakes."
+        },
+        "tcs": {
+          "type": "string",
+          "enum": ["off", "low", "high"],
+          "default": "off",
+          "description": "Traction control (throttle cut)."
+        },
+        "esc": {
+          "type": "string",
+          "enum": ["off", "low", "high"],
+          "default": "off",
+          "description": "Stability control (brakes one corner)."
+        }
+      }
     }
   },
   "required": ["id", "name", "mass", "chassis", "wheels", "steering", "engine", "gearbox", "brakes", "tyre"],
