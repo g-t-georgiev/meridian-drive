@@ -66,10 +66,17 @@ try {
   if (medium > PERF_BUDGETS.medium.drawCalls)
     throw new Error(`${medium} draw calls, over the medium tier's ${PERF_BUDGETS.medium.drawCalls}`);
 
-  // The phone tier.
-  await page.goto(`${url}?world=test&offscreen&quality=low`);
-  await page.waitForFunction(() => (window.__game && window.__frames > 5) || window.__error, null, { timeout: 90_000 });
-  const low = await page.evaluate(() => ({
+  // The phone tier, in a fresh page (software rendering keeps the first one too busy to
+  // navigate away promptly).
+  await page.close();
+  const phone = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  phone.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  phone.on('pageerror', (e) => errors.push(e.message));
+  await phone.goto(`${url}?world=test&offscreen&quality=low`, { waitUntil: 'commit', timeout: 90_000 });
+  await phone.waitForFunction(() => (window.__game && window.__frames > 5) || window.__error, null, {
+    timeout: 90_000,
+  });
+  const low = await phone.evaluate(() => ({
     error: window.__error,
     samples: window.__game!.renderer!.sampleCount,
     drawCalls: window.__game!.renderer!.stats.drawCalls,
