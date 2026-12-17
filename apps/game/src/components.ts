@@ -6,8 +6,9 @@ import { defineComponent, defineObject, defineTag, token } from '@meridian/ecs';
 import type { Physics } from '@meridian/physics';
 import type { DrawItem, GltfAsset, Model, Quat, Renderer, Vec3 } from '@meridian/render';
 import type { AudioControls } from './audio/audio-controls.ts';
-import type { SoundBank } from '@meridian/audio';
+import type { SoundBank, VoiceDirector } from '@meridian/audio';
 import type { SoundTriggers } from './audio/triggers.ts';
+import type { VoiceRequests, VoiceSink } from './audio/voices.ts';
 import type { AudioSink } from './audio/web-audio.ts';
 import type { ChaseCamera } from './chase-camera.ts';
 import type { HudControls } from './hud/hud-controls.ts';
@@ -17,6 +18,9 @@ import type { RaceDirector } from './race/director.ts';
 import type { RaceHudSink } from './race/race-hud.ts';
 import type { TerrainStreamer } from './terrain.ts';
 import type { TrafficDirector } from './traffic/traffic-system.ts';
+import type { PedestrianDirector } from './traffic/pedestrians.ts';
+import type { EventDirector } from './events/director.ts';
+import type { EventsHudSink } from './events/events-hud.ts';
 
 /** A car in the physics world: its id there. */
 export const CarBody = defineComponent('CarBody', { id: 'u32' });
@@ -66,6 +70,43 @@ export const CarInput = defineObject<CarInputState>('CarInput');
 /** An ambient traffic car: its id in the traffic model. */
 export const TrafficCarId = defineComponent('TrafficCarId', { id: 'u32' });
 
+/** A pedestrian's id in the crowd model. */
+export const PedestrianId = defineComponent('PedestrianId', { id: 'u32' });
+
+/** How a pedestrian is drawn: the figure, its draw item, its walk phase and whether it is shown. */
+/** A pedestrian figure's gait. */
+export type Gait =
+  | 'walk'
+  | 'idle'
+  | 'shake'
+  | 'rub'
+  | 'limp'
+  | 'still'
+  | 'film'
+  | 'kneel'
+  | 'help'
+  | 'gesture'
+  | 'bang';
+
+export interface FigureVisual {
+  asset: GltfAsset;
+  item: DrawItem;
+  stride: number;
+  /** Height above the ground (a jump or dive), metres; 0 standing .. 1 lying (a dive). */
+  lift: number;
+  lean: number;
+  /** How it stands and walks (after a knock: shaking off, rubbing an arm, limping). */
+  gait: Gait;
+  /** Its own walk: 0 an amble .. 1 brisk (from its pace). */
+  style: number;
+  /** Looking at a phone: head down. */
+  phone: boolean;
+  shown: boolean;
+  /** No pose yet to draw from. */
+  fresh: boolean;
+}
+export const Figure = defineObject<FigureVisual>('Figure');
+
 /** Driven by the local player's controls. */
 export const PlayerControlled = defineTag('PlayerControlled');
 
@@ -98,6 +139,8 @@ export const HudService = token<HudSink>('hud');
 export const AudioService = token<{ bank: SoundBank; sink: AudioSink }>('audio');
 /** One-shot sound triggers raised this frame; the audio system plays and clears them. */
 export const SoundTriggersService = token<SoundTriggers>('sound-triggers');
+/** Pedestrians' voices: the bank's director, what plays them, and the tick's requests. */
+export const VoiceService = token<{ director: VoiceDirector; sink: VoiceSink; requests: VoiceRequests }>('voices');
 /** Mute and volume keys; absent when silent. */
 export const AudioControlsService = token<AudioControls>('audioControls');
 /** Races: courses, the current attempt, personal bests; absent when the world has none. */
@@ -108,5 +151,13 @@ export const RaceHudService = token<RaceHudSink>('raceHud');
 export const SceneService = token<Set<DrawItem>>('scene');
 /** Ambient traffic; absent with `?traffic=off`. */
 export const TrafficService = token<TrafficDirector>('traffic');
+/** This world's events and the player's progress; absent without races. */
+export const EventsService = token<EventDirector>('events');
+/** Where the events list, the marker prompt and medals are drawn; absent when headless. */
+export const EventsHudService = token<EventsHudSink>('eventsHud');
+/** Pedestrians; absent with `?peds=off`. */
+export const PedestrianService = token<PedestrianDirector>('pedestrians');
+/** A race's own traffic, while its course has some (always provided; empty otherwise). */
+export const RaceTrafficService = token<{ director?: TrafficDirector }>('raceTraffic');
 /** Absent when running without a GPU (headless simulation). */
 export const RendererService = token<Renderer>('renderer');

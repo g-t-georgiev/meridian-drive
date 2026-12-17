@@ -14,6 +14,8 @@ When a race starts, the car is put on the start line and held on its brakes for 
 
 `?race=<id>` starts that course as the game opens. `?course=<course JSON>` adds a course (in place of a saved one with the same id) and starts it; the editor's **Race here** uses it, so a course can be raced before it is saved.
 
+Courses can also be raced as **events**, for medals, from start markers in free roam: see [events.md](events.md).
+
 Personal bests are kept in the browser's IndexedDB. There is one per world, course and car (the car is identified by a hash of its spec), so a changed car starts a new table.
 
 ## Courses
@@ -72,10 +74,15 @@ A course without a route has neither. If the world's roads no longer have one of
 
 The Hollywood courses follow Mulholland Drive and Hollywood Boulevard, with gates every 300 m, laid out from the road graph. Courses are made and changed in the world editor ([editor.md](editor.md#race-courses)): gates line up with the road they stand on, each gate's kind is picked there, the **Route** tool picks the roads (the shortest way between clicks) and **Auto gates** lays gates out along them. **Save course** writes the file in this layout.
 
+### Traffic
+
+`traffic` sets AI traffic for the race: `off`, `light` or `normal`. Left out, a sprint (a street race from A to B) has **normal** traffic and a circuit has **none** (closed-circuit style). A world that is a race track (`noTraffic` in its manifest) never has any. `trafficSeed` (a 32-bit unsigned integer) picks the traffic; left out, it is made from the course id. The traffic is the same on every attempt until you change the way you drive, and a run with it replays exactly. You meet it as real cars: the ones near you and just ahead are in the physics. No new car appears on the way to the next gate in front of you. See [traffic.md](traffic.md#in-races).
+
 ## Ghosts and replays
 
 A run records two things from the moment the car is put on the start line:
 
+- **The traffic it was driven in** (level and seed), when there was any. A replay brings back that traffic, and at the finish its state hash must match too.
 - **Every tick's driver input**, in the simulation's 6-byte wire form (`DriverInput::to_wire`), plus the assist levels whenever they change. The physics applies exactly these bytes, so replaying them reproduces the run bit for bit.
 - **The chassis pose every 4 ticks**, so the ghost car can be drawn by interpolating keyframes, without simulating it.
 
@@ -89,9 +96,9 @@ A replay (`RaceDirector.replay(ghost)`) goes through exactly the same systems as
 
 If a car leaves the course corridor, the terrain streams around it as usual. That run's ghost still draws correctly from its keyframes, but its inputs are no longer guaranteed to replay exactly.
 
-## Backlog
+### Routes over split roads
 
-- **Keep a course's route when a road on it is split.** A route stores road ids, and splitting a road in the editor gives its pieces new ids. The course still races, but without the off-route and wrong-way checks until the route is picked again. The editor should remap the route to the new pieces automatically when it splits a road, in driving order, and the same for a junction added on a route road.
+A route stores road ids, and cutting a road in two in the editor (**Split road**, or a **Junction** on it) gives its pieces new ids when the world is rebuilt. When the editor next opens the rebuilt world, every course whose route ran over a cut road is changed to run over the pieces, in driving order (and over the pieces of a piece cut again), and is saved. Which way the cut road was driven is read from the roads before and after it on the route, or from the start line when it is the route's only road. `splitPieces` (from the edits) and `remapRoute` in `packages/world-import` do the work.
 
 ## Where things are
 

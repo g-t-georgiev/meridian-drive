@@ -3,6 +3,7 @@ import {
   CLEARANCE,
   HEIGHT_RES,
   parseCourse,
+  splitPieces,
   RoadNetwork,
   stringifyCourse,
   type GraphFile,
@@ -686,6 +687,10 @@ describe('race courses', () => {
     expect(s.checked().countdown).toBe(45);
     s.setInfo({ countdown: undefined });
     expect('countdown' in s.course!).toBe(false);
+    s.setInfo({ traffic: 'light' });
+    expect(s.checked().traffic).toBe('light');
+    s.setInfo({ traffic: undefined });
+    expect('traffic' in s.course!).toBe(false);
     s.setKind(1, 'sector');
     expect(() => s.checked()).toThrow(/finish gate/);
   });
@@ -732,5 +737,62 @@ describe('race courses', () => {
     expect(s.course!.gates).toEqual([]);
     s.clearRoute();
     expect(s.course!.route).toBeUndefined();
+  });
+
+  test('routes over a road cut in two follow its pieces, in the list and the open course', () => {
+    const edge = (id: string, from: string, to: string, x0: number, x1: number) => ({
+      id,
+      roadClass: 'residential',
+      lanesForward: 1,
+      lanesBackward: 1,
+      laneWidth: 3.5,
+      bridge: false,
+      tunnel: false,
+      layer: 0,
+      from,
+      to,
+      points: [
+        [x0, 0, 0],
+        [x1, 0, 0],
+      ] as [number, number, number][],
+    });
+    // b (B -> C) was split at x = 450 by edit s1.
+    const network = new RoadNetwork([
+      edge('a', 'A', 'B', 0, 300),
+      edge('x:s1:a', 'B', 'x:s1', 300, 450),
+      edge('x:s1:b', 'x:s1', 'C', 450, 600),
+      edge('c', 'C', 'D', 600, 900),
+    ]);
+    const course = (id: string, route: string[], at: [number, number]) =>
+      parseCourse({
+        schemaVersion: 2,
+        id,
+        name: id,
+        world: 'w',
+        kind: 'sprint',
+        laps: 1,
+        start: { at, yaw: 0 },
+        gates: [{ at: [800, 0], heading: 1.57, width: 12 }],
+        route,
+      });
+    const s = new CourseStore(
+      'w',
+      [
+        course('east', ['a', 'b', 'c'], [5, 0]),
+        course('west', ['c', 'b', 'a'], [895, 0]),
+        course('other', ['a'], [5, 0]),
+      ],
+      roadAt,
+      () => network,
+    );
+    s.open('west');
+    const changed = s.remapRoutes(splitPieces([{ op: 'splitRoad', id: 's1', target: 'b', at: [450, 0] }]));
+    expect(changed.map((c) => c.id)).toEqual(['east', 'west']);
+    expect(s.courses.find((c) => c.id === 'east')!.route).toEqual(['a', 'x:s1:a', 'x:s1:b', 'c']);
+    expect(s.courses.find((c) => c.id === 'west')!.route).toEqual(['c', 'x:s1:b', 'x:s1:a', 'a']);
+    expect(s.course!.route).toEqual(['c', 'x:s1:b', 'x:s1:a', 'a']);
+    expect(s.routePath()!.length).toBeCloseTo(900, 3);
+    // Nothing more to follow the second time.
+    expect(s.remapRoutes(splitPieces([{ op: 'splitRoad', id: 's1', target: 'b', at: [450, 0] }]))).toEqual([]);
   });
 });

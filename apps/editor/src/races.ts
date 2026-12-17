@@ -11,6 +11,7 @@ import {
   COURSE_SCHEMA_VERSION,
   extendRoute,
   parseCourse,
+  remapRoute,
   RoutePath,
   type AutoGateOptions,
   type Course,
@@ -218,12 +219,16 @@ export class CourseStore {
     });
   }
 
-  /** Sets the course's name, kind, laps and countdown (`countdown: undefined` takes it away). */
-  setInfo(info: Partial<Pick<Course, 'name' | 'kind' | 'laps' | 'countdown'>>): boolean {
+  /**
+   * Sets the course's name, kind, laps, countdown and traffic (`undefined` takes the countdown
+   * or the traffic level away: no clock, the default traffic).
+   */
+  setInfo(info: Partial<Pick<Course, 'name' | 'kind' | 'laps' | 'countdown' | 'traffic'>>): boolean {
     return this.edit((c) => {
       Object.assign(c, info);
       if (c.kind === 'sprint') c.laps = 1;
       if ('countdown' in info && info.countdown === undefined) delete c.countdown;
+      if ('traffic' in info && info.traffic === undefined) delete c.traffic;
     });
   }
 
@@ -327,6 +332,28 @@ export class CourseStore {
   checked(): Course {
     if (!this.course) throw new Error('no course open');
     return parseCourse(this.course);
+  }
+
+  /**
+   * Courses whose routes run over roads that have since been cut in two (`pieces`, from the
+   * world's split and junction edits): their routes are remapped to the pieces, in driving
+   * order, in the list and in the open course. Returns the courses changed, to be saved.
+   */
+  remapRoutes(pieces: ReadonlyMap<string, readonly [string, string]>): Course[] {
+    const roads = this.roads();
+    if (!roads || !pieces.size) return [];
+    const changed: Course[] = [];
+    this.courses = this.courses.map((c) => {
+      if (!c.route?.length) return c;
+      const route = remapRoute(roads, c.route, pieces, c.start.at);
+      if (route.join() === c.route.join()) return c;
+      const next = { ...c, route };
+      changed.push(next);
+      if (this.course?.id === c.id) this.course = { ...this.course, route };
+      return next;
+    });
+    if (changed.length) this.changed();
+    return changed;
   }
 
   /** Records a successful save: the list keeps the saved copy. */

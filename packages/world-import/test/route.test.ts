@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'vite-plus/test';
 import { RoadNetwork, type RoadEdgeInfo } from '../src/clearance.ts';
 import { crossesGate, migrateCourse, parseCourse } from '../src/course.ts';
-import { autoGates, chainDirections, chainEnd, extendRoute, RoutePath, shortestRoute } from '../src/route.ts';
+import {
+  autoGates,
+  chainDirections,
+  chainEnd,
+  extendRoute,
+  remapRoute,
+  RoutePath,
+  shortestRoute,
+} from '../src/route.ts';
+import { splitPieces } from '../src/overlay.ts';
 
 type Edge = Omit<RoadEdgeInfo, 'stations'>;
 type P2 = [number, number];
@@ -184,5 +193,61 @@ describe('course schema 2', () => {
     const right = { ...left, side: 'right' as const };
     expect(crossesGate(right, [-3, 9], [-3, 11])).toBe(true);
     expect(crossesGate(right, [3, 9], [3, 11])).toBe(false);
+  });
+});
+
+describe('routes over split roads', () => {
+  /** The grid with h10 (n10 -> n20) split at x = 300, and its second half split again at x = 350. */
+  function splitGrid(): { roads: RoadNetwork; pieces: Map<string, [string, string]> } {
+    const pieces = splitPieces([
+      { op: 'splitRoad', id: 's1', target: 'h10', at: [300, 0] },
+      { op: 'addJunction', id: 'j1', pos: [350, 0], on: ['x:s1:b'] },
+    ]);
+    const edges = [...grid().all()]
+      .filter((e) => e.id !== 'h10')
+      .map((e) => {
+        const copy: Partial<RoadEdgeInfo> = { ...e };
+        delete copy.stations;
+        return copy as Edge;
+      });
+    edges.push(
+      road('x:s1:a', 'n10', 'x:s1', [200, 0], [300, 0]),
+      road('x:j1:0:a', 'x:s1', 'x:j1', [300, 0], [350, 0]),
+      road('x:j1:0:b', 'x:j1', 'n20', [350, 0], [400, 0]),
+    );
+    return { roads: new RoadNetwork(edges), pieces };
+  }
+  const joined = (roads: RoadNetwork, route: string[]) => {
+    const path = new RoutePath(roads, route);
+    expect(path.missing).toEqual([]);
+    // No jumps: consecutive points are close (the pieces join end to end).
+    for (let k = 1; k < path.points.length; k++)
+      expect(
+        Math.hypot(path.points[k][0] - path.points[k - 1][0], path.points[k][1] - path.points[k - 1][1]),
+      ).toBeLessThan(30);
+    return path;
+  };
+
+  test('a split road becomes its pieces, in driving order, either way, and split again', () => {
+    const { roads, pieces } = splitGrid();
+    const forward = remapRoute(roads, ['h00', 'h10', 'v20'], pieces);
+    expect(forward).toEqual(['h00', 'x:s1:a', 'x:j1:0:a', 'x:j1:0:b', 'v20']);
+    expect(joined(roads, forward).length).toBeCloseTo(600, 0);
+    // n21 -> n20, then west along the split road, then on west.
+    const back = remapRoute(roads, ['v20', 'h10', 'h00'], pieces);
+    expect(back).toEqual(['v20', 'x:j1:0:b', 'x:j1:0:a', 'x:s1:a', 'h00']);
+    joined(roads, back);
+    // First on the route: its way is read from the road after it.
+    expect(remapRoute(roads, ['h10', 'v20'], pieces)).toEqual(['x:s1:a', 'x:j1:0:a', 'x:j1:0:b', 'v20']);
+    expect(remapRoute(roads, ['h10', 'h00'], pieces)).toEqual(['x:j1:0:b', 'x:j1:0:a', 'x:s1:a', 'h00']);
+  });
+
+  test('a route of the split road alone goes the way its start says; an untouched route is unchanged', () => {
+    const { roads, pieces } = splitGrid();
+    expect(remapRoute(roads, ['h10'], pieces, [395, 0])).toEqual(['x:j1:0:b', 'x:j1:0:a', 'x:s1:a']);
+    expect(remapRoute(roads, ['h10'], pieces, [205, 0])).toEqual(['x:s1:a', 'x:j1:0:a', 'x:j1:0:b']);
+    expect(remapRoute(roads, ['h00', 'v10'], pieces)).toEqual(['h00', 'v10']);
+    // A road neither here nor split stays, so the course still shows what's missing.
+    expect(remapRoute(roads, ['h00', 'gone'], pieces)).toEqual(['h00', 'gone']);
   });
 });

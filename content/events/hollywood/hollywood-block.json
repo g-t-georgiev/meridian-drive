@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "hollywood-block",
+  "name": "Hollywood block circuit",
+  "description": "Two laps of the boulevard, Vine, Franklin and Highland.",
+  "world": "hollywood",
+  "type": "circuit",
+  "course": "hollywood-block",
+  "traffic": "off",
+  "medals": {
+    "gold": 229.0,
+    "silver": 249.0,
+    "bronze": 278.0
+  }
+}

@@ -1,12 +1,13 @@
 # Rust crates
 
-| Crate          | What it is                                                                                                                                                                   |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vehicle`      | The car model: `DriverInput`, car spec JSON, suspension, Pacejka tyres, drivetrain, automatic/manual gearbox, aero, surfaces and weather. Knows nothing about Rapier.        |
-| `physics-core` | The physics world: Rapier rigid bodies and static colliders plus a `Vehicle` per car. One `step()` = one 120 Hz tick = three 360 Hz substeps.                                |
-| `physics-wasm` | `wasm-bindgen` bindings used by the game and the Node server (`packages/physics` loads them).                                                                                |
-| `vehicle-ffi`  | C ABI (`meridian_vehicle` DLL / .so / static lib) for the Unreal plugin: forces-only mode with two-phase wheel contacts. See [vehicle-ffi/README.md](vehicle-ffi/README.md). |
-| `coords`       | The single source of truth for Meridian ↔ Unreal coordinates (positions, directions, quaternions, angular velocity, torque), with shared test vectors.                       |
+| Crate          | What it is                                                                                                                                                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vehicle`      | The car model: `DriverInput`, car spec JSON, suspension, Pacejka tyres, drivetrain, automatic/manual gearbox, aero, surfaces and weather. Knows nothing about Rapier.                                                                     |
+| `physics-core` | The physics world: Rapier rigid bodies and static colliders plus a `Vehicle` per car. One `step()` = one 120 Hz tick = three 360 Hz substeps.                                                                                             |
+| `physics-wasm` | `wasm-bindgen` bindings used by the game and the Node server (`packages/physics` loads them).                                                                                                                                             |
+| `vehicle-ffi`  | C ABI (`meridian_vehicle` DLL / .so / static lib) for the Unreal plugin: forces-only mode with two-phase wheel contacts. See [vehicle-ffi/README.md](vehicle-ffi/README.md).                                                              |
+| `coords`       | The single source of truth for Meridian ↔ Unreal coordinates (positions, directions, quaternions, angular velocity, torque), with shared test vectors.                                                                                    |
+| `traffic-core` | The traffic model: lane graph from the road graph, car-following (IDM), yielding at junctions, seeded spawning around the player. Deterministic everywhere (`libm`); the game runs it in WASM. See [docs/traffic.md](../docs/traffic.md). |
 
 ## Contracts
 
@@ -14,7 +15,7 @@
 - **Handling regression.** `physics-core/src/handling.rs` drives the sample car through fixed scenarios: skidpad, step steer, braking from 100 km/h on dry and wet asphalt and on gravel, and a jump.
   - `tests/handling.rs` checks each metric and the 0.1 s response curve against `tests/handling-reference.json`, within the tolerances stored there.
   - A change meant to move them: regenerate with `UPDATE_HANDLING_REFERENCE=1 cargo test --release -p physics-core --test handling` (tolerances are kept), run `vp check --fix`, and explain the change in the PR.
-  - CI's determinism matrix checks that native and WASM agree on the physics reference and the handling scenarios, and that the FFI agrees from Rust and from C. The hashes are shown in the job summary.
+  - CI's determinism matrix checks that native and WASM agree on the physics reference, the handling scenarios and the traffic reference scenario, and that the FFI agrees from Rust and from C. The hashes are shown in the job summary.
 - **Terrain as streamed heightfields.** `physics-core/src/terrain.rs` makes each importer tile (256 m, 65 × 65 heights, shared borders) one static Rapier heightfield.
   - `TerrainRings` keeps full resolution within `near` tiles of any car (default 1, the 3 × 3 around it) and a coarse 17 × 17 copy out to `far` (default 3).
   - `Simulation::stream_terrain` loads, switches and unloads tiles from a `TileSource`, in key order so runs stay deterministic. In the browser, `terrain_plan` / `add_terrain_tile` do the same with JS fetching the tiles.
@@ -32,6 +33,7 @@
 cargo test                                   # native tests
 cargo run --release -p physics-core --example physics-reference > target/native-reference.txt
 cargo run --release -p physics-core --example handling > target/native-handling.txt
+cargo run --release -p traffic-core --example traffic-reference > target/native-traffic.txt
 bun run --filter @meridian/physics build:wasm   # needs the wasm32 target and wasm-bindgen-cli 0.2.130
 bun run --filter @meridian/physics test:wasm
 cargo build -p vehicle-ffi --profile ffi     # the C library (target/ffi), header in vehicle-ffi/include

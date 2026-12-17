@@ -1,0 +1,12 @@
+[package]
+name = "traffic-core"
+description = "Meridian Drive traffic: a lane graph from the road graph, car-following (IDM), yielding at junctions and seeded spawning. Deterministic across platforms (libm, no platform maths). Engine-agnostic."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libm.workspace = true
+serde.workspace = true
+serde_json.workspace = true

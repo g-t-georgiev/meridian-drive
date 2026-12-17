@@ -16,27 +16,35 @@
  * telemetry overlay; 1, 2, 3 step ABS, TCS and ESC through off / low / high. M mutes the
  * sound, - and = change its volume; sound starts with the first key press or click.
  * R starts (or restarts) the world's race from content/races, C switches course, Esc leaves it.
+ * Events (content/events) stand as start markers: drive into one to race it for medals; L lists them.
  * `?race=<id>` starts that course on load; `?course=<course JSON>` adds a course (the
  * editor's "Race here", saved or not) and starts it.
  * - `?traffic=off` leaves the roads empty; `?traffic=<number>` seeds the ambient traffic
  *   (default 1). How many cars, and how many near you are driven in the physics, come from
  *   the quality tier.
+ * - `?peds=off` leaves the sidewalks empty (pedestrians are sized by the quality tier)
  */
+import { PedDebugSystem, PedDebugView, PedLabSystem } from './traffic/ped-debug.ts';
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
 import { FrameRateGovernor } from '@meridian/perf';
 import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
 import carSounds from '../../../content/audio/car.json' with { type: 'json' };
+import voiceSounds from '../../../content/audio/voices.json' with { type: 'json' };
 import heroCarSpec from '../../../crates/vehicle/cars/hero-gt.json?raw';
 import type { VolumeState } from './audio/audio-controls.ts';
-import { parseSoundBank } from '@meridian/audio';
+import { parseSoundBank, parseVoiceBank } from '@meridian/audio';
+import { WebVoiceOutput } from './audio/voices.ts';
 import { WebAudioOutput } from './audio/web-audio.ts';
 import { Game } from './game.ts';
 import { HudView } from './hud/hud-view.ts';
 import { parseCourse, type Course } from './race/course.ts';
 import { defaultGhostStore } from './race/ghost-store.ts';
 import { RaceHudView } from './race/race-hud.ts';
+import { EventsHudView } from './events/events-hud.ts';
+import { defaultProgressStore } from './events/progress.ts';
+import { parseEvent, type EventDef } from '@meridian/world-import/browser';
 import { DriverControls, KeyboardSource, type InputSource } from './input.ts';
 import { browserHints, pickQuality, resolutionCap } from './quality.ts';
 import { CombinedSource, TouchControlsView } from './touch.ts';
@@ -82,6 +90,19 @@ function loadCourses(): { courses: Course[]; inline?: Course } {
     }
   }
   return { courses, inline };
+}
+
+/** Every event in content/events, checked. */
+function loadEvents(): EventDef[] {
+  const files = import.meta.glob<unknown>('../../../content/events/**/*.json', { eager: true, import: 'default' });
+  return Object.entries(files).flatMap(([path, json]) => {
+    try {
+      return [parseEvent(json)];
+    } catch (e) {
+      console.warn(`Skipping ${path}:`, e);
+      return [];
+    }
+  });
 }
 
 async function loadWorld(): Promise<WorldSource> {
@@ -133,8 +154,36 @@ async function main(): Promise<void> {
           physical: quality.budget.trafficPhysical,
           radius: quality.budget.trafficRadius,
         };
-  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec, quality, traffic });
+  // Pedestrians on the sidewalks, sized by the tier too: `?peds=off` leaves them empty.
+  // `?pedlab` is the pedestrians' lab: twice as many, and their perception drawn over the game
+  // (`?peddebug` draws it alone).
+  const pedLab = params.has('pedlab');
+  const pedestrians =
+    params.get('peds') === 'off'
+      ? undefined
+      : {
+          seed: traffic?.seed ?? 1,
+          density: quality.budget.pedestrians * (pedLab ? 2 : 1),
+          drawRadius: quality.budget.pedestrianDrawRadius,
+        };
+  const game = await Game.create({
+    physics,
+    world,
+    controls,
+    renderer,
+    hud,
+    audio,
+    race,
+    carSpec,
+    quality,
+    traffic,
+    pedestrians,
+    events: { events: loadEvents(), store: defaultProgressStore(), hud: new EventsHudView(document) },
+  });
   window.__game = game;
+  if (pedLab || params.has('peddebug')) game.scheduler.add(new PedDebugSystem(new PedDebugView(document)));
+  // The lab's keys: P puts someone frozen in the car's path, O someone walking.
+  if (pedLab) game.scheduler.add(new PedLabSystem(input));
   credit.textContent = world.attribution;
   const raceId = inline?.id ?? params.get('race');
   if (raceId) {
@@ -201,7 +250,10 @@ const SOUND_FILES = import.meta.glob<string>('../../../content/audio/**/*.{wav,o
 function startAudio(input: InputSource) {
   try {
     const bank = parseSoundBank(carSounds);
-    const sink = new WebAudioOutput(bank, (path) => SOUND_FILES[`../../../content/audio/${path}`] ?? path);
+    const resolve = (path: string) => SOUND_FILES[`../../../content/audio/${path}`] ?? path;
+    const sink = new WebAudioOutput(bank, resolve);
+    const voiceBank = parseVoiceBank(voiceSounds);
+    const voices = { bank: voiceBank, sink: new WebVoiceOutput(voiceBank, sink.context, sink.output, resolve) };
     // Browsers start audio only after a user gesture.
     const resume = () => sink.resume();
     for (const type of ['keydown', 'pointerdown'] as const) window.addEventListener(type, resume);
@@ -212,7 +264,7 @@ function startAudio(input: InputSource) {
       // A bad saved value: keep the default.
     }
     const onVolume = (v: VolumeState) => localStorage.setItem(VOLUME_KEY, JSON.stringify(v));
-    return { bank, sink, input, volume, onVolume };
+    return { bank, sink, input, volume, onVolume, voices };
   } catch (e) {
     console.warn('No sound:', e);
     return undefined;

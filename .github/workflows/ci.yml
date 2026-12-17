@@ -10,9 +10,12 @@ env:
   # No git hooks on CI runners (the prepare script runs vp config).
   VP_GIT_HOOKS: '0'
 
+# A pull request's new push cancels its older run. A push to dev or main
+# gets a group of its own (the commit), so every merge's run finishes and
+# each merge commit has its own result.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -53,6 +56,8 @@ jobs:
         run: cargo run --release --locked -p physics-core --example physics-reference > target/native-reference.txt
       - name: Native handling scenarios (skidpad, step steer, braking, jump)
         run: cargo run --release --locked -p physics-core --example handling > target/native-handling.txt
+      - name: Native traffic reference scenario
+        run: cargo run --release --locked -p traffic-core --example traffic-reference > target/native-traffic.txt
       - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: .nvmrc
@@ -62,8 +67,8 @@ jobs:
       - run: vp run --filter @meridian/physics build:wasm
       - name: WASM tests (incl. bit-for-bit match with native)
         run: vp run --filter @meridian/physics test:wasm
-      - name: Race ghosts replay exactly; traffic is deterministic and holds its lanes (game client on the WASM build)
-        run: vp test run apps/game/test/race-replay.test.ts apps/game/test/traffic.test.ts
+      - name: Race ghosts replay exactly; traffic is deterministic and holds its lanes (game client and traffic view on the WASM build)
+        run: vp test run apps/game/test/race-replay.test.ts apps/game/test/traffic.test.ts packages/traffic/test/traffic.test.ts packages/traffic/test/perception.test.ts
         env:
           REQUIRE_WASM: '1'
       - name: Vehicle FFI library (header must be up to date)
@@ -80,11 +85,13 @@ jobs:
           diff target/ffi-c.txt target/ffi-native.txt
       - name: Determinism matrix (native, WASM in Node, FFI from Rust and from C)
         run: |
-          vp run --filter @meridian/physics hashes:wasm | grep -E '^(reference|handling) ' > target/wasm-hashes.txt
+          vp run --filter @meridian/physics hashes:wasm | grep -E '^(reference|handling|traffic) ' > target/wasm-hashes.txt
           wasm_ref=$(awk '$1=="reference"{print $2}' target/wasm-hashes.txt)
           wasm_hand=$(awk '$1=="handling"{print $2}' target/wasm-hashes.txt)
+          wasm_traffic=$(awk '$1=="traffic"{print $2}' target/wasm-hashes.txt)
           native_ref=$(cat target/native-reference.txt)
           native_hand=$(cat target/native-handling.txt)
+          native_traffic=$(cat target/native-traffic.txt)
           ffi_rust=$(tail -n1 target/ffi-native.txt)
           ffi_c=$(tail -n1 target/ffi-c.txt)
           {
@@ -94,12 +101,14 @@ jobs:
             echo "| --- | --- | --- | --- | --- |"
             echo "| Physics reference | \`$native_ref\` | \`$wasm_ref\` | | |"
             echo "| Handling scenarios | \`$native_hand\` | \`$wasm_hand\` | | |"
+            echo "| Traffic reference | \`$native_traffic\` | \`$wasm_traffic\` | | |"
             echo "| Vehicle FFI reference | | | \`$ffi_rust\` | \`$ffi_c\` |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           same() { [ -n "$2" ] && [ "$2" = "$3" ] || { echo "::error::$1 differs: $2 vs $3"; return 1; }; }
           ok=0
           same "physics reference" "$native_ref" "$wasm_ref" || ok=1
           same "handling scenarios" "$native_hand" "$wasm_hand" || ok=1
+          same "traffic reference" "$native_traffic" "$wasm_traffic" || ok=1
           same "vehicle FFI reference" "$ffi_rust" "$ffi_c" || ok=1
           exit $ok
 
@@ -136,7 +145,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download world-hollywood-v2 --pattern hollywood.tar.gz --dir "$RUNNER_TEMP"
+          gh release download world-hollywood-v3 --pattern hollywood.tar.gz --dir "$RUNNER_TEMP"
           mkdir -p data/world
           tar -xzf "$RUNNER_TEMP/hollywood.tar.gz" -C data/world
           test -f data/world/hollywood/manifest.json

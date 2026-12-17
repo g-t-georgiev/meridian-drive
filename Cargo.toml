@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
-members = ["crates/vehicle", "crates/physics-core", "crates/physics-wasm", "crates/coords", "crates/vehicle-ffi"]
+members = [
+  "crates/vehicle",
+  "crates/physics-core",
+  "crates/physics-wasm",
+  "crates/coords",
+  "crates/vehicle-ffi",
+  "crates/traffic-core",
+]
 
 [workspace.package]
 edition = "2024"
@@ -11,6 +18,7 @@ rust-version = "1.88"
 [workspace.dependencies]
 vehicle = { path = "crates/vehicle" }
 physics-core = { path = "crates/physics-core" }
+traffic-core = { path = "crates/traffic-core" }
 coords = { path = "crates/coords" }
 libm = "0.2"
 serde = { version = "1", features = ["derive"] }

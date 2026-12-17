@@ -13,6 +13,7 @@ import { formatTime, type RaceEvent } from './race.ts';
 import { TRIGGERS, type Trigger } from '@meridian/audio';
 import { gatesGlb, GHOST_OPACITY, nextGateGlb } from './race-scene.ts';
 import { RaceRun } from './run.ts';
+import { courseTraffic, type RaceTraffic } from './race-traffic.ts';
 
 /** What the director needs from the game. */
 export interface RaceHost {
@@ -26,7 +27,11 @@ export interface RaceHost {
    * kept, and the player's car at rest on the ground at (x, z) facing `yaw`, its assists
    * as they were. Every attempt starts from the same state this way, so it can replay.
    */
-  setupRace(points: [number, number][], x: number, z: number, yaw: number): Promise<void>;
+  setupRace(points: [number, number][], x: number, z: number, yaw: number, traffic?: RaceTraffic): Promise<void>;
+  /** A race track world: its races never have traffic. */
+  readonly noTraffic?: boolean;
+  /** The race traffic's state hash, while the race has traffic. */
+  trafficHash?(): string | undefined;
   /** Lets the terrain stream around the car only again (the race is over). */
   endRace(): void;
   groundHeight(x: number, z: number): number;
@@ -111,9 +116,12 @@ export class RaceDirector {
       if (course !== this.course) await this.setScene(course);
       this.course = course;
       await this.setGhost(best);
-      await this.host.setupRace(coursePoints(course), course.start.at[0], course.start.at[1], course.start.yaw);
+      // A replay brings back the traffic its run was driven in, whatever the course says now.
+      const traffic = replay ? replay.traffic : this.host.noTraffic ? undefined : courseTraffic(course);
+      const [x, z] = course.start.at;
+      await this.host.setupRace(coursePoints(course), x, z, course.start.yaw, traffic);
       if (generation !== this.generation) return;
-      this.run = new RaceRun(course, this.host.tickRate, this.car, best, replay, this.route(course));
+      this.run = new RaceRun(course, this.host.tickRate, this.car, best, replay, this.route(course), traffic);
       this.events.length = 0;
     } finally {
       this.starting = false;
@@ -176,6 +184,8 @@ export class RaceDirector {
     }
     if (!run?.ghost || !events.some((e) => e.kind === 'finish')) return;
     run.ghost.hash = this.host.stateHash();
+    const trafficHash = run.traffic && this.host.trafficHash?.();
+    if (trafficHash) run.ghost.trafficHash = trafficHash;
     // A replay only shows the result; it never replaces the best run.
     if (run.replay) {
       this.result = { course: run.race.course.id, time: run.ghost.ticks / run.race.tickRate, improved: false };

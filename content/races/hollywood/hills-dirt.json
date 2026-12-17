@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "world": "hollywood",
+  "laps": 1,
+  "id": "hills-dirt",
+  "name": "Hollywood Hills dirt sprint",
+  "kind": "sprint",
+  "start": {
+    "at": [-821.9, 354.3],
+    "yaw": 3.0741
+  },
+  "gates": [
+    {
+      "at": [-828.2, 218.1],
+      "heading": -3.0333,
+      "width": 12
+    },
+    {
+      "at": [-887, 110.4],
+      "heading": -1.9879,
+      "width": 12
+    },
+    {
+      "at": [-889.2, 267.5],
+      "heading": 0.2453,
+      "width": 12
+    }
+  ],
+  "route": ["w202706805:0"],
+  "traffic": "off",
+  "offRoute": {
+    "seconds": 10,
+    "metres": 60
+  }
+}

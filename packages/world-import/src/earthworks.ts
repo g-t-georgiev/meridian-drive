@@ -10,6 +10,11 @@
  *   rises to the deck's ends and rounds off there like an abutment, so the change from
  *   embankment to deck needs no special case.
  *
+ * Every other road on the ground is levelled too (`levelledRoad`): the ground across it is
+ * made flat, out past its edges to the next height sample, at a smoothed profile of the ground
+ * along it. Without this a road on a hillside takes the slope of the ground across its width
+ * (on Hollywood's hill roads up to 30° and more), and cars slide off it.
+ *
  * Per road, `RoadCurve.mode` (the hybrid-map overlay) picks: `auto` (the default: fill or
  * cut, a deck where high), `embankment` (never a deck) or `bridge` (all deck, no fill).
  *
@@ -30,6 +35,16 @@ export const SHOULDER = 1;
 export const SIDE_SLOPE = 1.5;
 /** The shortest side slope, so even a small change blends gently, metres. */
 export const MIN_BLEND = 3;
+/**
+ * Flat ground either side of a levelled road (one that keeps the ground's heights), metres:
+ * a little more than the heightfield's spacing (4 m), so the samples just past the road's
+ * edges are level with it too and the road is flat all the way across.
+ */
+export const LEVEL_SHOULDER = 4.5;
+/** Spacing of a levelled road's profile, metres. */
+const LEVEL_STEP = 4;
+/** Half the window its profile is smoothed over, metres. */
+const LEVEL_SMOOTH = 6;
 /** How far under the road surface the shaped ground sits, metres (so it never pokes through). */
 export const GROUND_BELOW_ROAD = 0.12;
 /** Decks shorter than this become embankment (a stub of bridge looks wrong), metres. */
@@ -84,12 +99,15 @@ export interface GradedRoad {
   halfWidth: number;
   decks?: readonly (readonly [number, number])[];
   bank?: readonly number[];
+  /** Flat ground either side of the carriageway, metres (default `SHOULDER`). */
+  shoulder?: number;
 }
 
 interface Segment {
   a: V3;
   b: V3;
   halfWidth: number;
+  shoulder: number;
   /** tan(banking) at a and b: the rise per metre to the left of travel. */
   tilt: [number, number];
 }
@@ -111,7 +129,10 @@ export class Earthworks {
         count++;
         // Reach: the shoulder plus the longest side slope this segment could need.
         const rise = Math.max(...[seg.a, seg.b].map((p) => Math.abs(p[1] - ground(p[0], p[2]))));
-        const reach = seg.halfWidth + SHOULDER + Math.max(MIN_BLEND, SIDE_SLOPE * (rise + DECK_ABOVE)) + 1;
+        // A wide shoulder on a hillside can cut as deep as it is wide.
+        const core = seg.halfWidth + seg.shoulder;
+        const across = seg.shoulder > SHOULDER ? core : 0;
+        const reach = core + Math.max(MIN_BLEND, SIDE_SLOPE * (rise + DECK_ABOVE + across)) + 1;
         const [x0, x1] = [Math.min(seg.a[0], seg.b[0]) - reach, Math.max(seg.a[0], seg.b[0]) + reach];
         const [z0, z1] = [Math.min(seg.a[2], seg.b[2]) - reach, Math.max(seg.a[2], seg.b[2]) + reach];
         for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++)
@@ -134,12 +155,12 @@ export class Earthworks {
     let weight = 0;
     let target = g;
     let nearest = Infinity;
-    for (const { a, b, halfWidth, tilt } of list) {
+    for (const { a, b, halfWidth, shoulder, tilt } of list) {
       const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
       const len2 = dx * dx + dz * dz;
       const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / len2)) : 0;
       const r = Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z);
-      const core = halfWidth + SHOULDER;
+      const core = halfWidth + shoulder;
       // Banked: the ground across follows the road's cross slope out to the shoulder.
       const len = Math.sqrt(len2) || 1;
       const lateral = Math.min(core, Math.max(-core, ((x - a[0]) * dz - (z - a[2]) * dx) / len));
@@ -182,8 +203,65 @@ function fillSegments(road: GradedRoad): Segment[] {
         return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
       };
       const tilt = (c: number) => tan(i) + (tan(i + 1) - tan(i)) * ((c - s0) / len);
-      out.push({ a: at(c0), b: at(c1), halfWidth: road.halfWidth, tilt: [tilt(c0), tilt(c1)] });
+      out.push({
+        a: at(c0),
+        b: at(c1),
+        halfWidth: road.halfWidth,
+        shoulder: road.shoulder ?? SHOULDER,
+        tilt: [tilt(c0), tilt(c1)],
+      });
     }
   }
   return out;
+}
+
+/**
+ * A road that keeps the ground's heights, levelled across: its centreline every
+ * `LEVEL_STEP` metres at the ground's height there smoothed over `LEVEL_SMOOTH` metres either
+ * way, with `LEVEL_SHOULDER` of flat ground each side. `height(s)` gives the profile at a
+ * distance along the road (for the road's own points).
+ */
+export function levelledRoad(
+  points: readonly (readonly [number, number])[],
+  halfWidth: number,
+  ground: (x: number, z: number) => number,
+): { road: GradedRoad; height: (s: number) => number } {
+  const stations = [0];
+  for (let i = 1; i < points.length; i++)
+    stations.push(stations[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+  const total = stations[stations.length - 1];
+  const at = (s: number): [number, number] => {
+    let i = 0;
+    while (i + 2 < stations.length && stations[i + 1] < s) i++;
+    const span = stations[i + 1] - stations[i];
+    const t = span > 0 ? Math.min(1, Math.max(0, (s - stations[i]) / span)) : 0;
+    return [points[i][0] + (points[i + 1][0] - points[i][0]) * t, points[i][1] + (points[i + 1][1] - points[i][1]) * t];
+  };
+  // The ground every metre along, then each profile point the mean over the window.
+  const raw: number[] = [];
+  for (let s = 0; s < total; s += 1) raw.push(ground(...at(s)));
+  raw.push(ground(...at(total)));
+  // Symmetric, narrowing to nothing at the ends: roads meeting at a junction all take the
+  // ground's height there, so they meet without a step.
+  const smooth = (s: number) => {
+    const w = Math.round(Math.max(0, Math.min(LEVEL_SMOOTH, s, total - s)));
+    const c = Math.min(raw.length - 1, Math.round(s));
+    const [a, b] = [Math.max(0, c - w), Math.min(raw.length - 1, c + w)];
+    let sum = 0;
+    for (let k = a; k <= b; k++) sum += raw[k];
+    return sum / (b - a + 1);
+  };
+  const samples = new Set<number>(stations);
+  for (let s = LEVEL_STEP; s < total; s += LEVEL_STEP) samples.add(s);
+  const profile = [...samples].sort((p, q) => p - q);
+  const road: GradedRoad = {
+    points: profile.map((s) => {
+      const [x, z] = at(s);
+      // The road is draped on this ground, so the ground is the profile itself.
+      return [x, smooth(s) + GROUND_BELOW_ROAD, z];
+    }),
+    halfWidth,
+    shoulder: LEVEL_SHOULDER,
+  };
+  return { road, height: smooth };
 }

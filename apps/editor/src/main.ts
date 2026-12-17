@@ -38,12 +38,14 @@ import {
   parseCourse,
   parseOverlay,
   roadWidth,
+  splitPieces,
   stringifyCourse,
   stringifyOverlay,
   type Course,
   type EarthworksMode,
   type Gate,
   type GateKind,
+  type TrafficLevel,
   type LandCover,
   type OverlayEdit,
   type OverlayReport,
@@ -933,6 +935,7 @@ async function main(): Promise<void> {
     laps.value = String(c?.laps ?? 1);
     laps.disabled = c?.kind !== 'circuit';
     $<HTMLInputElement>('#course-countdown').value = c?.countdown !== undefined ? String(c.countdown) : '';
+    $<HTMLSelectElement>('#course-traffic').value = c?.traffic ?? '';
     const path = races.routePath();
     $<HTMLSpanElement>('#route-info').textContent = path
       ? `${c!.route!.length} roads · ${(path.length / 1000).toFixed(2)} km${path.closed ? ' · loop' : ''}${path.missing.length ? ` · ${path.missing.length} missing` : ''}`
@@ -1005,6 +1008,10 @@ async function main(): Promise<void> {
     const v = Number((e.target as HTMLInputElement).value);
     races.setInfo({ countdown: v > 0 ? v : undefined });
   });
+  $<HTMLSelectElement>('#course-traffic').addEventListener('change', (e) => {
+    const v = (e.target as HTMLSelectElement).value;
+    races.setInfo({ traffic: v ? (v as TrafficLevel) : undefined });
+  });
   const selectedGate = (): number | undefined =>
     races.selected !== undefined && races.selected >= 0 ? races.selected : undefined;
   $<HTMLSelectElement>('#gate-kind').addEventListener('change', (e) => {
@@ -1076,6 +1083,32 @@ async function main(): Promise<void> {
   renderPanels();
   profile.show(undefined);
   requestAnimationFrame(frame);
+  void followSplitRoads();
+
+  /**
+   * Course routes over roads the built world has since cut in two (a split, or a junction
+   * added on them) follow the pieces, and are saved so the game has them too.
+   */
+  async function followSplitRoads(): Promise<void> {
+    const changed = races.remapRoutes(splitPieces(edits.list));
+    if (!changed.length) return;
+    const names = changed.map((c) => c.name).join(', ');
+    if (!canSave) {
+      flash(`Routes follow split roads in ${names}: open and save each to keep it.`);
+      return;
+    }
+    const failed: string[] = [];
+    for (const c of changed) {
+      const url = `${api}races/${encodeURIComponent(area)}/${encodeURIComponent(c.id)}`;
+      const res = await fetch(url, { method: 'PUT', body: stringifyCourse(c) }).catch(() => undefined);
+      if (!res?.ok) failed.push(c.name);
+    }
+    flash(
+      failed.length
+        ? `Routes follow split roads, but these weren't saved: ${failed.join(', ')}.`
+        : `Routes now follow the split roads in ${names} (saved).`,
+    );
+  }
 }
 
 main().catch((e: unknown) => {

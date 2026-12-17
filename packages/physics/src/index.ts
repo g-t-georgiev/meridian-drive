@@ -64,6 +64,8 @@ export interface Physics {
   remove_car(car: number): void;
   /** Sets the car moving at `speed` m/s along its heading, its wheels rolling with it (no skid). */
   set_car_speed(car: number, speed: number): void;
+  /** An impulse on a car (N·s) at a world point: a pedestrian it knocked down pushing back. */
+  apply_car_impulse(car: number, ix: number, iy: number, iz: number, px: number, py: number, pz: number): void;
   /** Puts the car at (x, y, z) facing `yaw`, standing still with its wheels stopped. */
   place_car(car: number, x: number, y: number, z: number, yaw: number): void;
   set_input(car: number, throttle: number, brake: number, steer: number, handbrake: number, shift: number): void;
@@ -78,8 +80,93 @@ export interface Physics {
   free(): void;
 }
 
+/**
+ * Layout of `TrafficSim.cars` / `car`, per car: id, lane, station, speed, acceleration,
+ * dodge, physical (0 / 1), distance off its lane, granted connector (-1: none), paint, pace,
+ * length, seconds still, seconds waited, then its centre x, y, z (moved over by its dodge),
+ * direction of travel dx, dz and the lane's grade there.
+ */
+export const TRAFFIC_CAR_FIELDS = 20;
+/** Layout of the obstacles passed to `TrafficSim.step`: x, z, heading, speed, length, person (0 / 1). */
+export const TRAFFIC_OBSTACLE_FIELDS = 6;
+
+/** The traffic model (crates/traffic-core) in the physics module: see packages/traffic. */
+export interface TrafficSim {
+  density: number;
+  step(dt: number, hasFocus: boolean, x: number, z: number, obstacles: Float64Array): void;
+  cars(): Float64Array;
+  car(id: number): Float64Array;
+  honks(): Uint32Array;
+  set_physical(id: number, physical: boolean): void;
+  sync(id: number, x: number, z: number, speed: number): void;
+  point_ahead(id: number, ahead: number): Float64Array;
+  place(lane: number, s: number, v: number, pace: number, paint: number): number;
+  remove(id: number): void;
+  clear(): void;
+  set_keep_clear(ax: number, az: number, bx: number, bz: number, half: number): void;
+  clear_keep_clear(): void;
+  hash(): string;
+  lane_count(): number;
+  lane_is_connector(lane: number): boolean;
+  lane_id(lane: number): string;
+  lane_points(lane: number): Float64Array;
+  lane_next(lane: number): Uint32Array;
+  free(): void;
+}
+
+export interface TrafficSimClass {
+  /** Traffic on the driven roads of `edgesJson` (the road graph's edges as JSON). */
+  new (edgesJson: string, seed: number, density: number, radius: number, spawnMin: number): TrafficSim;
+}
+
+/**
+ * Layout of `Perceiver.perceive`'s input: per pedestrian id, x, z, facing, state (0 free, 1
+ * evading, 2 knocked down) and the way it would rather evade (x, z); per car id, x, z,
+ * heading, speed, horn, half its length and half its width (0: a usual car's).
+ */
+export const PERCEIVE_PED_FIELDS = 7;
+export const PERCEIVE_CAR_FIELDS = 8;
+/**
+ * Its output, per pedestrian: id, count, then `PERCEIVE_THREATS` slots of
+ * `PERCEIVE_THREAT_FIELDS`: car id, seen, heard, reacted, time to collision (-1: none), miss,
+ * closing speed, margin (-1e9: none), scare.
+ */
+export const PERCEIVE_THREATS = 3;
+export const PERCEIVE_THREAT_FIELDS = 9;
+/**
+ * Then an evasion: move (-1: none; 0 freeze, 1 step back, 2 sidestep, 3 run, 4 jump, 5 dive),
+ * car id, direction x, z, delay, speed, distance, hold, lift.
+ */
+export const EVASION_FIELDS = 9;
+/**
+ * Then a knock: outcome (-1: none; 0 stagger, 1 glancing, 2 hit), car id, severity, thrown x,
+ * up, z, spin, tumble, seconds down.
+ */
+export const KNOCK_FIELDS = 9;
+/** `Perceiver.get_up`: recovery (0 flee, 1 shake off, 2 rub an arm, 3 limp), rise, after. */
+export const GET_UP_FIELDS = 3;
+/** `Perceiver.bystander`: role (0 scatter, 1 watch, 2 film, 3 help, 4 confront, 5 leave), delay, speed, duration. */
+export const PART_FIELDS = 4;
+
+/** Pedestrians' perception of cars and evasion (crates/traffic-core/src/perception.rs, evasion.rs): see packages/traffic. */
+export interface Perceiver {
+  /** Reaction, attentiveness, on phone (0 / 1), agility, temperament. */
+  traits(id: number): Float64Array;
+  perceive(peds: Float64Array, cars: Float64Array, dt: number): Float64Array;
+  get_up(id: number, severity: number, carDistance: number): Float64Array;
+  witnesses(id: number, x: number, z: number, facing: number, kx: number, kz: number): boolean;
+  /** `scene`: 0 the car about, 1 stopped by the victim, 2 gone. */
+  bystander(id: number, toVictim: number, toCar: number, scene: number): Float64Array;
+  next_bang(id: number): number;
+  free(): void;
+}
+
 export interface PhysicsModule {
   Physics: { new (): Physics; tick_rate(): number };
+  TrafficSim: TrafficSimClass;
+  Perceiver: { new (seed: number): Perceiver };
+  /** Hash of the traffic reference scenario (compare with the native build). */
+  traffic_reference_hash(): string;
   reference_scenario_hash(): string;
   /** Combined hash of the reference handling scenarios (skidpad, step steer, braking, jump). */
   handling_scenarios_hash(): string;

@@ -11,5 +11,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 physics-core.workspace = true
+traffic-core.workspace = true
 vehicle.workspace = true
 wasm-bindgen.workspace = true

@@ -33,6 +33,9 @@ export interface PerfBudget {
   trafficRadius: number;
   /** Traffic model per rendered frame (all ticks), ms; the physical cars' physics counts as physics. */
   trafficMs: number;
+  /** Pedestrians kept around the player, and how far out they are drawn (metres). */
+  pedestrians: number;
+  pedestrianDrawRadius: number;
 }
 
 export const PERF_BUDGETS: Record<PerfTier, PerfBudget> = {
@@ -52,6 +55,8 @@ export const PERF_BUDGETS: Record<PerfTier, PerfBudget> = {
     trafficPhysical: 8,
     trafficRadius: 380,
     trafficMs: 1,
+    pedestrians: 120,
+    pedestrianDrawRadius: 150,
   },
   medium: {
     label: 'Medium · integrated GPU · 1080p60',
@@ -69,6 +74,8 @@ export const PERF_BUDGETS: Record<PerfTier, PerfBudget> = {
     trafficPhysical: 6,
     trafficRadius: 380,
     trafficMs: 1,
+    pedestrians: 80,
+    pedestrianDrawRadius: 120,
   },
   low: {
     label: 'Low · phone · 30 fps, dynamic resolution',
@@ -86,6 +93,8 @@ export const PERF_BUDGETS: Record<PerfTier, PerfBudget> = {
     trafficPhysical: 3,
     trafficRadius: 260,
     trafficMs: 1.5,
+    pedestrians: 30,
+    pedestrianDrawRadius: 70,
   },
 };
 

@@ -56,7 +56,7 @@ The editor never loads the whole world. Each frame, `selectLod` (`packages/world
 
 Edits show in the tiles before any rebuild: the tiles an edit touches are rebuilt with it applied (`edited-tile.ts`: edited roads take their new solved centrelines, cut to each tile the way the importer cuts them; removed or cleared buildings and areas drop out; new buildings and land cover go in), the old model staying on screen until the new one is ready.
 
-Handles are shape controls, not graph nodes: moving or adding one never splits the road or adds a junction. Splitting a road or adding a junction is its own tool (above), and the overlay report lists the ids they create.
+Handles are shape controls, not graph nodes: moving or adding one never splits the road or adds a junction. Splitting a road or adding a junction is its own tool (above), and the overlay report lists the ids they create. Course routes over a road that was cut follow its pieces by themselves: see [race.md](race.md#routes-over-split-roads).
 
 **Fixing a clash.** A freeway bridge in OSM is often a short way of its own, and the clearance rule keeps its ends on the approaches, so it can't rise enough. **Fix** selects the deck's whole run and gives it one profile ([hybrid-maps.md](hybrid-maps.md#road-runs)): raised to clear the crossing at the class's grade, with the approaches on embankments, and kept under any bridge that crosses over the run. Adjust it in the profile view like any other, or undo it.
 
@@ -66,11 +66,13 @@ Handles are shape controls, not graph nodes: moving or adding one never splits t
 - **Deck.** Where the road is more than 4 m above the original ground, it becomes a deck on pillars and the ground under it is left alone. The fill rises to the deck's ends and rounds off there like an abutment. Decks shorter than 8 m stay embankment, and decks with less than 12 m between them join into one.
 - **Per-road choice.** The selected road's panel offers **Ground**: _auto_ (the default, as above), _embankment only_ or _bridge (deck all along)_. It is saved as the road's `curve.mode` in the edits file. The panel also shows where the deck runs.
 
+**Roads on the ground are level across.** Every other road (not a bridge, tunnel or raised layer) keeps the ground's heights along it, but not across it: the world build gives it a profile of the ground's height under its centreline, averaged over 6 m either way (less near its ends, so the roads at a junction all meet at the ground's height there), and levels the ground across it out to 4.5 m past its edges, with the same side slopes beyond. Before, a road on a hillside took the slope of the ground across its width (on Hollywood's hill roads 20–35°) and cars slid off it. Built with `levelRoads: false`, the importer keeps the old draped roads.
+
 The viewport previews the earthworks at once, shaped over the ground as it is loaded. A road that was already shaped and is edited again shows its new shape over its old one until **Rebuild**, which shapes it from the original ground. The graph keeps that original ground for graded roads (`ground`), so deck spans are worked out the same way before and after a rebuild. Roads tagged as bridges or tunnels in OSM keep their own rules.
 
 ## Race courses
 
-The **Race** section edits this world's courses (`content/races/<area>/<id>.json`, the format in [race.md](race.md)). Pick one from the list, or **New** to make one. Below it are the name, sprint or circuit, laps, and **clock**: seconds on the clock for a countdown race (empty for a race against the clock).
+The **Race** section edits this world's courses (`content/races/<area>/<id>.json`, the format in [race.md](race.md)). Pick one from the list, or **New** to make one. Below it are the name, sprint or circuit, laps, and **clock**: seconds on the clock for a countdown race (empty for a race against the clock), and **traffic**: default (normal for a sprint, off for a circuit), off, light or normal.
 
 | Tool      | How                                                                                                                                                                                                                                                                                        |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

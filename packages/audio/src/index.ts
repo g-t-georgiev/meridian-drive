@@ -6,3 +6,4 @@ export * from './generators.ts';
 export * from './sfxr.ts';
 export * from './wav.ts';
 export * from './sources.ts';
+export * from './voices.ts';

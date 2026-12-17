@@ -11,11 +11,13 @@
  *   physics' answer comes back through `Traffic.sync`. Beyond `DEMOTE` metres it goes back
  *   to kinematic, from where it got to.
  *
- * Traffic stays off while a race is set up (an attempt starts in a clean physics world and
- * must replay exactly), and the player's car is an obstacle to every traffic car.
+ * The ambient traffic is cleared while a race is set up (an attempt starts in a clean physics
+ * world and must replay exactly). A course with traffic gets its own, seeded from the course
+ * (race/race-traffic.ts), stepped only on the run's ticks. The player's car is an obstacle to
+ * every traffic car.
  */
 import { indexOf, Phase, System, type Entity, type SystemContext, type World } from '@meridian/ecs';
-import type { Physics } from '@meridian/physics';
+import type { Physics, PhysicsModule } from '@meridian/physics';
 import {
   findNode,
   loadGltf,
@@ -27,7 +29,7 @@ import {
   type Renderer,
   type Vec3,
 } from '@meridian/render';
-import { LaneDriver, LaneGraph, Traffic, type TrafficCar } from '@meridian/traffic';
+import { LaneDriver, Traffic, type KeepClear, type Obstacle, type TrafficCar } from '@meridian/traffic';
 import type { RoadNetwork } from '@meridian/world-import/browser';
 import { carModelGlbs } from '../car-model.ts';
 import {
@@ -39,11 +41,13 @@ import {
   PlayerControlled,
   Pose,
   RaceService,
+  RaceTrafficService,
   SceneService,
   TrafficCarId,
   TrafficService,
 } from '../components.ts';
 import { headingOf } from '../systems.ts';
+import type { RaceDirector } from '../race/director.ts';
 
 export interface TrafficSettings {
   seed: number;
@@ -53,6 +57,12 @@ export interface TrafficSettings {
   physical: number;
   /** How far around the player traffic is kept, metres (default 380). */
   radius?: number;
+  /**
+   * Also driven in the physics: cars ahead of the player (in front of its heading) out to
+   * this distance, metres (a race: the ones it is about to meet). Default `PROMOTE` (none
+   * further than all around).
+   */
+  ahead?: number;
 }
 
 /** Physical within this distance of the player, kinematic again beyond `DEMOTE`, metres. */
@@ -94,11 +104,15 @@ export class TrafficDirector {
   private readonly driver: LaneDriver;
   private readonly entities = new Map<number, Entity>();
   private look: TrafficLook | undefined;
+  /** More obstacles than the player's car (pedestrians on crossings), asked for each tick. */
+  extraObstacles?: () => Obstacle[];
+  /** Called for each traffic car that sounds its horn (where it is), e.g. to play a horn. */
+  onHonk?: (car: TrafficCar, x: number, z: number) => void;
 
-  constructor(roads: RoadNetwork, spec: string, settings: TrafficSettings) {
+  constructor(module: Pick<PhysicsModule, 'TrafficSim'>, roads: RoadNetwork, spec: string, settings: TrafficSettings) {
     this.settings = settings;
     this.spec = spec;
-    this.traffic = new Traffic(new LaneGraph(roads), {
+    this.traffic = new Traffic(module, roads, {
       seed: settings.seed,
       density: settings.density,
       radius: settings.radius,
@@ -138,6 +152,11 @@ export class TrafficDirector {
     };
   }
 
+  /** Uses another director's traffic car models (both draw the same cars). */
+  shareLook(other: TrafficDirector): void {
+    this.look = other.look;
+  }
+
   /** The entity of a traffic car, if it has one. */
   entityOf(car: TrafficCar): Entity | undefined {
     return this.entities.get(car.id);
@@ -159,7 +178,14 @@ export class TrafficDirector {
       if (car.lost > WRECK_TIME) wrecks.push(car);
     }
     for (const car of wrecks) traffic.remove(car);
-    traffic.step(dt, player ? { x: player.x, z: player.z } : undefined, player ? [player] : []);
+    const obstacles: Obstacle[] = player ? [player] : [];
+    if (this.extraObstacles) obstacles.push(...this.extraObstacles());
+    traffic.step(dt, player ? { x: player.x, z: player.z } : undefined, obstacles);
+    if (this.onHonk)
+      for (const car of traffic.honks) {
+        const p = traffic.position(car);
+        this.onHonk(car, p.x, p.z);
+      }
     // Entities for new cars, none for gone ones.
     const alive = new Set<number>();
     for (const car of traffic.cars) {
@@ -168,6 +194,7 @@ export class TrafficDirector {
     }
     for (const [id, e] of this.entities) if (!alive.has(id)) this.drop(world, physics, scene, id, e);
     if (player) this.levelOfDetail(world, physics, player);
+    // The ahead reach makes promotion depend on the heading too; demotion stays by distance.
     // Kinematic cars to their new poses; physical ones get their driver's pedals.
     for (const car of traffic.cars) {
       const e = this.entities.get(car.id)!;
@@ -253,21 +280,30 @@ export class TrafficDirector {
     [pose.x[i], pose.y[i], pose.z[i], pose.qx[i], pose.qy[i], pose.qz[i], pose.qw[i]] = this.lanePose(physics, car);
   }
 
-  /** Nearest cars within `PROMOTE` go into the physics, up to the limit; far ones come out. */
-  private levelOfDetail(world: World, physics: Physics, player: { x: number; z: number }): void {
-    const distance = (car: TrafficCar) => {
+  /**
+   * Nearest cars go into the physics, up to the limit: within `PROMOTE` all around, or within
+   * `ahead` in front of the player; they come out again beyond `DEMOTE` (or, ahead, beyond
+   * `ahead` + 25 m).
+   */
+  private levelOfDetail(world: World, physics: Physics, player: { x: number; z: number; heading: number }): void {
+    const ahead = Math.max(PROMOTE, this.settings.ahead ?? PROMOTE);
+    const [hx, hz] = [Math.sin(player.heading), Math.cos(player.heading)];
+    // Distance scaled so that `ahead` in front counts as `PROMOTE`.
+    const reach = (car: TrafficCar) => {
       const p = this.traffic.position(car);
-      return Math.hypot(p.x - player.x, p.z - player.z);
+      const [dx, dz] = [p.x - player.x, p.z - player.z];
+      const d = Math.hypot(dx, dz);
+      return dx * hx + dz * hz > 0 ? Math.min(d, (d * PROMOTE) / ahead) : d;
     };
     let physical = 0;
     for (const car of this.traffic.cars) {
       if (!car.physical) continue;
-      if (distance(car) > DEMOTE) this.demote(world, physics, car);
+      if (reach(car) > DEMOTE) this.demote(world, physics, car);
       else physical++;
     }
     const near = this.traffic.cars
       .filter((c) => !c.physical)
-      .map((c) => ({ c, d: distance(c) }))
+      .map((c) => ({ c, d: reach(c) }))
       .filter((x) => x.d < PROMOTE)
       .sort((a, b) => a.d - b.d || a.c.id - b.c.id);
     for (const { c } of near) {
@@ -326,21 +362,50 @@ function playerOf(world: World): { x: number; z: number; heading: number; speed:
 
 /**
  * Runs the traffic each tick (Input, before the car input system hands inputs to the physics).
- * Off while a race is set up.
+ * While a course is set up, the ambient traffic is off and the race's traffic (if any) runs
+ * instead, on every tick from the run's first: the same ticks on a replay.
  */
 export class TrafficSystem extends System {
   readonly phase = Phase.Input;
   readonly order = 5;
 
   update({ world, services, dt }: SystemContext): void {
-    const director = services.tryGet(TrafficService);
-    if (!director) return;
     const physics = services.get(PhysicsService);
     const scene = services.get(SceneService);
-    if (services.tryGet(RaceService)?.course) {
-      if (director.traffic.cars.length) director.clear(world, physics, scene);
+    const ambient = services.tryGet(TrafficService);
+    const race = services.tryGet(RaceService);
+    if (race?.course) {
+      if (ambient?.traffic.cars.length) ambient.clear(world, physics, scene);
+      const own = services.tryGet(RaceTrafficService)?.director;
+      if (own && race.run) {
+        own.traffic.keepClear = clearAhead(world, race);
+        own.tick(world, physics, scene, dt);
+      }
       return;
     }
-    director.tick(world, physics, scene, dt);
+    ambient?.tick(world, physics, scene, dt);
   }
+}
+
+/** Metres either side of the way to the next gate kept free of new traffic, past the gate's half-width. */
+const CLEAR_MARGIN = 6;
+/** Only this far ahead of the player, metres. */
+const CLEAR_REACH = 250;
+
+/**
+ * In a race, no traffic car appears on the way from the player to the next gate (within the
+ * gate's half-width and `CLEAR_MARGIN` of the line between them): the next stretch is never
+ * blocked by a car popping up in front.
+ */
+function clearAhead(world: World, race: RaceDirector): KeepClear | undefined {
+  const next = race.run?.race.nextShown;
+  const gate = next && race.course?.gates[next.gate];
+  const player = playerOf(world);
+  if (!gate || !player) return undefined;
+  const [ax, az] = [player.x, player.z];
+  let [bx, bz] = gate.at;
+  const length = Math.hypot(bx - ax, bz - az);
+  if (length > CLEAR_REACH)
+    [bx, bz] = [ax + ((bx - ax) * CLEAR_REACH) / length, az + ((bz - az) * CLEAR_REACH) / length];
+  return { ax, az, bx, bz, half: gate.width / 2 + CLEAR_MARGIN };
 }

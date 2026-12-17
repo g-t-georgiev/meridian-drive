@@ -1,0 +1,1689 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "master": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "maxVoices": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32,
+      "description": "At most this many barks and impacts play at once."
+    },
+    "refDistance": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "voices": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "pitch": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Playback rate of its lines, picked per pedestrian within [low, high]."
+          },
+          "gain": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          }
+        },
+        "required": ["id", "pitch"],
+        "additionalProperties": false
+      }
+    },
+    "barks": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": ["scream", "startled", "angry", "concerned", "relieved"]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "lines": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "file"
+                    },
+                    "path": {
+                      "type": "string",
+                      "pattern": "\\.(wav|ogg|opus)$"
+                    },
+                    "loop": {
+                      "description": "Loop points, seconds (default: the whole file).",
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": ["start", "end"],
+                      "additionalProperties": false
+                    },
+                    "fallback": {
+                      "description": "Other encodings of the same sound, tried in order when the browser cannot decode `path`.",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\.(wav|ogg|opus|m4a|mp3)$"
+                      }
+                    },
+                    "licence": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": ["kind", "path", "licence"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "synth"
+                    },
+                    "graph": {
+                      "type": "object",
+                      "properties": {
+                        "nodes": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "additionalProperties": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "osc"
+                                  },
+                                  "shape": {
+                                    "type": "string",
+                                    "enum": ["sine", "square", "saw", "triangle"]
+                                  },
+                                  "hz": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  }
+                                },
+                                "required": ["type", "shape", "hz"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "harmonics"
+                                  },
+                                  "hz": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "partials": {
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "k": {
+                                          "type": "number",
+                                          "exclusiveMinimum": 0
+                                        },
+                                        "amp": {
+                                          "type": "number"
+                                        },
+                                        "phase": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": ["k", "amp"],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": ["type", "hz", "partials"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "noise"
+                                  },
+                                  "colour": {
+                                    "type": "string",
+                                    "enum": ["white", "pink", "brown"]
+                                  },
+                                  "seed": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["type", "colour"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "const"
+                                  },
+                                  "value": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": ["type", "value"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "gain"
+                                  },
+                                  "in": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "gain": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": ["type", "in", "gain"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "mix"
+                                  },
+                                  "in": {
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "gains": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                },
+                                "required": ["type", "in"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "mul"
+                                  },
+                                  "in": {
+                                    "minItems": 2,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  }
+                                },
+                                "required": ["type", "in"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "filter"
+                                  },
+                                  "in": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "mode": {
+                                    "type": "string",
+                                    "enum": ["lowpass", "highpass", "bandpass"]
+                                  },
+                                  "hz": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "q": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  }
+                                },
+                                "required": ["type", "in", "mode", "hz"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "envelope"
+                                  },
+                                  "in": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "attack": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "hold": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "release": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                },
+                                "required": ["type", "in", "attack", "release"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "normalise"
+                                  },
+                                  "in": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "peak": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 1
+                                  }
+                                },
+                                "required": ["type", "in", "peak"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "engine"
+                                  },
+                                  "cylinders": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 16
+                                  },
+                                  "rpm": {
+                                    "description": "Default: the layer's `at`.",
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  }
+                                },
+                                "required": ["type", "cylinders"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "squeal"
+                                  }
+                                },
+                                "required": ["type"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "noiseLoop"
+                                  },
+                                  "colour": {
+                                    "type": "string",
+                                    "enum": ["white", "pink", "brown"]
+                                  }
+                                },
+                                "required": ["type", "colour"],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "out": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["nodes", "out"],
+                      "additionalProperties": false
+                    },
+                    "seconds": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 30
+                    }
+                  },
+                  "required": ["kind", "graph", "seconds"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "preset"
+                    },
+                    "preset": {
+                      "type": "string",
+                      "enum": ["engine", "squeal", "noise"]
+                    },
+                    "seconds": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 30
+                    },
+                    "cylinders": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 16
+                    },
+                    "colour": {
+                      "type": "string",
+                      "enum": ["white", "pink", "brown"]
+                    }
+                  },
+                  "required": ["kind", "preset", "seconds"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "sfxr"
+                    },
+                    "params": {
+                      "type": "object",
+                      "properties": {
+                        "wave_type": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3
+                        },
+                        "p_env_attack": {
+                          "type": "number"
+                        },
+                        "p_env_sustain": {
+                          "type": "number"
+                        },
+                        "p_env_punch": {
+                          "type": "number"
+                        },
+                        "p_env_decay": {
+                          "type": "number"
+                        },
+                        "p_base_freq": {
+                          "type": "number"
+                        },
+                        "p_freq_limit": {
+                          "type": "number"
+                        },
+                        "p_freq_ramp": {
+                          "type": "number"
+                        },
+                        "p_freq_dramp": {
+                          "type": "number"
+                        },
+                        "p_vib_strength": {
+                          "type": "number"
+                        },
+                        "p_vib_speed": {
+                          "type": "number"
+                        },
+                        "p_arp_mod": {
+                          "type": "number"
+                        },
+                        "p_arp_speed": {
+                          "type": "number"
+                        },
+                        "p_duty": {
+                          "type": "number"
+                        },
+                        "p_duty_ramp": {
+                          "type": "number"
+                        },
+                        "p_repeat_speed": {
+                          "type": "number"
+                        },
+                        "p_pha_offset": {
+                          "type": "number"
+                        },
+                        "p_pha_ramp": {
+                          "type": "number"
+                        },
+                        "p_lpf_freq": {
+                          "type": "number"
+                        },
+                        "p_lpf_ramp": {
+                          "type": "number"
+                        },
+                        "p_lpf_resonance": {
+                          "type": "number"
+                        },
+                        "p_hpf_freq": {
+                          "type": "number"
+                        },
+                        "p_hpf_ramp": {
+                          "type": "number"
+                        },
+                        "sound_vol": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wave_type",
+                        "p_env_attack",
+                        "p_env_sustain",
+                        "p_env_punch",
+                        "p_env_decay",
+                        "p_base_freq",
+                        "p_freq_limit",
+                        "p_freq_ramp",
+                        "p_freq_dramp",
+                        "p_vib_strength",
+                        "p_vib_speed",
+                        "p_arp_mod",
+                        "p_arp_speed",
+                        "p_duty",
+                        "p_duty_ramp",
+                        "p_repeat_speed",
+                        "p_pha_offset",
+                        "p_pha_ramp",
+                        "p_lpf_freq",
+                        "p_lpf_ramp",
+                        "p_lpf_resonance",
+                        "p_hpf_freq",
+                        "p_hpf_ramp"
+                      ]
+                    }
+                  },
+                  "required": ["kind", "params"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "The lines said, one picked each time (never the same twice running)."
+          },
+          "byVoice": {
+            "description": "Recorded lines by voice id: a pedestrian with that voice says these, at the speed they were recorded (varied by `jitter` only), instead of `lines` pitched to its voice.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "file"
+                      },
+                      "path": {
+                        "type": "string",
+                        "pattern": "\\.(wav|ogg|opus)$"
+                      },
+                      "loop": {
+                        "description": "Loop points, seconds (default: the whole file).",
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "end": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        },
+                        "required": ["start", "end"],
+                        "additionalProperties": false
+                      },
+                      "fallback": {
+                        "description": "Other encodings of the same sound, tried in order when the browser cannot decode `path`.",
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "\\.(wav|ogg|opus|m4a|mp3)$"
+                        }
+                      },
+                      "licence": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": ["kind", "path", "licence"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "synth"
+                      },
+                      "graph": {
+                        "type": "object",
+                        "properties": {
+                          "nodes": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "additionalProperties": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "osc"
+                                    },
+                                    "shape": {
+                                      "type": "string",
+                                      "enum": ["sine", "square", "saw", "triangle"]
+                                    },
+                                    "hz": {
+                                      "type": "number",
+                                      "exclusiveMinimum": 0
+                                    }
+                                  },
+                                  "required": ["type", "shape", "hz"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "harmonics"
+                                    },
+                                    "hz": {
+                                      "type": "number",
+                                      "exclusiveMinimum": 0
+                                    },
+                                    "partials": {
+                                      "minItems": 1,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "k": {
+                                            "type": "number",
+                                            "exclusiveMinimum": 0
+                                          },
+                                          "amp": {
+                                            "type": "number"
+                                          },
+                                          "phase": {
+                                            "type": "number"
+                                          }
+                                        },
+                                        "required": ["k", "amp"],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": ["type", "hz", "partials"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "noise"
+                                    },
+                                    "colour": {
+                                      "type": "string",
+                                      "enum": ["white", "pink", "brown"]
+                                    },
+                                    "seed": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": ["type", "colour"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "const"
+                                    },
+                                    "value": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": ["type", "value"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "gain"
+                                    },
+                                    "in": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "gain": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": ["type", "in", "gain"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "mix"
+                                    },
+                                    "in": {
+                                      "minItems": 1,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "gains": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "number"
+                                      }
+                                    }
+                                  },
+                                  "required": ["type", "in"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "mul"
+                                    },
+                                    "in": {
+                                      "minItems": 2,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    }
+                                  },
+                                  "required": ["type", "in"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "filter"
+                                    },
+                                    "in": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "mode": {
+                                      "type": "string",
+                                      "enum": ["lowpass", "highpass", "bandpass"]
+                                    },
+                                    "hz": {
+                                      "type": "number",
+                                      "exclusiveMinimum": 0
+                                    },
+                                    "q": {
+                                      "type": "number",
+                                      "exclusiveMinimum": 0
+                                    }
+                                  },
+                                  "required": ["type", "in", "mode", "hz"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "envelope"
+                                    },
+                                    "in": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "attack": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "hold": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    },
+                                    "release": {
+                                      "type": "number",
+                                      "minimum": 0
+                                    }
+                                  },
+                                  "required": ["type", "in", "attack", "release"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "normalise"
+                                    },
+                                    "in": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "peak": {
+                                      "type": "number",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 1
+                                    }
+                                  },
+                                  "required": ["type", "in", "peak"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "engine"
+                                    },
+                                    "cylinders": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 16
+                                    },
+                                    "rpm": {
+                                      "description": "Default: the layer's `at`.",
+                                      "type": "number",
+                                      "exclusiveMinimum": 0
+                                    }
+                                  },
+                                  "required": ["type", "cylinders"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "squeal"
+                                    }
+                                  },
+                                  "required": ["type"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "const": "noiseLoop"
+                                    },
+                                    "colour": {
+                                      "type": "string",
+                                      "enum": ["white", "pink", "brown"]
+                                    }
+                                  },
+                                  "required": ["type", "colour"],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "out": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": ["nodes", "out"],
+                        "additionalProperties": false
+                      },
+                      "seconds": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 30
+                      }
+                    },
+                    "required": ["kind", "graph", "seconds"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "preset"
+                      },
+                      "preset": {
+                        "type": "string",
+                        "enum": ["engine", "squeal", "noise"]
+                      },
+                      "seconds": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 30
+                      },
+                      "cylinders": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 16
+                      },
+                      "colour": {
+                        "type": "string",
+                        "enum": ["white", "pink", "brown"]
+                      }
+                    },
+                    "required": ["kind", "preset", "seconds"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "sfxr"
+                      },
+                      "params": {
+                        "type": "object",
+                        "properties": {
+                          "wave_type": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 3
+                          },
+                          "p_env_attack": {
+                            "type": "number"
+                          },
+                          "p_env_sustain": {
+                            "type": "number"
+                          },
+                          "p_env_punch": {
+                            "type": "number"
+                          },
+                          "p_env_decay": {
+                            "type": "number"
+                          },
+                          "p_base_freq": {
+                            "type": "number"
+                          },
+                          "p_freq_limit": {
+                            "type": "number"
+                          },
+                          "p_freq_ramp": {
+                            "type": "number"
+                          },
+                          "p_freq_dramp": {
+                            "type": "number"
+                          },
+                          "p_vib_strength": {
+                            "type": "number"
+                          },
+                          "p_vib_speed": {
+                            "type": "number"
+                          },
+                          "p_arp_mod": {
+                            "type": "number"
+                          },
+                          "p_arp_speed": {
+                            "type": "number"
+                          },
+                          "p_duty": {
+                            "type": "number"
+                          },
+                          "p_duty_ramp": {
+                            "type": "number"
+                          },
+                          "p_repeat_speed": {
+                            "type": "number"
+                          },
+                          "p_pha_offset": {
+                            "type": "number"
+                          },
+                          "p_pha_ramp": {
+                            "type": "number"
+                          },
+                          "p_lpf_freq": {
+                            "type": "number"
+                          },
+                          "p_lpf_ramp": {
+                            "type": "number"
+                          },
+                          "p_lpf_resonance": {
+                            "type": "number"
+                          },
+                          "p_hpf_freq": {
+                            "type": "number"
+                          },
+                          "p_hpf_ramp": {
+                            "type": "number"
+                          },
+                          "sound_vol": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "wave_type",
+                          "p_env_attack",
+                          "p_env_sustain",
+                          "p_env_punch",
+                          "p_env_decay",
+                          "p_base_freq",
+                          "p_freq_limit",
+                          "p_freq_ramp",
+                          "p_freq_dramp",
+                          "p_vib_strength",
+                          "p_vib_speed",
+                          "p_arp_mod",
+                          "p_arp_speed",
+                          "p_duty",
+                          "p_duty_ramp",
+                          "p_repeat_speed",
+                          "p_pha_offset",
+                          "p_pha_ramp",
+                          "p_lpf_freq",
+                          "p_lpf_ramp",
+                          "p_lpf_resonance",
+                          "p_hpf_freq",
+                          "p_hpf_ramp"
+                        ]
+                      }
+                    },
+                    "required": ["kind", "params"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "gain": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "range": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Heard within this distance of the listener, metres."
+          },
+          "cooldown": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Seconds before the same pedestrian barks this kind again."
+          },
+          "kindCooldown": {
+            "description": "Seconds before anyone barks this kind again.",
+            "type": "number",
+            "minimum": 0
+          },
+          "chance": {
+            "description": "How often it is said when asked for (default 1).",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "jitter": {
+            "description": "Pitch varied per line by up to this share (default 0.06).",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5
+          }
+        },
+        "required": ["lines", "gain", "range", "cooldown"],
+        "additionalProperties": false
+      },
+      "description": "A kind left out is not heard."
+    },
+    "impacts": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": ["bang", "thud"]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "lines": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "file"
+                    },
+                    "path": {
+                      "type": "string",
+                      "pattern": "\\.(wav|ogg|opus)$"
+                    },
+                    "loop": {
+                      "description": "Loop points, seconds (default: the whole file).",
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "end": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": ["start", "end"],
+                      "additionalProperties": false
+                    },
+                    "fallback": {
+                      "description": "Other encodings of the same sound, tried in order when the browser cannot decode `path`.",
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\.(wav|ogg|opus|m4a|mp3)$"
+                      }
+                    },
+                    "licence": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": ["kind", "path", "licence"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "synth"
+                    },
+                    "graph": {
+                      "type": "object",
+                      "properties": {
+                        "nodes": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "additionalProperties": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "osc"
+                                  },
+                                  "shape": {
+                                    "type": "string",
+                                    "enum": ["sine", "square", "saw", "triangle"]
+                                  },
+                                  "hz": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  }
+                                },
+                                "required": ["type", "shape", "hz"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "harmonics"
+                                  },
+                                  "hz": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "partials": {
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "k": {
+                                          "type": "number",
+                                          "exclusiveMinimum": 0
+                                        },
+                                        "amp": {
+                                          "type": "number"
+                                        },
+                                        "phase": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": ["k", "amp"],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": ["type", "hz", "partials"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "noise"
+                                  },
+                                  "colour": {
+                                    "type": "string",
+                                    "enum": ["white", "pink", "brown"]
+                                  },
+                                  "seed": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["type", "colour"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "const"
+                                  },
+                                  "value": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": ["type", "value"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "gain"
+                                  },
+                                  "in": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "gain": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": ["type", "in", "gain"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "mix"
+                                  },
+                                  "in": {
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "gains": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                },
+                                "required": ["type", "in"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "mul"
+                                  },
+                                  "in": {
+                                    "minItems": 2,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  }
+                                },
+                                "required": ["type", "in"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "filter"
+                                  },
+                                  "in": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "mode": {
+                                    "type": "string",
+                                    "enum": ["lowpass", "highpass", "bandpass"]
+                                  },
+                                  "hz": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "q": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  }
+                                },
+                                "required": ["type", "in", "mode", "hz"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "envelope"
+                                  },
+                                  "in": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "attack": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "hold": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "release": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                },
+                                "required": ["type", "in", "attack", "release"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "normalise"
+                                  },
+                                  "in": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "peak": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 1
+                                  }
+                                },
+                                "required": ["type", "in", "peak"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "engine"
+                                  },
+                                  "cylinders": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 16
+                                  },
+                                  "rpm": {
+                                    "description": "Default: the layer's `at`.",
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  }
+                                },
+                                "required": ["type", "cylinders"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "squeal"
+                                  }
+                                },
+                                "required": ["type"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "noiseLoop"
+                                  },
+                                  "colour": {
+                                    "type": "string",
+                                    "enum": ["white", "pink", "brown"]
+                                  }
+                                },
+                                "required": ["type", "colour"],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "out": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["nodes", "out"],
+                      "additionalProperties": false
+                    },
+                    "seconds": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 30
+                    }
+                  },
+                  "required": ["kind", "graph", "seconds"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "preset"
+                    },
+                    "preset": {
+                      "type": "string",
+                      "enum": ["engine", "squeal", "noise"]
+                    },
+                    "seconds": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 30
+                    },
+                    "cylinders": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 16
+                    },
+                    "colour": {
+                      "type": "string",
+                      "enum": ["white", "pink", "brown"]
+                    }
+                  },
+                  "required": ["kind", "preset", "seconds"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "sfxr"
+                    },
+                    "params": {
+                      "type": "object",
+                      "properties": {
+                        "wave_type": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3
+                        },
+                        "p_env_attack": {
+                          "type": "number"
+                        },
+                        "p_env_sustain": {
+                          "type": "number"
+                        },
+                        "p_env_punch": {
+                          "type": "number"
+                        },
+                        "p_env_decay": {
+                          "type": "number"
+                        },
+                        "p_base_freq": {
+                          "type": "number"
+                        },
+                        "p_freq_limit": {
+                          "type": "number"
+                        },
+                        "p_freq_ramp": {
+                          "type": "number"
+                        },
+                        "p_freq_dramp": {
+                          "type": "number"
+                        },
+                        "p_vib_strength": {
+                          "type": "number"
+                        },
+                        "p_vib_speed": {
+                          "type": "number"
+                        },
+                        "p_arp_mod": {
+                          "type": "number"
+                        },
+                        "p_arp_speed": {
+                          "type": "number"
+                        },
+                        "p_duty": {
+                          "type": "number"
+                        },
+                        "p_duty_ramp": {
+                          "type": "number"
+                        },
+                        "p_repeat_speed": {
+                          "type": "number"
+                        },
+                        "p_pha_offset": {
+                          "type": "number"
+                        },
+                        "p_pha_ramp": {
+                          "type": "number"
+                        },
+                        "p_lpf_freq": {
+                          "type": "number"
+                        },
+                        "p_lpf_ramp": {
+                          "type": "number"
+                        },
+                        "p_lpf_resonance": {
+                          "type": "number"
+                        },
+                        "p_hpf_freq": {
+                          "type": "number"
+                        },
+                        "p_hpf_ramp": {
+                          "type": "number"
+                        },
+                        "sound_vol": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "wave_type",
+                        "p_env_attack",
+                        "p_env_sustain",
+                        "p_env_punch",
+                        "p_env_decay",
+                        "p_base_freq",
+                        "p_freq_limit",
+                        "p_freq_ramp",
+                        "p_freq_dramp",
+                        "p_vib_strength",
+                        "p_vib_speed",
+                        "p_arp_mod",
+                        "p_arp_speed",
+                        "p_duty",
+                        "p_duty_ramp",
+                        "p_repeat_speed",
+                        "p_pha_offset",
+                        "p_pha_ramp",
+                        "p_lpf_freq",
+                        "p_lpf_ramp",
+                        "p_lpf_resonance",
+                        "p_hpf_freq",
+                        "p_hpf_ramp"
+                      ]
+                    }
+                  },
+                  "required": ["kind", "params"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "gain": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "range": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "cooldown": {
+            "description": "Seconds before the same source sounds again.",
+            "type": "number",
+            "minimum": 0
+          },
+          "jitter": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5
+          }
+        },
+        "required": ["lines", "gain", "range"],
+        "additionalProperties": false
+      },
+      "description": "A kind left out is not heard."
+    }
+  },
+  "required": ["schemaVersion", "id", "master", "maxVoices", "refDistance", "voices", "barks", "impacts"],
+  "additionalProperties": false,
+  "$id": "https://github.com/g-t-georgiev/meridian-drive/content/audio/voice-bank.schema.json",
+  "title": "Meridian Drive voice bank"
+}

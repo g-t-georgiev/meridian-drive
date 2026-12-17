@@ -21,6 +21,10 @@
  * gates add to it, and the race is lost when it runs out. A course may also keep its `route`,
  * the road chain it follows (road graph edge ids in driving order): a car that leaves it for
  * `offRoute.seconds`, or by more than `offRoute.metres`, is put back at its last gate.
+ *
+ * `traffic` puts AI traffic on the roads during the race (`off` by default). It is the same
+ * on every attempt: it comes from `trafficSeed` (or one made from the course id), so a run
+ * with traffic still replays exactly.
  */
 
 export const COURSE_SCHEMA_VERSION = 2;
@@ -54,6 +58,9 @@ export interface OffRoute {
 /** Off-route limits when a course gives none: 4 s off the road, or 30 m from it. */
 export const DEFAULT_OFF_ROUTE: OffRoute = { seconds: 4, metres: 30 };
 
+export type TrafficLevel = 'off' | 'light' | 'normal';
+export const TRAFFIC_LEVELS: readonly TrafficLevel[] = ['off', 'light', 'normal'];
+
 export interface Course {
   schemaVersion: 2;
   id: string;
@@ -72,6 +79,21 @@ export interface Course {
   route?: string[];
   /** Limits for leaving the route (defaults `DEFAULT_OFF_ROUTE`). */
   offRoute?: OffRoute;
+  /** AI traffic during the race (default `off`). */
+  traffic?: TrafficLevel;
+  /** Seeds the race's traffic (default: made from the id); a 32-bit unsigned integer. */
+  trafficSeed?: number;
+}
+
+/**
+ * The seed a course's race traffic starts from: its `trafficSeed`, or a hash of its id
+ * (FNV-1a), so two courses don't share their traffic by default.
+ */
+export function courseTrafficSeed(c: Pick<Course, 'id' | 'trafficSeed'>): number {
+  if (c.trafficSeed !== undefined) return c.trafficSeed;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < c.id.length; i++) h = Math.imul(h ^ c.id.charCodeAt(i), 0x01000193) >>> 0;
+  return h;
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -129,6 +151,13 @@ export function parseCourse(json: unknown): Course {
     (!finite(c.offRoute?.seconds) || !finite(c.offRoute?.metres) || c.offRoute.seconds <= 0 || c.offRoute.metres <= 0)
   )
     fail('offRoute needs positive seconds and metres');
+  if (c.traffic !== undefined && !TRAFFIC_LEVELS.includes(c.traffic))
+    fail(`traffic must be one of ${TRAFFIC_LEVELS.join(', ')}`);
+  if (
+    c.trafficSeed !== undefined &&
+    (!Number.isInteger(c.trafficSeed) || c.trafficSeed < 0 || c.trafficSeed > 0xffffffff)
+  )
+    fail('trafficSeed must be a 32-bit unsigned integer');
   return { ...(c as Course), laps: laps! };
 }
 

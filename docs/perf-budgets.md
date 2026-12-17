@@ -42,6 +42,8 @@ Measured in Hollywood at the spawn, 960 × 540:
 | Low    | 25 cars | 840               | 325   |
 | Medium | 60 cars | 2,315             | 604   |
 
+Pedestrians, by tier: 120 kept around the player and drawn within 150 m on high, 80 and 120 m on medium, 30 and 70 m on low. They are one figure repainted per look (3 batches). Their model costs about 0.015 ms a step for 30 in Hollywood. Hollywood on low, with traffic and pedestrians, measured up to 334 draw calls.
+
 The physical cars' physics counts in the physics budget. Hollywood with 60 cars takes 0.13 ms a step on a desktop, about 0.26 ms a frame.
 
 ## Measuring
@@ -96,5 +98,5 @@ Today, measured on 17 December 2026:
 
 - **Download budget:** CI's render smoke job checks the game build. The Pages workflow checks the build plus the Hollywood world before it publishes, so a preview over budget isn't deployed.
 - **Draw calls and tier settings:** the game smoke test drives on the medium tier and checks its draw calls against the medium budget (1,500). It then opens the game with `?quality=low` and checks that MSAA is off, the terrain ring is 2, draw calls are within the low budget (600) and the touch controls are present.
-- **Draw calls in a dense city:** the same job downloads the published Hollywood world (`world-hollywood-v2`), opens it on the low and medium tiers with traffic, waits for the 3 × 3 full tiles around the car, and fails if any of 30 frames goes over the tier's draw-call budget. Run locally, the smoke test does the same when `data/world/hollywood/` is there and skips it otherwise; `SMOKE_DENSE_WORLD=<area>` picks another imported area and makes it required.
+- **Draw calls in a dense city:** the same job downloads the published Hollywood world (`world-hollywood-v3`), opens it on the low and medium tiers with traffic, waits for the 3 × 3 full tiles around the car, and fails if any of 30 frames goes over the tier's draw-call budget. Run locally, the smoke test does the same when `data/world/hollywood/` is there and skips it otherwise; `SMOKE_DENSE_WORLD=<area>` picks another imported area and makes it required.
 - Frame times aren't checked in CI. The runners render in software (SwiftShader), so their timings say nothing about real devices. Frame times are judged on devices with the `?perf` overlay.

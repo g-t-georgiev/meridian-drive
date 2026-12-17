@@ -5,13 +5,14 @@
  */
 import { indexOf, Scheduler, Services, World, type Entity } from '@meridian/ecs';
 import type { AssistLevel, Physics, PhysicsModule } from '@meridian/physics';
-import { findNode, loadGltf, Renderer, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
+import { findNode, loadGltf, Renderer, worldMatrices, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
 import { carModelGlbs } from './car-model.ts';
 import { ChaseCamera } from './chase-camera.ts';
 import {
   AudioControlsService,
   AudioService,
   SoundTriggersService,
+  VoiceService,
   CameraService,
   CarBody,
   CarInput,
@@ -28,10 +29,15 @@ import {
   RendererService,
   SceneService,
   TerrainService,
+  EventsHudService,
+  EventsService,
+  PedestrianService,
+  RaceTrafficService,
   TrafficService,
 } from './components.ts';
 import { AudioControls, type VolumeState } from './audio/audio-controls.ts';
-import type { SoundBank, Trigger } from '@meridian/audio';
+import { VoiceDirector, type SoundBank, type Trigger, type VoiceBank } from '@meridian/audio';
+import { VoiceRequests, type VoiceSink } from './audio/voices.ts';
 import { SoundTriggers } from './audio/triggers.ts';
 import type { AudioSink } from './audio/web-audio.ts';
 import type { DriverControls, InputSource } from './input.ts';
@@ -40,10 +46,17 @@ import type { HudSink } from './hud/hud-view.ts';
 import type { Course } from './race/course.ts';
 import { RaceDirector, type RaceHost } from './race/director.ts';
 import type { GhostStore } from './race/ghost-store.ts';
+import type { EventDef } from '@meridian/world-import/browser';
+import { EventDirector } from './events/director.ts';
+import type { EventsHudSink } from './events/events-hud.ts';
+import type { ProgressStore } from './events/progress.ts';
+import { EventMarkerSystem, EventsHudSystem, EventSystem, markerGlb } from './events/systems.ts';
+import { raceTrafficSettings, type RaceTraffic } from './race/race-traffic.ts';
 import type { RaceHudSink } from './race/race-hud.ts';
 import { GhostRenderSystem, RaceControlsSystem, RaceHudSystem, RaceInputSystem, RaceSystem } from './race/systems.ts';
 import {
   AudioSystem,
+  VoiceSystem,
   CarInputSystem,
   ChaseCameraSystem,
   CarRenderSystem,
@@ -54,7 +67,13 @@ import {
 } from './systems.ts';
 import { TerrainStreamer } from './terrain.ts';
 import { TrafficDirector, TrafficSystem, type TrafficSettings } from './traffic/traffic-system.ts';
-import type { WorldSource } from './world-source.ts';
+import {
+  PedestrianDirector,
+  PedestrianRenderSystem,
+  PedestrianSystem,
+  type PedestrianSettings,
+} from './traffic/pedestrians.ts';
+import { nearestOnRoads, type WorldSource } from './world-source.ts';
 
 const WHEEL_NODES = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'];
 
@@ -75,6 +94,8 @@ export interface GameOptions {
     input: InputSource;
     volume: VolumeState;
     onVolume?: (v: VolumeState) => void;
+    /** Pedestrians' voices; left out, they are silent. */
+    voices?: { bank: VoiceBank; sink: VoiceSink };
   };
   /** Quality settings the simulation side needs (terrain reach, car detail distances). */
   quality?: { terrainFar: number; carLodScale: number };
@@ -82,6 +103,10 @@ export interface GameOptions {
   race?: { world: string; courses: Course[]; store: GhostStore; hud?: RaceHudSink; input?: InputSource };
   /** Ambient traffic around the player; left out, the roads stay empty. */
   traffic?: TrafficSettings;
+  /** Events (with races): this world's event files, where progress is kept, their screens. */
+  events?: { events: EventDef[]; store: ProgressStore; hud?: EventsHudSink };
+  /** Pedestrians on the sidewalks around the player; left out, there are none. */
+  pedestrians?: PedestrianSettings;
 }
 
 const NEUTRAL = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shift: 0 };
@@ -100,6 +125,18 @@ export class Game implements RaceHost {
   race?: RaceDirector;
   /** Ambient traffic, when on. */
   traffic?: TrafficDirector;
+  /** Events, when the game has races. */
+  events?: EventDirector;
+  private readonly markers = new EventMarkerSystem();
+  /** Pedestrians, when on. */
+  pedestrians?: PedestrianDirector;
+  private readonly pedestrianSettings?: PedestrianSettings;
+  /** The race's traffic, while a course with traffic is set up (`setupRace`). */
+  readonly raceTraffic: { director?: TrafficDirector } = {};
+  /** A race track world: no AI traffic, ambient or in races. */
+  get noTraffic(): boolean {
+    return this.source.noTraffic === true;
+  }
   /** The world's road network (races follow their routes on it). */
   get roads(): WorldSource['roads'] {
     return this.source.roads;
@@ -113,6 +150,7 @@ export class Game implements RaceHost {
   private readonly cameraSystem = new ChaseCameraSystem();
   readonly hudSystem = new HudSystem();
   readonly audioSystem = new AudioSystem();
+  readonly voiceSystem = new VoiceSystem();
   private readonly cars: DrawItem[] = [];
   player: Entity = -1;
 
@@ -134,7 +172,8 @@ export class Game implements RaceHost {
       .provide(ControlsService, options.controls)
       .provide(TerrainService, this.terrain)
       .provide(CameraService, this.camera)
-      .provide(SceneService, this.scene);
+      .provide(SceneService, this.scene)
+      .provide(RaceTrafficService, this.raceTraffic);
     if (options.renderer) this.services.provide(RendererService, options.renderer);
     if (options.hud)
       this.services
@@ -147,28 +186,45 @@ export class Game implements RaceHost {
         .provide(AudioService, { bank: options.audio.bank, sink: options.audio.sink })
         .provide(AudioControlsService, controls)
         .provide(SoundTriggersService, new SoundTriggers());
+      const voices = options.audio.voices;
+      if (voices) {
+        const director = new VoiceDirector(voices.bank, (set, line) => voices.sink.length(set, line));
+        this.services.provide(VoiceService, { director, sink: voices.sink, requests: new VoiceRequests() });
+      }
     }
     if (options.race) {
       this.race = new RaceDirector(this, options.race.store, options.race.world, options.race.courses);
       this.services.provide(RaceService, this.race);
       if (options.race.hud) this.services.provide(RaceHudService, options.race.hud);
+      if (options.events) {
+        this.events = new EventDirector(this.race, options.events.store, options.events.events);
+        this.services.provide(EventsService, this.events);
+        if (options.events.hud) this.services.provide(EventsHudService, options.events.hud);
+      }
     }
     this.trafficSettings = options.traffic;
+    this.pedestrianSettings = options.pedestrians;
     this.scheduler = new Scheduler(this.world, this.services, { tickRate: this.tickRate });
     this.scheduler.add(
       new PlayerInputSystem(),
       new TrafficSystem(),
+      new PedestrianSystem(),
       new RaceInputSystem(),
       new CarInputSystem(),
       new PhysicsSystem(),
       new RaceSystem(),
+      new EventSystem(),
       new GhostRenderSystem(),
+      this.markers,
       new TerrainSystem(),
       new CarRenderSystem(),
+      new PedestrianRenderSystem(),
       this.cameraSystem,
       this.audioSystem,
+      this.voiceSystem,
       this.hudSystem,
       new RaceHudSystem(),
+      new EventsHudSystem(),
     );
     if (options.race?.input) this.scheduler.add(new RaceControlsSystem(options.race.input));
   }
@@ -182,14 +238,44 @@ export class Game implements RaceHost {
     const y = (Number.isNaN(ground) ? spawn.position[1] : ground) + 0.7;
     game.player = await game.spawnCar(game.carSpec, [spawn.position[0], y, spawn.position[2]], spawn.yaw);
     game.world.add(game.player, PlayerControlled);
-    if (game.trafficSettings) {
+    if (game.trafficSettings && !options.world.noTraffic) {
       // Traffic cars are the player's car (its physics and model), repainted.
-      const traffic = new TrafficDirector(options.world.roads, game.carSpec, game.trafficSettings);
+      const traffic = new TrafficDirector(options.physics, options.world.roads, game.carSpec, game.trafficSettings);
       if (game.renderer) await traffic.load(game.renderer, game.carLodScale);
       game.traffic = traffic;
       game.services.provide(TrafficService, traffic);
     }
+    if (game.events && game.renderer) await game.loadMarkers(game.renderer, game.events);
+    if (game.pedestrianSettings && !options.world.noTraffic) {
+      const peds = new PedestrianDirector(options.physics, options.world.roads, game.pedestrianSettings);
+      if (game.renderer) await peds.load(game.renderer);
+      game.pedestrians = peds;
+      game.services.provide(PedestrianService, peds);
+      // Traffic stops for pedestrians on crossings.
+      if (game.traffic) game.traffic.extraObstacles = () => peds.crowd.obstacles();
+    }
     return game;
+  }
+
+  /** The events' start markers: a model per event type, a draw item per event. */
+  private async loadMarkers(renderer: Renderer, events: EventDirector): Promise<void> {
+    const models = new Map<string, DrawItem['model']>();
+    for (const { event } of events.entries) {
+      let model = models.get(event.type);
+      if (!model) {
+        const asset = await loadGltf(markerGlb(event.type));
+        // The beam is see-through (screen-door), the ring solid.
+        for (const m of asset.materials) if (m.name === 'beam') m.opacity = 0.45;
+        model = await renderer.createModel(asset);
+        models.set(event.type, model);
+      }
+      this.markers.items.set(event.id, {
+        model,
+        matrices: worldMatrices(model.asset),
+        inProbes: false,
+        castShadow: false,
+      });
+    }
   }
 
   /** Adds a car to physics and the world, drawn with the model its spec names. */
@@ -223,9 +309,13 @@ export class Game implements RaceHost {
     return e;
   }
 
-  async setupRace(points: [number, number][], x: number, z: number, yaw: number): Promise<void> {
-    // No traffic in a race: an attempt starts with the player's car alone, so it replays.
+  async setupRace(points: [number, number][], x: number, z: number, yaw: number, traffic?: RaceTraffic): Promise<void> {
+    // The ambient traffic goes, and the last attempt's: an attempt starts with the player's
+    // car alone in a fresh world, and its own traffic (if the course has any) starts from its
+    // seed on the run's first tick, so it replays.
     this.traffic?.clear(this.world, this.physics, this.scene);
+    this.dropRaceTraffic();
+    this.placing = undefined;
     const anchors = new Float32Array(points.flat());
     // A fresh world: no history (bodies, contacts, tiles loaded on the way) leaks into the run.
     const physics = new this.module.Physics();
@@ -264,6 +354,32 @@ export class Game implements RaceHost {
     terrain.paused = false;
     old.terrain.dispose();
     old.physics.free();
+    if (traffic) this.raceTraffic.director = await this.trafficDirector(raceTrafficSettings(traffic));
+  }
+
+  /** A traffic model on this world's roads, with the traffic cars' look (shared, loaded once). */
+  private async trafficDirector(settings: TrafficSettings): Promise<TrafficDirector> {
+    const director = new TrafficDirector(this.module, this.source.roads, this.carSpec, settings);
+    const look = this.traffic ?? this.trafficLook;
+    if (look) director.shareLook(look);
+    else if (this.renderer) {
+      await director.load(this.renderer, this.carLodScale);
+      this.trafficLook = director;
+    }
+    return director;
+  }
+
+  private trafficLook?: TrafficDirector;
+
+  private dropRaceTraffic(): void {
+    this.raceTraffic.director?.clear(this.world, this.physics, this.scene);
+    this.raceTraffic.director?.traffic.free();
+    this.raceTraffic.director = undefined;
+  }
+
+  /** The race traffic's state hash, while there is race traffic. */
+  trafficHash(): string | undefined {
+    return this.raceTraffic.director?.traffic.hash();
   }
 
   /** The ghost car's model: the player's car at its middle level of detail. */
@@ -272,12 +388,19 @@ export class Game implements RaceHost {
     return lods[Math.min(1, lods.length - 1)];
   }
 
+  /**
+   * Puts the player's car at (x, z) facing `yaw`, on the ground there. Where the ground is not
+   * loaded yet it goes at the height of the nearest road, and is put on the ground again once
+   * the ground arrives (before, it went to 0 m and fell through the world when it came).
+   */
   placeCar(x: number, z: number, yaw: number): void {
     const physics = this.physics;
     const i = indexOf(this.player);
     const id = this.world.store(CarBody).id[i];
     const ground = physics.ground_height(x, z);
-    const y = (Number.isNaN(ground) ? 0 : ground) + 0.7;
+    const loaded = !Number.isNaN(ground);
+    this.placing = loaded ? undefined : [x, z, yaw];
+    const y = (loaded ? ground : nearestOnRoads([...this.source.roads.all()], [x, z]).position[1]) + 0.7;
     physics.place_car(id, x, y, z, yaw);
     // Both poses: no interpolated streak (and no gate crossed) from where the car was.
     const [qy, qw] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
@@ -290,6 +413,7 @@ export class Game implements RaceHost {
   }
 
   endRace(): void {
+    this.dropRaceTraffic();
     this.terrain.anchors = new Float32Array(0);
   }
 
@@ -319,7 +443,12 @@ export class Game implements RaceHost {
   }
 
   /** Runs the ticks due after `dt` seconds of real time, then the frame systems. */
+  /** A placement made before the ground there was loaded: made again once it is. */
+  private placing?: [number, number, number];
+
   frame(dt: number, aspect: number): void {
+    if (this.placing && !Number.isNaN(this.physics.ground_height(this.placing[0], this.placing[1])))
+      this.placeCar(...this.placing);
     this.cameraSystem.aspect = aspect;
     this.scheduler.frame(dt);
   }
