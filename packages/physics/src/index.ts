@@ -117,9 +117,29 @@ export interface TrafficSimClass {
   new (edgesJson: string, seed: number, density: number, radius: number, spawnMin: number): TrafficSim;
 }
 
+/** Layout of `Perceiver.perceive`'s input: per pedestrian id, x, z, facing; per car id, x, z, heading, speed, horn. */
+export const PERCEIVE_PED_FIELDS = 4;
+export const PERCEIVE_CAR_FIELDS = 6;
+/**
+ * Its output, per pedestrian: id, count, then `PERCEIVE_THREATS` slots of
+ * `PERCEIVE_THREAT_FIELDS`: car id, seen, heard, reacted, time to collision (-1: none), miss,
+ * closing speed, margin (-1e9: none), scare.
+ */
+export const PERCEIVE_THREATS = 3;
+export const PERCEIVE_THREAT_FIELDS = 9;
+
+/** Pedestrians' perception of cars (crates/traffic-core/src/perception.rs): see packages/traffic. */
+export interface Perceiver {
+  /** Reaction, attentiveness, on phone (0 / 1), agility, temperament. */
+  traits(id: number): Float64Array;
+  perceive(peds: Float64Array, cars: Float64Array, dt: number): Float64Array;
+  free(): void;
+}
+
 export interface PhysicsModule {
   Physics: { new (): Physics; tick_rate(): number };
   TrafficSim: TrafficSimClass;
+  Perceiver: { new (seed: number): Perceiver };
   /** Hash of the traffic reference scenario (compare with the native build). */
   traffic_reference_hash(): string;
   reference_scenario_hash(): string;
