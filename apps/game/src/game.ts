@@ -70,7 +70,7 @@ import {
   PedestrianSystem,
   type PedestrianSettings,
 } from './traffic/pedestrians.ts';
-import type { WorldSource } from './world-source.ts';
+import { nearestOnRoads, type WorldSource } from './world-source.ts';
 
 const WHEEL_NODES = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'];
 
@@ -303,6 +303,7 @@ export class Game implements RaceHost {
     // seed on the run's first tick, so it replays.
     this.traffic?.clear(this.world, this.physics, this.scene);
     this.dropRaceTraffic();
+    this.placing = undefined;
     const anchors = new Float32Array(points.flat());
     // A fresh world: no history (bodies, contacts, tiles loaded on the way) leaks into the run.
     const physics = new this.module.Physics();
@@ -375,12 +376,19 @@ export class Game implements RaceHost {
     return lods[Math.min(1, lods.length - 1)];
   }
 
+  /**
+   * Puts the player's car at (x, z) facing `yaw`, on the ground there. Where the ground is not
+   * loaded yet it goes at the height of the nearest road, and is put on the ground again once
+   * the ground arrives (before, it went to 0 m and fell through the world when it came).
+   */
   placeCar(x: number, z: number, yaw: number): void {
     const physics = this.physics;
     const i = indexOf(this.player);
     const id = this.world.store(CarBody).id[i];
     const ground = physics.ground_height(x, z);
-    const y = (Number.isNaN(ground) ? 0 : ground) + 0.7;
+    const loaded = !Number.isNaN(ground);
+    this.placing = loaded ? undefined : [x, z, yaw];
+    const y = (loaded ? ground : nearestOnRoads([...this.source.roads.all()], [x, z]).position[1]) + 0.7;
     physics.place_car(id, x, y, z, yaw);
     // Both poses: no interpolated streak (and no gate crossed) from where the car was.
     const [qy, qw] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
@@ -423,7 +431,12 @@ export class Game implements RaceHost {
   }
 
   /** Runs the ticks due after `dt` seconds of real time, then the frame systems. */
+  /** A placement made before the ground there was loaded: made again once it is. */
+  private placing?: [number, number, number];
+
   frame(dt: number, aspect: number): void {
+    if (this.placing && !Number.isNaN(this.physics.ground_height(this.placing[0], this.placing[1])))
+      this.placeCar(...this.placing);
     this.cameraSystem.aspect = aspect;
     this.scheduler.frame(dt);
   }

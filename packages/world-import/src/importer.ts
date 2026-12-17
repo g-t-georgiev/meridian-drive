@@ -1,5 +1,5 @@
 import { roadWidth } from './clearance.ts';
-import { deckSpans, Earthworks, type GradedRoad } from './earthworks.ts';
+import { deckSpans, Earthworks, levelledRoad, type GradedRoad } from './earthworks.ts';
 import { FlatElevation, type ElevationSource } from './elevation.ts';
 import { extractAreas, extractBuildings, extractFootpaths, type Area, type Building } from './features.ts';
 import { buildRoadGraph, connectedComponents, type RoadGraph } from './graph.ts';
@@ -83,6 +83,8 @@ export interface ImportOptions {
   origin: LatLon;
   /** Keep only content within this many metres of the origin (square), or everything if omitted. */
   halfSize?: number;
+  /** Level the ground across roads on the ground (default true; see earthworks.ts). */
+  levelRoads?: boolean;
   elevation: ElevationSource;
   elevationLabel: string;
   osmLabel: string;
@@ -224,6 +226,16 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
         decks,
         ...(bank ? { bank } : {}),
       });
+    } else if (!e.bridge && !e.tunnel && e.layer <= 0 && opts.levelRoads !== false) {
+      // On the ground: levelled across, at the ground's smoothed heights along it.
+      const level = levelledRoad(
+        pts.map((p) => [p.x, p.z]),
+        roadWidth(e) / 2,
+        (x, z) => original({ x, z }),
+      );
+      const s = stationsOf(pts);
+      pts.forEach((p, i) => (p.y = level.height(s[i])));
+      shaped.push(level.road);
     }
     for (const piece of splitByTiles(pts, lerp)) {
       tile(piece.tx, piece.tz).roads.push({ edge: e.id, points: piece.points.map(p3) });
