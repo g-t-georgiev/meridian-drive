@@ -73,6 +73,9 @@ export const TrafficCarId = defineComponent('TrafficCarId', { id: 'u32' });
 export const PedestrianId = defineComponent('PedestrianId', { id: 'u32' });
 
 /** How a pedestrian is drawn: the figure, its draw item, its walk phase and whether it is shown. */
+/** A pedestrian figure's gait. */
+export type Gait = 'walk' | 'shake' | 'rub' | 'limp';
+
 export interface FigureVisual {
   asset: GltfAsset;
   item: DrawItem;
@@ -80,6 +83,8 @@ export interface FigureVisual {
   /** Height above the ground (a jump or dive), metres; 0 standing .. 1 lying (a dive). */
   lift: number;
   lean: number;
+  /** How it stands and walks (after a knock: shaking off, rubbing an arm, limping). */
+  gait: Gait;
   shown: boolean;
   /** No pose yet to draw from. */
   fresh: boolean;

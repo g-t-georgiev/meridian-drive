@@ -137,4 +137,64 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
     // Across pedestrians, more than one way of getting out of the way.
     expect(seen.size, [...seen].join(' ')).toBeGreaterThanOrEqual(3);
   });
+  test('a car that reaches a pedestrian knocks it down: thrown, down, up, then on its way', () => {
+    // A car coming fast along the sidewalk from close by, so there is no time to get away;
+    // it stops `stopAfter` metres past the pedestrian.
+    const run = (seed: number, speed: number, stopAfter: number) => {
+      const crowd = new Crowd(new SidewalkGraph(street()), { seed, density: 1, radius: 400 });
+      crowd.perception = new Perception(mod, seed);
+      crowd.step(1 / 120, { x: 0, z: 0 });
+      const ped = crowd.peds[0];
+      const at = { ...crowd.position(ped) };
+      const states: string[] = [];
+      const hits: number[] = [];
+      let obstacle = false;
+      let x = at.x - 7;
+      for (let k = 0; k < 120 * 40; k++) {
+        const moving = x < at.x + stopAfter;
+        if (moving) x += (speed * 1) / 120;
+        const car = { id: 3, x, z: at.z, heading: Math.PI / 2, speed: moving ? speed : 0 };
+        crowd.step(1 / 120, undefined, [car]);
+        if (states.at(-1) !== ped.state) states.push(ped.state);
+        hits.push(...crowd.hits.map((h) => h.ped));
+        if (ped.state === 'down') obstacle ||= crowd.obstacles().length > 0;
+      }
+      const out = { states, hits, obstacle, ped, hash: crowd.hash() };
+      crowd.perception.free();
+      return out;
+    };
+    let knocked = 0;
+    for (let seed = 1; seed <= 16; seed++) {
+      const a = run(seed, 14, 30);
+      expect(a.hash).toBe(run(seed, 14, 30).hash);
+      if (!a.states.includes('knocked')) continue;
+      knocked++;
+      // One knock, reported once.
+      expect(a.hits).toEqual([a.ped.id]);
+      // Thrown, then down (an obstacle for traffic), then getting up and recovering calmly (the car
+      // stopped 30 m on).
+      const from = a.states.indexOf('knocked');
+      expect(a.states.slice(from, from + 3)).toEqual(['knocked', 'down', 'getting-up']);
+      expect(a.obstacle).toBe(true);
+      expect(['shaking', 'rubbing', 'limping']).toContain(a.states[from + 3]);
+      expect(a.ped.knock).toBeUndefined();
+      expect(a.ped.lean).toBe(0);
+    }
+    expect(knocked).toBeGreaterThan(4);
+    // The car stopping right by it: it gets up fast and runs.
+    let fled = 0;
+    for (let seed = 1; seed <= 16; seed++) {
+      const a = run(seed, 14, 4);
+      const from = a.states.indexOf('getting-up');
+      if (from >= 0) {
+        expect(a.states[from + 1]).toBe('running');
+        fled++;
+      }
+    }
+    expect(fled).toBeGreaterThan(4);
+    // A car creeping into it: a stagger, no fall.
+    const slow = run(1, 2, 3);
+    expect(slow.states).toContain('staggering');
+    expect(slow.states).not.toContain('down');
+  });
 });

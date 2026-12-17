@@ -64,6 +64,8 @@ export interface Physics {
   remove_car(car: number): void;
   /** Sets the car moving at `speed` m/s along its heading, its wheels rolling with it (no skid). */
   set_car_speed(car: number, speed: number): void;
+  /** An impulse on a car (N·s) at a world point: a pedestrian it knocked down pushing back. */
+  apply_car_impulse(car: number, ix: number, iy: number, iz: number, px: number, py: number, pz: number): void;
   /** Puts the car at (x, y, z) facing `yaw`, standing still with its wheels stopped. */
   place_car(car: number, x: number, y: number, z: number, yaw: number): void;
   set_input(car: number, throttle: number, brake: number, steer: number, handbrake: number, shift: number): void;
@@ -118,11 +120,12 @@ export interface TrafficSimClass {
 }
 
 /**
- * Layout of `Perceiver.perceive`'s input: per pedestrian id, x, z, facing, free to evade (0 / 1)
- * and the way it would rather evade (x, z); per car id, x, z, heading, speed, horn.
+ * Layout of `Perceiver.perceive`'s input: per pedestrian id, x, z, facing, state (0 free, 1
+ * evading, 2 knocked down) and the way it would rather evade (x, z); per car id, x, z,
+ * heading, speed, horn, half its length and half its width (0: a usual car's).
  */
 export const PERCEIVE_PED_FIELDS = 7;
-export const PERCEIVE_CAR_FIELDS = 6;
+export const PERCEIVE_CAR_FIELDS = 8;
 /**
  * Its output, per pedestrian: id, count, then `PERCEIVE_THREATS` slots of
  * `PERCEIVE_THREAT_FIELDS`: car id, seen, heard, reacted, time to collision (-1: none), miss,
@@ -135,12 +138,20 @@ export const PERCEIVE_THREAT_FIELDS = 9;
  * car id, direction x, z, delay, speed, distance, hold, lift.
  */
 export const EVASION_FIELDS = 9;
+/**
+ * Then a knock: outcome (-1: none; 0 stagger, 1 glancing, 2 hit), car id, severity, thrown x,
+ * up, z, spin, tumble, seconds down.
+ */
+export const KNOCK_FIELDS = 9;
+/** `Perceiver.get_up`: recovery (0 flee, 1 shake off, 2 rub an arm, 3 limp), rise, after. */
+export const GET_UP_FIELDS = 3;
 
 /** Pedestrians' perception of cars and evasion (crates/traffic-core/src/perception.rs, evasion.rs): see packages/traffic. */
 export interface Perceiver {
   /** Reaction, attentiveness, on phone (0 / 1), agility, temperament. */
   traits(id: number): Float64Array;
   perceive(peds: Float64Array, cars: Float64Array, dt: number): Float64Array;
+  get_up(id: number, severity: number, carDistance: number): Float64Array;
   free(): void;
 }
 
