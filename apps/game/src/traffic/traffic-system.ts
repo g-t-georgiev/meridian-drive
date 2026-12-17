@@ -21,6 +21,7 @@ import {
   loadGltf,
   type DrawItem,
   type GltfAsset,
+  type Material,
   type Model,
   type Quat,
   type Renderer,
@@ -72,12 +73,15 @@ const PAINTS: [number, number, number][] = [
 const WHEEL_NODES = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'];
 const NEUTRAL = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shift: 0 };
 
-interface PaintModels {
+/** The traffic cars' look: the player's car models, shared, and a repaint per paint. */
+interface TrafficLook {
   asset: GltfAsset;
   models: Model[];
   wheels: number[];
   rest: { rotation: Quat[]; translation: Vec3[] };
   distances: readonly number[];
+  /** Per paint, the paint materials of every level of detail and their repainted copies. */
+  paints: ReadonlyMap<Material, Material>[];
 }
 
 /** The traffic model and what the game keeps for each of its cars. */
@@ -87,7 +91,7 @@ export class TrafficDirector {
   readonly spec: string;
   private readonly driver: LaneDriver;
   private readonly entities = new Map<number, Entity>();
-  private paints: PaintModels[] = [];
+  private look: TrafficLook | undefined;
 
   constructor(roads: RoadNetwork, spec: string, settings: TrafficSettings) {
     this.settings = settings;
@@ -102,29 +106,30 @@ export class TrafficDirector {
     this.driver = new LaneDriver({ wheelbase, maxSteer: ((parsed.steering?.max_angle_deg ?? 34) * Math.PI) / 180 });
   }
 
-  /** Loads the traffic car models, one per paint (the player's car, repainted). */
+  /**
+   * Loads the traffic car models: the player's car, shared by every traffic car (one instanced
+   * batch per part), repainted per car through the draw item's material map.
+   */
   async load(renderer: Renderer, lodScale: number): Promise<void> {
-    const spec = JSON.parse(this.spec) as { overrides?: { meridian?: Record<string, unknown> } };
-    this.paints = await Promise.all(
-      PAINTS.map(async (paint) => {
-        const painted = { ...spec, overrides: { ...spec.overrides, meridian: { ...spec.overrides?.meridian, paint } } };
-        const glbs = carModelGlbs(JSON.stringify(painted));
-        const assets = await Promise.all(glbs.lods.map((g) => loadGltf(g)));
-        const models = await Promise.all(assets.map((a) => renderer.createModel(a)));
-        const asset = assets[0];
-        const wheels = WHEEL_NODES.map((n) => findNode(asset, n));
-        return {
-          asset,
-          models,
-          wheels,
-          rest: {
-            rotation: wheels.map((w): Quat => (w >= 0 ? [...asset.nodes[w].rotation] : [0, 0, 0, 1])),
-            translation: wheels.map((w): Vec3 => (w >= 0 ? [...asset.nodes[w].translation] : [0, 0, 0])),
-          },
-          distances: glbs.distances.map((d) => d * lodScale),
-        };
-      }),
-    );
+    const glbs = carModelGlbs(this.spec);
+    const assets = await Promise.all(glbs.lods.map((g) => loadGltf(g)));
+    const models = await Promise.all(assets.map((a) => renderer.createModel(a)));
+    const asset = assets[0];
+    const wheels = WHEEL_NODES.map((n) => findNode(asset, n));
+    const bodies = assets.flatMap((a) => a.materials.filter((m) => m.name === 'paint'));
+    this.look = {
+      asset,
+      models,
+      wheels,
+      rest: {
+        rotation: wheels.map((w): Quat => (w >= 0 ? [...asset.nodes[w].rotation] : [0, 0, 0, 1])),
+        translation: wheels.map((w): Vec3 => (w >= 0 ? [...asset.nodes[w].translation] : [0, 0, 0])),
+      },
+      distances: glbs.distances.map((d) => d * lodScale),
+      paints: PAINTS.map(
+        ([r, g, b]) => new Map(bodies.map((m): [Material, Material] => [m, { ...m, baseColor: [r, g, b, 1] }])),
+      ),
+    };
   }
 
   /** The entity of a traffic car, if it has one. */
@@ -178,9 +183,10 @@ export class TrafficDirector {
     // Structural changes wait until the systems are done iterating: give the pose with it.
     const [x, y, z, qx, qy, qz, qw] = this.lanePose(physics, car);
     world.add(e, Pose, { x, y, z, qx, qy, qz, qw, px: x, py: y, pz: z, pqx: qx, pqy: qy, pqz: qz, pqw: qw });
-    const look = this.paints[car.paint % Math.max(1, this.paints.length)];
+    const look = this.look;
     if (look) {
-      const item: DrawItem = { model: look.models[0], matrices: [], inProbes: false };
+      const materials = look.paints[car.paint % look.paints.length];
+      const item: DrawItem = { model: look.models[0], matrices: [], inProbes: false, materials };
       scene.add(item);
       world.add(e, CarModel, {
         asset: look.asset,

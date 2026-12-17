@@ -113,6 +113,12 @@ export interface DrawItem {
   inProbes?: boolean;
   /** Drawn into the shadow cascades: false for see-through things (a ghost car). Default true. */
   castShadow?: boolean;
+  /**
+   * Materials drawn in place of the model's own (by the model's material object), for their
+   * factors: colour, metal, roughness, clearcoat, emission. Textures stay the model's. Copies
+   * of one model repainted this way still draw as one instanced batch per primitive.
+   */
+  materials?: ReadonlyMap<Material, Material>;
 }
 
 // Camera, sun and sky (60 floats), 4 cascade matrices and 4 shadow vec4s, viewport, clusters, ibl.
@@ -603,6 +609,7 @@ export class Renderer {
    */
   private prepareInstances(camera: Camera, items: DrawItem[]): void {
     const prims: GpuPrimitive[] = [];
+    const materials: Material[] = [];
     const worlds: Mat4[] = [];
     const inProbes: boolean[] = [];
     const casts: boolean[] = [];
@@ -614,6 +621,7 @@ export class Renderer {
         if (mesh === undefined || !world) continue;
         for (const prim of item.model.meshes[mesh]) {
           prims.push(prim);
+          materials.push(item.materials?.get(prim.material) ?? prim.material);
           worlds.push(world);
           inProbes.push(item.inProbes ?? true);
           casts.push(item.castShadow ?? true);
@@ -634,7 +642,7 @@ export class Renderer {
       const world = relativeModel(this.relativeWorld, worlds[i], this.origin);
       const [center, radius] = transformSphere(world, ...prims[i].sphere);
       this.spheres.push({ center, radius });
-      this.writeInstance(i, world, prims[i].material, center, radius, batchOf[i], casts[i]);
+      this.writeInstance(i, world, materials[i], center, radius, batchOf[i], casts[i]);
     }
     // Probe captures draw every instance that's in probes, batch by batch (no culling).
     const capture: number[] = [];

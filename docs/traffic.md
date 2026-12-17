@@ -31,7 +31,7 @@ Hollywood has 2,753 road lanes and 4,134 connectors through 901 junctions.
 
 ## Near you: physics cars
 
-Traffic cars are your car (its physics and model), repainted in six colours. They have two levels of detail (`apps/game/src/traffic/traffic-system.ts`):
+Traffic cars are your car (its physics and model), repainted in six colours. They share your car's models, repainted per car through the draw item's material map, so all of them draw as one instanced batch per part: 25 cars add 16 batches. They have two levels of detail (`apps/game/src/traffic/traffic-system.ts`):
 
 - **Kinematic** (most cars). The traffic model moves them along their lanes. Each is an entity with a `Pose` and a `CarModel`, drawn by the car render system. It sits on the road surface at ride height, nose up or down with the grade.
 - **Physical** (the nearest, within 70 m). The car is spawned in the physics where it was, moving at its speed with its wheels rolling (`set_car_speed`, no skid). It gets `CarBody`, `CarTelemetry` and `CarInput`, so the physics and car systems run it like yours, and you can hit it.
