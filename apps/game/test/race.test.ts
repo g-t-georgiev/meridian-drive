@@ -13,6 +13,8 @@ import { MemoryGhostStore, bestKey } from '../src/race/ghost-store.ts';
 import { raceReadout } from '../src/race/race-hud.ts';
 import { formatDelta, formatTime, Race, type RaceEvent } from '../src/race/race.ts';
 import { RaceRun } from '../src/race/run.ts';
+import { courseTraffic, RACE_TRAFFIC, trafficLevel } from '../src/race/race-traffic.ts';
+import { courseTrafficSeed } from '../src/race/course.ts';
 import testCourse from '../../../content/races/test/hill-sprint.json' with { type: 'json' };
 import mulholland from '../../../content/races/hollywood/mulholland-sprint.json' with { type: 'json' };
 import boulevard from '../../../content/races/hollywood/boulevard-sprint.json' with { type: 'json' };
@@ -45,6 +47,26 @@ describe('courses', () => {
     expect(() => parseCourse({ ...ok, kind: 'loop' })).toThrow(/kind/);
     expect(() => parseCourse({ ...ok, gates: [{ at: [0, 1], heading: 0, width: -1 }] })).toThrow(/gate 0/);
     expect(() => parseCourse({ ...ok, kind: 'circuit', laps: 0 })).toThrow(/laps/);
+  });
+
+  test('race traffic: on for street sprints, off for circuits, per course; seeded from the course', () => {
+    const sprint = parseCourse(straight());
+    expect(trafficLevel(sprint)).toBe('normal');
+    const circuit = straight('circuit', 2);
+    expect(trafficLevel(circuit)).toBe('off');
+    expect(courseTraffic(circuit)).toBeUndefined();
+    expect(courseTraffic({ ...circuit, traffic: 'light' })?.level).toBe('light');
+    expect(courseTraffic({ ...sprint, traffic: 'off' })).toBeUndefined();
+    // The seed: the course's own, else one made from its id (stable, and different per course).
+    expect(courseTraffic({ ...sprint, trafficSeed: 42 })).toEqual({ level: 'normal', seed: 42 });
+    const seed = courseTrafficSeed(sprint);
+    expect(courseTrafficSeed({ ...sprint })).toBe(seed);
+    expect(courseTrafficSeed({ id: `${sprint.id}-2` })).not.toBe(seed);
+    expect(Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff).toBe(true);
+    // Fixed settings, whatever the quality tier (a run replays the same on any device).
+    expect(RACE_TRAFFIC.normal.physical).toBeGreaterThan(RACE_TRAFFIC.light.physical);
+    expect(() => parseCourse({ ...straight(), traffic: 'heavy' })).toThrow(/traffic/);
+    expect(() => parseCourse({ ...straight(), trafficSeed: -1 })).toThrow(/trafficSeed/);
   });
 
   test('a gate counts only when crossed forwards and within its width', () => {

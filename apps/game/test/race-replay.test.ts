@@ -50,6 +50,42 @@ class DetourDriver extends RoadDriver {
   }
 }
 
+/**
+ * Drives into the traffic: once the run is on, it steers at the nearest traffic car in the
+ * physics ahead of it, flat out, until it has hit one (`hit`), then drives like `RoadDriver`.
+ */
+class RamDriver extends RoadDriver {
+  hit = false;
+  closest = Infinity;
+  override sample(): DriverInput {
+    const game = this.game;
+    const run = game?.race?.run;
+    const traffic = game?.raceTraffic.director;
+    if (!game || !traffic || run?.race.phase !== 'running' || this.hit) return super.sample();
+    const pose = game.world.read(game.player, Pose);
+    const heading = headingOf([pose.qx, pose.qy, pose.qz, pose.qw]);
+    let target: { x: number; z: number; d: number } | undefined;
+    for (const car of traffic.traffic.cars) {
+      if (!car.physical) continue;
+      const e = traffic.entityOf(car);
+      if (e === undefined) continue;
+      const p = game.world.read(e, Pose);
+      const d = Math.hypot(p.x - pose.x, p.z - pose.z);
+      const ahead = (p.x - pose.x) * Math.sin(heading) + (p.z - pose.z) * Math.cos(heading);
+      // Only a car going our way: a head-on stand-off would never finish.
+      const sameWay = Math.cos(headingOf([p.qx, p.qy, p.qz, p.qw]) - heading) > 0.7;
+      if (ahead > 0 && sameWay && (!target || d < target.d)) target = { x: p.x, z: p.z, d };
+      this.closest = Math.min(this.closest, d);
+      if (d < 3.2) this.hit = true;
+    }
+    if (!target) return super.sample();
+    const want = Math.atan2(target.x - pose.x, target.z - pose.z);
+    const err = Math.atan2(Math.sin(want - heading), Math.cos(want - heading));
+    this.input = { throttle: 1, brake: 0, steer: Math.max(-1, Math.min(1, 2 * err)), handbrake: 0, shift: 0 };
+    return this.input;
+  }
+}
+
 async function newGame(
   physics: PhysicsModule,
   driver = new RoadDriver(),
@@ -101,6 +137,26 @@ describe.skipIf(!hasWasm)('race replay (WASM)', () => {
     const third = await finish(other.game);
     expect(third.hash).toBe(ghost.hash);
   }, 120_000);
+
+  test('in traffic: a run that hits a traffic car replays to the same physics and traffic hashes', async () => {
+    const physics = await loadPhysics({ wasm: readFileSync(wasmUrl) });
+    const course = parseCourse({ ...testCourse, traffic: 'normal', trafficSeed: 7 });
+    const ram = new RamDriver();
+    const { game } = await newGame(physics, ram, course);
+    await game.race!.start();
+    const ghost = await finish(game);
+    expect(ram.hit, `closest ${ram.closest.toFixed(1)} m`).toBe(true);
+    expect(ghost.traffic).toEqual({ level: 'normal', seed: 7 });
+    expect(ghost.trafficHash).toMatch(/^\d+:[0-9a-f]{8}$/);
+
+    // The replay brings back the ghost's traffic, even with the course now saying none.
+    const other = await newGame(physics, new RoadDriver(), parseCourse({ ...testCourse, traffic: 'off' }));
+    await other.game.race!.replay(ghost);
+    const again = await finish(other.game);
+    expect(again.hash).toBe(ghost.hash);
+    expect(again.trafficHash).toBe(ghost.trafficHash);
+    expect(again.ticks).toBe(ghost.ticks);
+  }, 180_000);
 
   test('leaving the route puts the car back at its last gate, and the run still replays', async () => {
     const physics = await loadPhysics({ wasm: readFileSync(wasmUrl) });

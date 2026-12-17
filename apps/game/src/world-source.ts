@@ -29,6 +29,8 @@ export interface WorldSource {
   spawn(): Spawn;
   /** The road graph with solved heights (clearance rules applied). */
   readonly roads: RoadNetwork;
+  /** A race track: no AI traffic at all, ambient or in races. */
+  readonly noTraffic?: boolean;
 }
 
 /** Point `t` (0..1) of the way along a polyline, and its direction. */
@@ -81,6 +83,7 @@ export class HttpWorld implements WorldSource {
   private readonly graph: GraphFile;
   private readonly known: Set<string>;
   readonly roads: RoadNetwork;
+  readonly noTraffic: boolean;
   /** Where to start instead of the default spawn (the editor's "drive here"), x and z. */
   near?: [number, number];
 
@@ -88,6 +91,7 @@ export class HttpWorld implements WorldSource {
     this.base = base;
     this.name = manifest.name;
     this.attribution = manifest.source.attribution;
+    this.noTraffic = manifest.noTraffic === true;
     this.graph = graph;
     this.known = new Set(manifest.tiles.map((t) => t.key));
     this.roads = RoadNetwork.fromGraph(graph);

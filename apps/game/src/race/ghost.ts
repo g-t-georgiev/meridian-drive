@@ -9,6 +9,7 @@
  *   without simulating it.
  */
 import type { DriverInput } from '../input.ts';
+import type { RaceTraffic } from './race-traffic.ts';
 
 export const GHOST_VERSION = 1;
 /** One pose keyframe every 4 ticks (30 per second at 120 Hz). */
@@ -38,6 +39,10 @@ export interface Ghost {
   date: number;
   /** The physics state hash at the finish (a replay must reach the same). */
   hash?: string;
+  /** The AI traffic it was driven in (none when left out); a replay brings back the same. */
+  traffic?: RaceTraffic;
+  /** The traffic model's state hash at the finish, when there was traffic. */
+  trafficHash?: string;
 }
 
 /** The simulation's wire form of an input (vehicle crate `DriverInput::to_wire`). */
@@ -109,7 +114,7 @@ export class GhostRecorder {
     this.ticks++;
   }
 
-  finish(meta: Pick<Ghost, 'course' | 'car' | 'ticks' | 'splits' | 'tickRate' | 'countdownTicks'>): Ghost {
+  finish(meta: Pick<Ghost, 'course' | 'car' | 'ticks' | 'splits' | 'tickRate' | 'countdownTicks' | 'traffic'>): Ghost {
     const frames = Math.ceil(this.ticks / KEYFRAME_EVERY);
     return {
       version: GHOST_VERSION,

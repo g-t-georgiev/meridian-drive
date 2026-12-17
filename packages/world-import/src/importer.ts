@@ -53,6 +53,8 @@ export interface WorldManifest {
   bounds: { minX: number; minZ: number; maxX: number; maxZ: number };
   /** What the edits overlay did, when the world was built with one (see overlay.ts). */
   overlay?: OverlayReport;
+  /** A race track rather than a city: no AI traffic, ambient or in races (set by hand). */
+  noTraffic?: boolean;
   tiles: { key: string; tx: number; tz: number; roads: number; buildings: number }[];
   stats: Record<string, number>;
 }

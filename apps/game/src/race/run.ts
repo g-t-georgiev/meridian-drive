@@ -14,6 +14,7 @@ import type { DriverInput } from '../input.ts';
 import type { Course } from './course.ts';
 import { encodeInput, GhostRecorder, INPUT_BYTES, type Ghost } from './ghost.ts';
 import { Race, type RaceEvent, type RaceRoute } from './race.ts';
+import type { RaceTraffic } from './race-traffic.ts';
 
 /** What the car is held with while the lights count down. */
 const HOLD: DriverInput = { throttle: 0, brake: 1, steer: 0, handbrake: 1, shift: 0 };
@@ -29,12 +30,23 @@ export class RaceRun {
   /** The run being played back instead of the driver's input. */
   readonly replay?: Ghost;
   private replayAssist = 0;
+  /** The AI traffic of this attempt (none when left out). */
+  readonly traffic?: RaceTraffic;
 
-  constructor(course: Course, tickRate: number, car: string, best?: Ghost, replay?: Ghost, route?: RaceRoute) {
+  constructor(
+    course: Course,
+    tickRate: number,
+    car: string,
+    best?: Ghost,
+    replay?: Ghost,
+    route?: RaceRoute,
+    traffic?: RaceTraffic,
+  ) {
     this.best = best?.course === course.id && best.car === car ? best : undefined;
     this.race = new Race(course, tickRate, this.best?.splits, route);
     this.car = car;
     this.replay = replay;
+    this.traffic = traffic;
   }
 
   get recording(): boolean {
@@ -87,6 +99,7 @@ export class RaceRun {
         splits: this.race.splitTicks(),
         tickRate: this.race.tickRate,
         countdownTicks: this.race.countdownTicks,
+        ...(this.traffic && { traffic: this.traffic }),
       });
     return events;
   }

@@ -218,12 +218,16 @@ export class CourseStore {
     });
   }
 
-  /** Sets the course's name, kind, laps and countdown (`countdown: undefined` takes it away). */
-  setInfo(info: Partial<Pick<Course, 'name' | 'kind' | 'laps' | 'countdown'>>): boolean {
+  /**
+   * Sets the course's name, kind, laps, countdown and traffic (`undefined` takes the countdown
+   * or the traffic level away: no clock, the default traffic).
+   */
+  setInfo(info: Partial<Pick<Course, 'name' | 'kind' | 'laps' | 'countdown' | 'traffic'>>): boolean {
     return this.edit((c) => {
       Object.assign(c, info);
       if (c.kind === 'sprint') c.laps = 1;
       if ('countdown' in info && info.countdown === undefined) delete c.countdown;
+      if ('traffic' in info && info.traffic === undefined) delete c.traffic;
     });
   }
 

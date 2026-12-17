@@ -1,6 +1,6 @@
 # Traffic
 
-Ambient traffic drives the roads around you in free roam. It is off in races: an attempt starts in a clean physics world, with your car alone, so that it replays exactly.
+Ambient traffic drives the roads around you in free roam. Races have their own traffic, seeded from the course, so that a run with traffic still replays exactly (see [In races](#in-races)). A world flagged `noTraffic` in its manifest (a race track rather than a city) has none at all.
 
 | URL                 | What it does                                                                   |
 | ------------------- | ------------------------------------------------------------------------------ |
@@ -29,6 +29,8 @@ Hollywood has 2,753 road lanes and 4,134 connectors through 901 junctions.
 - **Turns.** Each car plans 220 m ahead, picking at each junction: straight on three times as likely as a turn, a U-turn only at a dead end.
 - **Spawning.** At the start, cars appear anywhere within the tier's radius (380 m, 260 m on low). After that they appear between 160 m and that radius, out of sight, at least 30 m from another car in the lane. They are dropped 60 m beyond it, at a dead end, or when stuck for a minute more than 100 m away.
 
+- **Reacting to you.** A car brakes for your car in its lanes. When your car closes in fast (more than 4 m/s faster, within 45 m, within 4 m of its lane), from behind or head-on, the car moves over within its lane, up to 1.4 m, away from your side (to the kerb when you are dead behind or ahead), and sounds its horn: `Traffic.honks` lists the cars that did in the last step, at most one horn per car every 3 s. The game passes them to `TrafficDirector.onHonk`, a hook for a horn sound (the sound bank has no horn yet). It eases back once you have gone. A physical car's driver aims that far to the side.
+
 ## Near you: physics cars
 
 Traffic cars are your car (its physics and model), repainted in six colours. They share your car's models, repainted per car through the draw item's material map, so all of them draw as one instanced batch per part: 25 cars add 16 batches. They have two levels of detail (`apps/game/src/traffic/traffic-system.ts`):
@@ -39,6 +41,21 @@ Traffic cars are your car (its physics and model), repainted in six colours. The
   - Its position and speed go back into the model each tick (`Traffic.sync`).
   - Beyond 95 m it goes back to kinematic, from where it got to.
   - A car more than 4 m off its lane for 8 s is a wreck and is taken away.
+
+## In races
+
+A race has traffic by its course's `traffic` level: by default **normal** for a sprint (a street race) and **off** for a circuit (closed-circuit style); a course can set `off`, `light` or `normal` itself. On a race track world (`noTraffic`), never.
+
+- **Its own traffic.** When an attempt is set up, the ambient traffic and the last attempt's are taken away, and a fresh traffic model is made, seeded from the course (`trafficSeed`, or a hash of its id). It is stepped on every tick from the run's first, in the same order as everything else in the fixed step, and only then.
+- **Fixed settings.** How much traffic and how many physics cars are fixed per level (`apps/game/src/race/race-traffic.ts`), not taken from the quality tier, so a run driven on a phone replays the same on a desktop: light is 10 cars with 3 in the physics, normal 22 with 5, within 300 m.
+- **The cars you are about to meet are real.** Besides the nearest within 70 m, cars up to 150 m ahead of you (in front of your heading) go into the physics first. You hit them and they hit you, and both cars feel it (no damage yet).
+- **The way to the next gate stays clear.** No car appears within the gate's half-width plus 6 m of the line from your car to the next gate (up to 250 m ahead). Cars already there still drive through.
+- **Replays.** The ghost keeps the traffic it was driven in (level and seed), and a replay brings back exactly that, whatever the course says now. At the finish the ghost also keeps the traffic's state hash. `apps/game/test/race-replay.test.ts` drives into a traffic car, then replays the run in a new game: the physics hash and the traffic hash match.
+- **The ghost car** is only drawn. It touches nothing, and the traffic doesn't see it.
+
+### Towards multiplayer
+
+The same pieces carry over to races with other players. The traffic is a pure function of its seed and what it is given each tick: the step, the focus and the obstacles (the players' cars). A server that owns the race can run it, from the course's seed, in the same fixed step as the physics. It then sends the clients the traffic's state (or only its seed and the ticks of anything that changed it) along with the cars'. The clients draw it and predict it between updates. Two changes are needed: every player's car is an obstacle (today only yours is), and which cars are in the physics is decided around all of them. The traffic hash gives the server and the clients a cheap check that they agree.
 
 ## Determinism
 
@@ -58,3 +75,4 @@ The model uses a seeded generator (mulberry32) and fixed orders: cars by id, req
 | `packages/traffic/src/driver.ts`          | Drives a physics car along its lanes             |
 | `packages/traffic/src/rng.ts`             | Seeded random numbers                            |
 | `apps/game/src/traffic/traffic-system.ts` | Entities, levels of detail, the system           |
+| `apps/game/src/race/race-traffic.ts`      | Race traffic: levels, defaults, seed             |
