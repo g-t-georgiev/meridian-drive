@@ -1,11 +1,11 @@
 /**
- * What a race adds to the 3D scene: an arch over every gate (two posts and a banner; the
- * start/finish banner chequered), a glowing banner that moves to the next gate, and the
+ * What a race adds to the 3D scene: every gate as its kind looks (an arch, the start/finish
+ * banner chequered; a slalom pole; a cone pair), a glowing banner that moves to the next gate, and the
  * ghost car, drawn see-through (screen-door opacity, `Material.opacity`).
  */
 import { writeGlb, type Material } from '@meridian/render';
 import { MeshBuilder, type V3 } from '@meridian/world-render';
-import type { Course, Gate } from './course.ts';
+import { gateKind, type Course, type Gate } from './course.ts';
 
 const POST = 0.25;
 const HEIGHT = 5.2;
@@ -38,15 +38,47 @@ function box(m: MeshBuilder, c: V3, across: V3, half: V3): void {
   m.quad(p(-1, -1, -1), p(-1, -1, 1), p(-1, 1, 1), p(-1, 1, -1));
 }
 
-/** The unit vector across a gate (perpendicular to its heading). */
+/** The unit vector across a gate (perpendicular to its heading), pointing to the driver's left. */
 const acrossOf = (g: Gate): V3 => [Math.cos(g.heading), 0, -Math.sin(g.heading)];
 
-/** Every gate's arch, standing on `ground`. */
+/** A slalom pole's height and a pair cone's, metres. */
+const POLE = 3.2;
+const CONE = 1.1;
+
+/**
+ * Every gate as its kind looks, standing on `ground`:
+ *
+ * - checkpoint: an arch, its banner white (the finish chequered);
+ * - bonus: an arch with a gold banner;
+ * - sector: nothing (it only splits the time);
+ * - slalom: a pole with a flag pointing to the side to pass on, blue to the left, red to the right;
+ * - pair: two orange cones.
+ */
 export function gatesGlb(course: Course, ground: (x: number, z: number) => number): Uint8Array {
-  const [posts, banners, chequer] = [new MeshBuilder(), new MeshBuilder(), new MeshBuilder()];
+  const [posts, banners, chequer, gold, blue, red, cones] = Array.from({ length: 7 }, () => new MeshBuilder());
   course.gates.forEach((g, i) => {
     const across = acrossOf(g);
+    const kind = gateKind(g);
+    if (kind === 'sector') return;
+    if (kind === 'slalom') {
+      const y = ground(g.at[0], g.at[1]);
+      const s = g.side === 'left' ? 1 : -1;
+      const paint = s > 0 ? blue : red;
+      box(paint, [g.at[0], y + POLE / 2 - 0.3, g.at[1]], across, [0.12, POLE / 2 + 0.3, 0.12]);
+      const flag: V3 = [g.at[0] + across[0] * s * 0.6, y + POLE - 0.35, g.at[1] + across[2] * s * 0.6];
+      box(paint, flag, across, [0.5, 0.3, 0.03]);
+      return;
+    }
     const half = g.width / 2;
+    if (kind === 'pair') {
+      for (const s of [-1, 1]) {
+        const [x, z] = [g.at[0] + across[0] * half * s, g.at[1] + across[2] * half * s];
+        const y = ground(x, z);
+        box(cones, [x, y + CONE / 2, z], across, [0.25, CONE / 2, 0.25]);
+        box(cones, [x, y + CONE + 0.1, z], across, [0.12, 0.1, 0.12]);
+      }
+      return;
+    }
     let top = -Infinity;
     for (const s of [-1, 1]) {
       const [x, z] = [g.at[0] + across[0] * half * s, g.at[1] + across[2] * half * s];
@@ -56,7 +88,7 @@ export function gatesGlb(course: Course, ground: (x: number, z: number) => numbe
     }
     const finish = course.kind === 'circuit' ? i === 0 : i === course.gates.length - 1;
     const centre: V3 = [g.at[0], top - BANNER / 2, g.at[1]];
-    if (!finish) box(banners, centre, across, [half, BANNER / 2, 0.08]);
+    if (!finish) box(kind === 'bonus' ? gold : banners, centre, across, [half, BANNER / 2, 0.08]);
     else {
       // Chequered: alternating squares along the banner.
       const n = Math.max(2, Math.round(g.width / BANNER));
@@ -72,12 +104,36 @@ export function gatesGlb(course: Course, ground: (x: number, z: number) => numbe
         }
     }
   });
-  const prims = [posts, banners, chequer].flatMap((m, k) => (m.empty ? [] : [m.primitive(k)]));
+  const prims = [posts, banners, chequer, gold, blue, red, cones].flatMap((m, k) => (m.empty ? [] : [m.primitive(k)]));
   return writeGlb({ name: 'gates', mesh: { name: 'gates', primitives: prims } }, [
     material('post', [0.75, 0.76, 0.78], [0, 0, 0], 0.4),
     material('banner', [0.95, 0.95, 0.95], [0.25, 0.25, 0.25]),
     material('chequer', [0.05, 0.05, 0.05]),
+    material('bonus', [0.95, 0.7, 0.12], [0.9, 0.55, 0.05], 0.35),
+    material('slalom-left', [0.1, 0.3, 0.95], [0.05, 0.15, 0.6], 0.4),
+    material('slalom-right', [0.95, 0.12, 0.1], [0.6, 0.05, 0.03], 0.4),
+    material('cone', [1, 0.42, 0.05], [0.5, 0.18, 0], 0.5),
   ]);
+}
+
+/**
+ * Where the next-gate marker stands for a gate, and how wide: under an arch's banner; for a
+ * slalom gate over its passing side; for a cone pair low between the cones.
+ */
+export function markerPlace(g: Gate): { at: [number, number]; width: number; lift: number } {
+  const kind = gateKind(g);
+  if (kind === 'slalom') {
+    const s = g.side === 'left' ? 1 : -1;
+    const a = acrossOf(g);
+    const off = (Math.min(g.width, 8) / 2) * s;
+    return {
+      at: [g.at[0] + a[0] * off, g.at[1] + a[2] * off],
+      width: Math.min(g.width, 8),
+      lift: POLE - HEIGHT + BANNER,
+    };
+  }
+  if (kind === 'pair') return { at: g.at, width: g.width, lift: CONE + 0.6 - HEIGHT + BANNER + 0.35 };
+  return { at: g.at, width: g.width, lift: 0 };
 }
 
 /**

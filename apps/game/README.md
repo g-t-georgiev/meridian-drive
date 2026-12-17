@@ -42,16 +42,15 @@ When a tile first loads, `src/world/tile-content.ts` builds what stands on it, o
 
 `.github/workflows/pages.yml` builds the game from every push to `dev` and publishes it to GitHub Pages at `https://<owner>.github.io/<repo>/`. Open it on any device with WebGPU; without WebGPU the page says which browsers to use.
 
-The Hollywood world is git-ignored (12 MB, OpenStreetMap and elevation data), so the workflow downloads it from the release `world-hollywood-v1` (asset `hollywood.tar.gz`, about 2.7 MB) and unpacks it into the build. This keeps the repository lean: a world update is a new asset, not 12 MB in git history. Without the asset the preview falls back to the generated test world (`?world=test`).
+The Hollywood world is git-ignored (12 MB, OpenStreetMap and elevation data), so the workflow downloads it from the release named by `WORLD_RELEASE` in `pages.yml`, now `world-hollywood-v2` (asset `hollywood.tar.gz`, about 3 MB) and unpacks it into the build. This keeps the repository lean: a world update is a new asset, not 12 MB in git history. Without the asset the preview falls back to the generated test world (`?world=test`).
 
-To publish or update the world (from the repository root, after `bun run --filter @meridian/world-import area hollywood`):
+To publish an updated world (from the repository root, after `bun run --filter @meridian/world-import area hollywood`, which applies `content/worlds/hollywood/edits.json`), make a new numbered release and leave the older ones as they are:
 
 ```sh
 tar -czf hollywood.tar.gz -C data/world hollywood
-gh release create world-hollywood-v1 hollywood.tar.gz --title "World data: Hollywood + Mulholland" --notes "Map data © OpenStreetMap contributors (ODbL). Elevation: Terrain Tiles (Mapzen / Tilezen) from USGS 3DEP, SRTM, GMTED2010, ETOPO1 and others."
-# later updates: gh release upload world-hollywood-v1 hollywood.tar.gz --clobber
+gh release create world-hollywood-v3 hollywood.tar.gz --latest=false --title "World data: Hollywood + Mulholland (v3)" --notes "Map data © OpenStreetMap contributors (ODbL). Elevation: Terrain Tiles (Mapzen / Tilezen) from USGS 3DEP, SRTM, GMTED2010, ETOPO1 and others."
 ```
 
-Then rerun the workflow (Actions → Play-test preview → Run workflow). Pages must use GitHub Actions as its source (Settings → Pages → Build and deployment → Source: GitHub Actions).
+Then point `WORLD_RELEASE` in `.github/workflows/pages.yml` at it and rerun the workflow (Actions → Play-test preview → Run workflow). Pages must use GitHub Actions as its source (Settings → Pages → Build and deployment → Source: GitHub Actions).
 
 Build the same thing locally with `GAME_BASE=/meridian-drive/ VITE_DEFAULT_WORLD=hollywood vp run --filter @meridian/game build` (in Git Bash also set `MSYS_NO_PATHCONV=1`, or the base path is rewritten as a Windows path).

@@ -75,17 +75,23 @@ export function deckSpans(stations: number[], offsets: number[], mode: Earthwork
 export const onDeck = (spans: readonly (readonly [number, number])[] | undefined, s: number): boolean =>
   !!spans?.some(([a, b]) => s >= a && s <= b);
 
-/** A road the ground is shaped to: its centreline with heights, half its width and its deck spans. */
+/**
+ * A road the ground is shaped to: its centreline with heights, half its width, its deck
+ * spans and its banking per point (radians, positive raises the left edge).
+ */
 export interface GradedRoad {
   points: readonly (readonly number[])[];
   halfWidth: number;
   decks?: readonly (readonly [number, number])[];
+  bank?: readonly number[];
 }
 
 interface Segment {
   a: V3;
   b: V3;
   halfWidth: number;
+  /** tan(banking) at a and b: the rise per metre to the left of travel. */
+  tilt: [number, number];
 }
 
 const CELL = 32;
@@ -128,13 +134,17 @@ export class Earthworks {
     let weight = 0;
     let target = g;
     let nearest = Infinity;
-    for (const { a, b, halfWidth } of list) {
+    for (const { a, b, halfWidth, tilt } of list) {
       const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
       const len2 = dx * dx + dz * dz;
       const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / len2)) : 0;
       const r = Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z);
-      const y = a[1] + (b[1] - a[1]) * t - GROUND_BELOW_ROAD;
       const core = halfWidth + SHOULDER;
+      // Banked: the ground across follows the road's cross slope out to the shoulder.
+      const len = Math.sqrt(len2) || 1;
+      const lateral = Math.min(core, Math.max(-core, ((x - a[0]) * dz - (z - a[2]) * dx) / len));
+      const bank = (tilt[0] + (tilt[1] - tilt[0]) * t) * lateral;
+      const y = a[1] + (b[1] - a[1]) * t + bank - GROUND_BELOW_ROAD;
       let w = 1;
       if (r > core) {
         const u = (r - core) / Math.max(MIN_BLEND, SIDE_SLOPE * Math.abs(y - g));
@@ -153,6 +163,7 @@ export class Earthworks {
 /** The parts of a road's centreline that are not deck, as segments. */
 function fillSegments(road: GradedRoad): Segment[] {
   const pts = road.points.map((p): V3 => [p[0], p[1], p[2]]);
+  const tan = (i: number) => Math.tan(road.bank?.[i] ?? 0);
   const out: Segment[] = [];
   let s = 0;
   for (let i = 0; i + 1 < pts.length; i++) {
@@ -170,7 +181,8 @@ function fillSegments(road: GradedRoad): Segment[] {
         const t = (c - s0) / len;
         return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
       };
-      out.push({ a: at(c0), b: at(c1), halfWidth: road.halfWidth });
+      const tilt = (c: number) => tan(i) + (tan(i + 1) - tan(i)) * ((c - s0) / len);
+      out.push({ a: at(c0), b: at(c1), halfWidth: road.halfWidth, tilt: [tilt(c0), tilt(c1)] });
     }
   }
   return out;

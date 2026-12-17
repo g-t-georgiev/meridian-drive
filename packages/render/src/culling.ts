@@ -113,15 +113,19 @@ export function writeArgs(out: Uint32Array, record: number, indexCount: number):
 
 /**
  * Reference cull of one view: per batch, the visible instances (the GPU appends them in an
- * arbitrary order; compare as sets).
+ * arbitrary order; compare as sets). For a shadow cascade pass `casts` (per instance): the
+ * instances that cast no shadow are left out, as the cull shader does for views after the camera.
  */
 export function cullReference<K>(
   batches: readonly Batch<K>[],
   spheres: readonly { center: Vec3; radius: number }[],
   planes: readonly Plane[],
+  casts?: readonly boolean[],
 ): number[][] {
   return batches.map((b) =>
-    b.instances.filter((i) => sphereVsFrustum(planes, spheres[i].center, spheres[i].radius) !== 'outside'),
+    b.instances.filter(
+      (i) => (!casts || casts[i]) && sphereVsFrustum(planes, spheres[i].center, spheres[i].radius) !== 'outside',
+    ),
   );
 }
 
@@ -138,7 +142,7 @@ struct Instance {
   maps: vec4f,
   // xyz world-space bounding-sphere centre, w radius
   sphere: vec4f,
-  // x batch
+  // x batch, y 1 = casts no shadow
   info: vec4u,
 };
 // Where this draw's visible instance indices start in the visible list.

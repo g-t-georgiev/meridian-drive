@@ -16,6 +16,11 @@
  * telemetry overlay; 1, 2, 3 step ABS, TCS and ESC through off / low / high. M mutes the
  * sound, - and = change its volume; sound starts with the first key press or click.
  * R starts (or restarts) the world's race from content/races, C switches course, Esc leaves it.
+ * `?race=<id>` starts that course on load; `?course=<course JSON>` adds a course (the
+ * editor's "Race here", saved or not) and starts it.
+ * - `?traffic=off` leaves the roads empty; `?traffic=<number>` seeds the ambient traffic
+ *   (default 1). How many cars, and how many near you are driven in the physics, come from
+ *   the quality tier.
  */
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
@@ -53,10 +58,10 @@ const params = new URLSearchParams(location.search);
 
 const area = params.get('world') ?? (import.meta.env.VITE_DEFAULT_WORLD || 'hollywood');
 
-/** Every race course in content/races, checked. */
-function loadCourses(): Course[] {
+/** Every race course in content/races, checked, with `?course=` in place of its saved copy. */
+function loadCourses(): { courses: Course[]; inline?: Course } {
   const files = import.meta.glob<unknown>('../../../content/races/**/*.json', { eager: true, import: 'default' });
-  return Object.entries(files).flatMap(([path, json]) => {
+  const courses = Object.entries(files).flatMap(([path, json]) => {
     try {
       return [parseCourse(json)];
     } catch (e) {
@@ -64,6 +69,19 @@ function loadCourses(): Course[] {
       return [];
     }
   });
+  let inline: Course | undefined;
+  const raw = params.get('course');
+  if (raw) {
+    try {
+      inline = parseCourse(JSON.parse(raw));
+      const i = courses.findIndex((c) => c.world === inline!.world && c.id === inline!.id);
+      if (i >= 0) courses[i] = inline;
+      else courses.push(inline);
+    } catch (e) {
+      console.warn('Ignoring ?course=:', e);
+    }
+  }
+  return { courses, inline };
 }
 
 async function loadWorld(): Promise<WorldSource> {
@@ -93,18 +111,37 @@ async function main(): Promise<void> {
   const controls = new DriverControls(input);
   const hud = { view: new HudView(document), input };
   const audio = startAudio(input);
+  const { courses, inline } = loadCourses();
   const race = {
     world: area,
-    courses: loadCourses(),
+    courses,
     store: defaultGhostStore(),
     hud: new RaceHudView(document),
     input,
   };
   // The hero car by default; `?car=sample` drives the physics' sample coupe instead.
   const carSpec = params.get('car') === 'sample' ? physics.sample_car_json() : heroCarSpec;
-  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec, quality });
+  // Ambient traffic, sized by the quality tier: `?traffic=off` leaves the roads empty,
+  // `?traffic=<number>` seeds it (the same seed and driving give the same traffic).
+  const trafficParam = params.get('traffic');
+  const traffic =
+    trafficParam === 'off'
+      ? undefined
+      : {
+          seed: Number.isFinite(Number(trafficParam)) && trafficParam ? Number(trafficParam) : 1,
+          density: quality.budget.trafficCars,
+          physical: quality.budget.trafficPhysical,
+          radius: quality.budget.trafficRadius,
+        };
+  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec, quality, traffic });
   window.__game = game;
   credit.textContent = world.attribution;
+  const raceId = inline?.id ?? params.get('race');
+  if (raceId) {
+    const course = game.race?.courses.find((c) => c.id === raceId);
+    if (course) void game.race!.start(course);
+    else console.warn(`No course ${raceId} in ${area}`);
+  }
 
   const offscreen = params.has('offscreen');
   let target: GPUTexture | undefined;

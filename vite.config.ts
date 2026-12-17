@@ -7,7 +7,8 @@ export default defineConfig({
   fmt: {
     singleQuote: true,
     printWidth: 120,
-    ignorePatterns: ['**/pkg/**', 'target/**', '**/test-output/**', 'bun.lock'],
+    // The world editor writes the edits files in its own layout (one point per line).
+    ignorePatterns: ['**/pkg/**', 'target/**', '**/test-output/**', 'bun.lock', 'content/worlds/*/edits.json'],
   },
   lint: {
     ignorePatterns: ['**/pkg/**', 'target/**'],

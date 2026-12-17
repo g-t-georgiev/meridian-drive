@@ -35,7 +35,20 @@ pub struct Simulation {
     terrain: BTreeMap<TileKey, (Lod, ColliderHandle)>,
     /// Static meshes that belong to a tile (roads, bridge decks, building walls).
     tile_meshes: BTreeMap<TileKey, Vec<ColliderHandle>>,
+    /// Per-cell ground surfaces of terrain tiles (land cover), kept across level-of-detail swaps.
+    terrain_surfaces: BTreeMap<TileKey, SurfaceGrid>,
 }
+
+/// A tile's ground surface per cell: `res` x `res` surface ids, row-major from the tile's
+/// -x, -z corner (rows along z, as the heights).
+struct SurfaceGrid {
+    res: usize,
+    cells: Vec<u8>,
+}
+
+/// Set in a terrain heightfield's `user_data` (above the surface id in the low byte): its
+/// surface may come from the tile's surface grid.
+const TERRAIN_FLAG: u128 = 1 << 8;
 
 impl Default for Simulation {
     fn default() -> Self {
@@ -54,6 +67,27 @@ fn w(x: Vector) -> vehicle::Vec3 {
 struct Query<'a> {
     world: &'a PhysicsWorld,
     own: RigidBodyHandle,
+    surfaces: &'a BTreeMap<TileKey, SurfaceGrid>,
+}
+
+impl Query<'_> {
+    /// The surface a hit on `collider` at `point` lands on: the collider's own, or, on terrain
+    /// with a surface grid, the grid cell under the point.
+    fn surface_at(&self, collider: &Collider, point: Vector) -> Surface {
+        let own = Surface::from_id(collider.user_data as u8);
+        if collider.user_data & TERRAIN_FLAG == 0 {
+            return own;
+        }
+        let (fx, fz) = (point.x / TILE_SIZE, point.z / TILE_SIZE);
+        let key = TileKey::new(fx.floor() as i32, fz.floor() as i32);
+        match self.surfaces.get(&key) {
+            Some(grid) => {
+                let cell = |f: f32| (((f - f.floor()) * grid.res as f32) as usize).min(grid.res - 1);
+                Surface::from_id(grid.cells[cell(fz) * grid.res + cell(fx)])
+            }
+            None => own,
+        }
+    }
 }
 
 impl ChassisQuery for Query<'_> {
@@ -68,7 +102,7 @@ impl ChassisQuery for Query<'_> {
         Some(GroundHit {
             distance: hit.time_of_impact,
             normal: w(hit.normal),
-            surface: Surface::from_id(collider.user_data as u8),
+            surface: self.surface_at(collider, point),
             ground_velocity: w(ground_velocity),
         })
     }
@@ -86,6 +120,7 @@ impl Simulation {
             scratch: Vec::with_capacity(8),
             terrain: BTreeMap::new(),
             tile_meshes: BTreeMap::new(),
+            terrain_surfaces: BTreeMap::new(),
         }
     }
 
@@ -145,10 +180,28 @@ impl Simulation {
         let collider = ColliderBuilder::heightfield(grid, Vector::new(TILE_SIZE, 1.0, TILE_SIZE))
             .translation(centre)
             .friction(0.8)
-            .user_data(surface as u128);
+            .user_data(surface as u128 | TERRAIN_FLAG);
         let handle = self.world.insert_collider(collider, None);
         self.terrain.insert(key, (lod, handle));
         Ok(())
+    }
+
+    /// Gives terrain tile `key` a ground surface per cell (its land cover): `cells` is `res` x
+    /// `res` surface ids, row-major from the tile's -x, -z corner. Wheels on the tile's
+    /// heightfield take the surface of the cell under them; without a grid, the tile's own.
+    /// It applies to whichever level of detail is loaded and stays until
+    /// `remove_terrain_surfaces`.
+    pub fn set_terrain_surfaces(&mut self, key: TileKey, res: usize, cells: &[u8]) -> Result<(), String> {
+        if res == 0 || cells.len() != res * res {
+            return Err(format!("a surface grid needs {res} x {res} cells, got {}", cells.len()));
+        }
+        self.terrain_surfaces.insert(key, SurfaceGrid { res, cells: cells.to_vec() });
+        Ok(())
+    }
+
+    /// Drops tile `key`'s surface grid; false if it had none.
+    pub fn remove_terrain_surfaces(&mut self, key: TileKey) -> bool {
+        self.terrain_surfaces.remove(&key).is_some()
     }
 
     /// Adds a static triangle mesh that belongs to tile `key` (its roads, bridge decks or
@@ -334,6 +387,43 @@ impl Simulation {
         self.cars.get_mut(id as usize)?.as_mut().map(|c| &mut c.vehicle)
     }
 
+    /// Sets a car moving at `speed` m/s along its heading (its forward axis flattened onto the
+    /// ground plane), every wheel rolling with it: a car taken over mid-drive (a traffic car
+    /// handed from the kinematic traffic model to the physics) starts without a skid.
+    pub fn set_car_speed(&mut self, id: CarId, speed: f32) {
+        let Some(car) = self.cars.get_mut(id as usize).and_then(Option::as_mut) else {
+            return;
+        };
+        let body = &mut self.world.bodies[car.body];
+        let f = body.rotation() * Vector::Z;
+        let flat = Vector::new(f.x, 0.0, f.z);
+        let dir = if flat.length() > 1e-3 { flat.normalize() } else { Vector::Z };
+        body.set_linvel(dir * speed, true);
+        body.set_angvel(Vector::ZERO, true);
+        let v = &mut car.vehicle;
+        for (w, spec) in v.wheels.iter_mut().zip(&v.spec.wheels) {
+            w.spin_rate = speed / spec.radius;
+        }
+    }
+
+    /// Puts a car at `position` facing `yaw`, standing still with its wheels stopped (a race
+    /// resets a car that left the course to its last gate). Its gear, assists and input stay.
+    pub fn place_car(&mut self, id: CarId, position: [f32; 3], yaw: f32) {
+        let Some(car) = self.cars.get_mut(id as usize).and_then(Option::as_mut) else {
+            return;
+        };
+        let body = &mut self.world.bodies[car.body];
+        body.set_position(
+            Pose::from_parts(Vector::new(position[0], position[1], position[2]), Rotation::from_rotation_y(yaw)),
+            true,
+        );
+        body.set_linvel(Vector::ZERO, true);
+        body.set_angvel(Vector::ZERO, true);
+        for w in &mut car.vehicle.wheels {
+            w.spin_rate = 0.0;
+        }
+    }
+
     /// Chassis state (centre of mass, rotation, velocities).
     pub fn chassis(&self, id: CarId) -> Option<ChassisState> {
         let car = self.cars.get(id as usize)?.as_ref()?;
@@ -347,7 +437,7 @@ impl Simulation {
                 let body = &self.world.bodies[car.body];
                 let state = chassis_state(body);
                 car.vehicle.weather = self.weather;
-                let query = Query { world: &self.world, own: car.body };
+                let query = Query { world: &self.world, own: car.body, surfaces: &self.terrain_surfaces };
                 self.scratch.clear();
                 self.scratch.extend_from_slice(car.vehicle.step(SUBSTEP_DT, &car.input, &state, &query));
                 let body = &mut self.world.bodies[car.body];
@@ -466,6 +556,48 @@ mod tests {
         let s = sim.chassis(car).unwrap();
         assert!(s.position.z > 50.0 && s.position.x.abs() < 3.0, "went off line: {:?}", s.position);
         assert!(sim.vehicle(car).unwrap().drivetrain.gear >= 3);
+    }
+
+    #[test]
+    fn a_car_set_moving_rolls_on_without_a_skid() {
+        let (mut sim, car) = sim_with_car();
+        for _ in 0..TICK_RATE {
+            sim.step();
+        }
+        sim.set_car_speed(car, 15.0);
+        let mut worst_slip = 0.0f32;
+        for _ in 0..(TICK_RATE / 2) {
+            sim.set_input(car, DriverInput { throttle: 0.2, ..Default::default() });
+            sim.step();
+            let v = sim.vehicle(car).unwrap();
+            worst_slip = v.wheels.iter().fold(worst_slip, |m, w| m.max(w.slip_ratio.abs()));
+        }
+        let speed = sim.vehicle(car).unwrap().drivetrain.speed;
+        assert!((13.5..16.0).contains(&speed), "speed after half a second: {speed}");
+        assert!(worst_slip < 0.1, "slip ratio {worst_slip}");
+        let s = sim.chassis(car).unwrap();
+        assert!(s.position.x.abs() < 0.3, "drifted sideways: {:?}", s.position);
+    }
+
+    #[test]
+    fn a_placed_car_stands_where_it_was_put() {
+        let (mut sim, car) = sim_with_car();
+        sim.set_input(car, DriverInput { throttle: 1.0, steer: 0.4, ..Default::default() });
+        for _ in 0..(TICK_RATE * 3) {
+            sim.step();
+        }
+        sim.set_input(car, DriverInput::default());
+        let y = sim.chassis(car).unwrap().position.y;
+        sim.place_car(car, [5.0, y + 0.05, 40.0], std::f32::consts::FRAC_PI_2);
+        for _ in 0..TICK_RATE {
+            sim.step();
+        }
+        let s = sim.chassis(car).unwrap();
+        assert!((s.position.x - 5.0).abs() < 0.3 && (s.position.z - 40.0).abs() < 0.3, "moved: {:?}", s.position);
+        // Facing +X: its forward axis (+Z in the car) turned a quarter left.
+        let f = s.rotation.rotate(vehicle::Vec3::new(0.0, 0.0, 1.0));
+        assert!(f.x > 0.95, "facing {f:?}");
+        assert!(sim.vehicle(car).unwrap().drivetrain.speed.abs() < 0.2);
     }
 
     #[test]

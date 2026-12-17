@@ -17,11 +17,31 @@ export interface GizmoState {
   ground: (x: number, z: number) => number;
   selected?: { points: V3[]; halfWidth: number; handles: V3[]; activeHandle?: number };
   hover?: { points: V3[]; halfWidth: number };
+  /** The other roads of the selected run. */
+  run?: { points: V3[]; halfWidth: number }[];
   clashes: { at: V3; headroom: number; deck?: V3[]; halfWidth: number }[];
   /** Polygons on the ground: land cover (painted and being drawn), footprints. */
   outlines: { points: P2[]; closed: boolean; colour: 'cover' | 'building' | 'draft' }[];
   /** A building to mark (hovered for deletion). */
   building?: { outline: P2[]; base: number; height: number };
+  /** Junctions the edits add (splits, junctions on roads): shown until a rebuild makes them real. */
+  junctions?: V3[];
+  /** The race course being edited: its start and gates, in driving order, on the ground. */
+  race?: {
+    stops: {
+      at: V3;
+      heading: number;
+      width: number;
+      kind: 'start' | 'gate' | 'finish';
+      /** A gate's kind (how it looks in the game): an arch, an invisible sector, a pole, cones. */
+      gate?: 'checkpoint' | 'sector' | 'bonus' | 'slalom' | 'pair';
+      /** A slalom gate's passing side, +1 left, -1 right. */
+      side?: number;
+      selected: boolean;
+    }[];
+    /** The roads the course follows, as one path on the ground. */
+    route?: P2[];
+  };
 }
 
 const glow = (name: string, rgb: V3): Material => ({
@@ -45,11 +65,27 @@ const MATERIALS = [
   glow('building', [1.4, 1.0, 0.4]),
   glow('draft', [1.6, 1.6, 0.3]),
   glow('active', [1.8, 1.2, 0.2]),
+  glow('gate', [0.2, 1.3, 1.5]),
 ];
 /** How far above the road a handle's marker floats, in marker sizes (its stem fills the gap). */
 export const MARKER_LIFT = 4;
 
-const M = { select: 0, hover: 1, handle: 2, end: 3, clash: 4, ghost: 5, cover: 6, building: 7, draft: 8, active: 9 };
+const M = {
+  select: 0,
+  hover: 1,
+  handle: 2,
+  end: 3,
+  clash: 4,
+  ghost: 5,
+  cover: 6,
+  building: 7,
+  draft: 8,
+  active: 9,
+  gate: 10,
+};
+
+/** Height of a race gate's posts and bar, metres. */
+const GATE_HEIGHT = 4;
 
 /** An axis-aligned box. */
 function box(m: MeshBuilder, c: V3, hx: number, hy: number, hz: number): void {
@@ -117,6 +153,8 @@ export function gizmoGlb(s: GizmoState): Uint8Array | undefined {
   const meshes = MATERIALS.map(() => new MeshBuilder());
   const px = Math.max(0.05, s.mpp);
   if (s.hover) edges(meshes[M.hover], s.hover.points, s.hover.halfWidth + 2 * px, Math.max(0.2, 2 * px), 0.15 + 2 * px);
+  for (const r of s.run ?? [])
+    edges(meshes[M.select], r.points, r.halfWidth + 3 * px, Math.max(0.3, 3 * px), 0.2 + 3 * px);
   if (s.selected) {
     const sel = s.selected;
     edges(meshes[M.select], sel.points, sel.halfWidth + 3 * px, Math.max(0.3, 3 * px), 0.2 + 3 * px);
@@ -156,6 +194,110 @@ export function gizmoGlb(s: GizmoState): Uint8Array | undefined {
     if (o.colour === 'draft')
       for (const p of o.points)
         box(meshes[M.draft], [p[0], s.ground(p[0], p[1]) + 4 * px, p[1]], 4 * px, 4 * px, 4 * px);
+  }
+  for (const j of s.junctions ?? []) {
+    const size = Math.max(0.5, 6 * px);
+    box(meshes[M.active], [j[0], j[1] + size * 2, j[2]], size, size, size);
+    box(meshes[M.active], [j[0], j[1] + size / 2, j[2]], size * 0.25, size / 2, size * 0.25);
+  }
+  if (s.race) {
+    const t = Math.max(0.15, 2 * px);
+    const stops = s.race.stops;
+    // The route, wide and on the ground.
+    if (s.race.route && s.race.route.length > 1)
+      draped(meshes[M.select], s.race.route, false, t * 3, s.ground, 0.3 + px);
+    // The way between stops, on the ground.
+    for (let k = 1; k < stops.length; k++) {
+      const [a, b] = [stops[k - 1].at, stops[k].at];
+      draped(
+        meshes[M.gate],
+        [
+          [a[0], a[2]],
+          [b[0], b[2]],
+        ],
+        false,
+        t,
+        s.ground,
+        0.4 + px,
+      );
+    }
+    for (const st of stops) {
+      const mat = st.selected ? M.active : st.kind === 'start' ? M.cover : st.kind === 'finish' ? M.handle : M.gate;
+      const [fx, fz] = [Math.sin(st.heading), Math.cos(st.heading)];
+      const [lx, lz] = [fz, -fx];
+      const half = st.width / 2;
+      const [x, y, z] = st.at;
+      if (st.kind === 'start') {
+        // A car-sized block on the start line.
+        box(meshes[mat], [x, y + 0.7, z], 1, 0.7, 1);
+      } else if (st.gate === 'slalom') {
+        // A pole, and its passing side marked on the ground.
+        box(meshes[mat], [x, y + GATE_HEIGHT / 2, z], t * 3, GATE_HEIGHT / 2, t * 3);
+        const sd = st.side ?? 1;
+        ribbon(
+          meshes[mat],
+          [
+            [x, y, z],
+            [x + lx * st.width * sd, y, z + lz * st.width * sd],
+          ],
+          t,
+          0.5,
+        );
+      } else if (st.gate === 'pair') {
+        for (const side of [-1, 1])
+          box(meshes[mat], [x + lx * half * side, y + 0.6, z + lz * half * side], t * 3, 0.6, t * 3);
+      } else if (st.gate === 'sector') {
+        // Invisible in the game: a line on the ground.
+        ribbon(
+          meshes[mat],
+          [
+            [x - lx * half, y, z - lz * half],
+            [x + lx * half, y, z + lz * half],
+          ],
+          t,
+          0.5,
+        );
+      } else {
+        for (const side of [-1, 1])
+          box(
+            meshes[mat],
+            [x + lx * half * side, y + GATE_HEIGHT / 2, z + lz * half * side],
+            t * 2,
+            GATE_HEIGHT / 2,
+            t * 2,
+          );
+        ribbon(
+          meshes[mat],
+          [
+            [x - lx * half, y + GATE_HEIGHT, z - lz * half],
+            [x + lx * half, y + GATE_HEIGHT, z + lz * half],
+          ],
+          t * 2,
+          0,
+        );
+      }
+      // An arrow on the ground: the way through.
+      const len = Math.max(4, Math.min(12, half));
+      ribbon(
+        meshes[mat],
+        [
+          [x, y, z],
+          [x + fx * len, y, z + fz * len],
+        ],
+        t * 1.5,
+        0.5,
+      );
+      for (const side of [-1, 1])
+        ribbon(
+          meshes[mat],
+          [
+            [x + fx * len, y, z + fz * len],
+            [x + fx * (len - 2.5) + lx * 2 * side, y, z + fz * (len - 2.5) + lz * 2 * side],
+          ],
+          t * 1.5,
+          0.5,
+        );
+    }
   }
   if (s.building) {
     const { outline, base, height } = s.building;

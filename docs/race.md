@@ -12,6 +12,8 @@ A race is a timed run through a course's gates, against your personal best. Your
 
 When a race starts, the car is put on the start line and held on its brakes for a 3-second countdown. Then drive through the gates in order. The next gate has a green banner under its arch, and the finish has a chequered one. At each gate the HUD shows your split against your best: green when you're ahead, red when you're behind. At the finish it shows your time and whether it's a new personal best.
 
+`?race=<id>` starts that course as the game opens. `?course=<course JSON>` adds a course (in place of a saved one with the same id) and starts it; the editor's **Race here** uses it, so a course can be raced before it is saved.
+
 Personal bests are kept in the browser's IndexedDB. There is one per world, course and car (the car is identified by a hash of its spec), so a changed car starts a new table.
 
 ## Courses
@@ -20,23 +22,55 @@ Courses are content files in `content/races/<world>/<id>.json`, loaded for the w
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "hill-sprint",
   "name": "Test hill sprint",
   "world": "test",
   "kind": "sprint",
   "laps": 1,
   "start": { "at": [0, 0], "yaw": 0 },
-  "gates": [{ "at": [0, 100], "heading": 0, "width": 20 }]
+  "gates": [
+    { "at": [0, 100], "heading": 0, "width": 20, "kind": "sector" },
+    { "at": [0, 220], "heading": 0, "width": 6, "kind": "slalom", "side": "left" },
+    { "at": [0, 340], "heading": 0, "width": 20 }
+  ],
+  "countdown": 45,
+  "route": ["synthetic:0"],
+  "offRoute": { "seconds": 4, "metres": 30 }
 }
 ```
 
 - `at` is world metres `[x, z]`. `yaw` and `heading` are radians about +Y, where 0 means towards +Z (the game's convention).
 - A gate counts when the car's centre crosses its line forwards, within `width`, in one tick.
 - A `sprint` ends at its last gate. A `circuit` ends each lap back through its first gate (put it on the start line), `laps` times.
-- `parseCourse` checks the file. A course that fails is skipped with a console warning.
+- `parseCourse` checks the file. A course that fails is skipped with a console warning. A version 1 file (no gate kinds, clock or route) still loads: `migrateCourse` brings it to version 2, its gates checkpoints.
 
-The Hollywood courses follow Mulholland Drive and Hollywood Boulevard, with gates every 300 m, laid out from the road graph. Placing gates in the editor is on its backlog.
+### Gate kinds
+
+| `kind`                 | Looks like                                                             | Counts                                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkpoint` (default) | An arch over the road; the finish has a chequered banner               | In order, with a split                                                                                                                |
+| `sector`               | Nothing                                                                | A split where the car crosses it. Never required: passing a later gate first skips it, without a split. The finish can't be a sector. |
+| `bonus`                | An arch with a gold banner                                             | Like a checkpoint; in a countdown race it adds `bonus` seconds to the clock                                                           |
+| `slalom`               | A pole with a flag, blue to pass on its left, red to pass on its right | Only on its `side` of the pole, within `width` metres of it                                                                           |
+| `pair`                 | Two orange cones `width` apart                                         | Between the cones (a narrow gate)                                                                                                     |
+
+The green marker shows the next gate to drive through. It skips sectors, hangs over a slalom pole's passing side, and sits low between a cone pair.
+
+### Countdown races
+
+With `countdown`, the clock starts at that many seconds at the green light and counts down (the HUD shows it in amber, red under 10 s). Bonus gates add their seconds, with a "+5.0 s" notice. When it reaches zero the race is over: "Out of time", and the run never becomes a personal best. Without `countdown`, a race is against the clock as before.
+
+### The route
+
+`route` is the road chain the course follows: road graph edge ids (stable ids, as the editor and the world build use them), in driving order. Each road is driven the way it joins the next. In a race the car is checked against it every tick:
+
+- **Off the route.** More than 2 m beyond the road's edge for `offRoute.seconds` (4 by default), or more than `offRoute.metres` from it at once (30 by default): the car is put back at its last gate (the start line before the first), standing, facing on, with "Off the route: back to the last gate". The clock keeps running. The reset happens in the race system on the tick it is due, so a replay does it on the same tick and still matches.
+- **Wrong way.** Driving against the route faster than 3 m/s for a second shows WRONG WAY until the car turns round.
+
+A course without a route has neither. If the world's roads no longer have one of the route's ids (an edited road), the course still races, without them, and the console says which ids are missing.
+
+The Hollywood courses follow Mulholland Drive and Hollywood Boulevard, with gates every 300 m, laid out from the road graph. Courses are made and changed in the world editor ([editor.md](editor.md#race-courses)): gates line up with the road they stand on, each gate's kind is picked there, the **Route** tool picks the roads (the shortest way between clicks) and **Auto gates** lays gates out along them. **Save course** writes the file in this layout.
 
 ## Ghosts and replays
 
@@ -55,15 +89,20 @@ A replay (`RaceDirector.replay(ghost)`) goes through exactly the same systems as
 
 If a car leaves the course corridor, the terrain streams around it as usual. That run's ghost still draws correctly from its keyframes, but its inputs are no longer guaranteed to replay exactly.
 
+## Backlog
+
+- **Keep a course's route when a road on it is split.** A route stores road ids, and splitting a road in the editor gives its pieces new ids. The course still races, but without the off-route and wrong-way checks until the route is picked again. The editor should remap the route to the new pieces automatically when it splits a road, in driving order, and the same for a junction added on a route road.
+
 ## Where things are
 
-| File                           | What                                                                        |
-| ------------------------------ | --------------------------------------------------------------------------- |
-| `apps/game/src/race/course.ts` | Course schema, validation, gate crossing                                    |
-| `race.ts`                      | Race rules: countdown, splits, laps, times in ticks                         |
-| `ghost.ts`                     | Recorder, wire encoding, keyframe interpolation                             |
-| `run.ts`                       | One attempt: rules plus recording, or a replay                              |
-| `director.ts`                  | Starts and stops attempts, keeps personal bests, owns the gates and ghost   |
-| `systems.ts`                   | ECS systems: race input (Input), race step (PostSimulation), ghost (Render) |
-| `race-hud.ts`, `race-scene.ts` | HUD readout and DOM view; gate arches and the ghost model                   |
-| `ghost-store.ts`               | IndexedDB store for personal bests (in-memory fallback)                     |
+| File                                  | What                                                                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/world-import/src/course.ts` | Course schema, validation, gate crossing, the file layout (shared with the editor; `apps/game/src/race/course.ts` re-exports it) |
+| `packages/world-import/src/route.ts`  | Routes on the road graph: the path in driving order, shortest way between roads, auto gates (shared with the editor)             |
+| `race.ts`                             | Race rules: start lights, splits, sectors, laps, the countdown clock and bonus time, off-route resets and wrong way, in ticks    |
+| `ghost.ts`                            | Recorder, wire encoding, keyframe interpolation                                                                                  |
+| `run.ts`                              | One attempt: rules plus recording, or a replay                                                                                   |
+| `director.ts`                         | Starts and stops attempts, keeps personal bests, owns the gates and ghost                                                        |
+| `systems.ts`                          | ECS systems: race input (Input), race step (PostSimulation), ghost (Render)                                                      |
+| `race-hud.ts`, `race-scene.ts`        | HUD readout and DOM view; gate arches and the ghost model                                                                        |
+| `ghost-store.ts`                      | IndexedDB store for personal bests (in-memory fallback)                                                                          |

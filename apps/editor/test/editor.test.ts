@@ -2,7 +2,9 @@ import { describe, expect, test } from 'vite-plus/test';
 import {
   CLEARANCE,
   HEIGHT_RES,
+  parseCourse,
   RoadNetwork,
+  stringifyCourse,
   type GraphFile,
   type OverviewIndex,
   type TileData,
@@ -10,6 +12,7 @@ import {
 } from '@meridian/world-import/browser';
 import { selectLod } from '@meridian/world-render';
 import { EditStore } from '../src/edits.ts';
+import { CourseStore } from '../src/races.ts';
 import { insertIndex, nearestOnPolyline, pointInPolygon, steepestGrade } from '../src/geometry.ts';
 import { editedHeights } from '../src/profile.ts';
 import { centrelineOf, EditorSession } from '../src/session.ts';
@@ -180,6 +183,64 @@ describe('editor session', () => {
     expect(s.edits.list).toHaveLength(1);
     s.edits.undo();
     expect(s.clashes).toHaveLength(1);
+  });
+
+  test('a short freeway bridge is fixed with one profile across its run', () => {
+    const fwy = { roadClass: 'motorway' as const, lanesForward: 3, lanesBackward: 0 };
+    const g = {
+      schemaVersion: 4,
+      junctions: [],
+      edges: [
+        edge('street', [
+          [-100, 0, 0],
+          [100, 0, 0],
+        ]),
+        edge(
+          'south',
+          [
+            [0, 0, -400],
+            [0, 0, -20],
+          ],
+          { ...fwy, from: 'a', to: 'b' },
+        ),
+        edge(
+          'deck',
+          [
+            [0, 0, -20],
+            [0, 0, 20],
+          ],
+          { ...fwy, from: 'b', to: 'c', bridge: true, layer: 1 },
+        ),
+        edge(
+          'north',
+          [
+            [0, 0, 20],
+            [0, 0, 400],
+          ],
+          { ...fwy, from: 'c', to: 'd' },
+        ),
+      ],
+    } as unknown as GraphFile;
+    const s = new EditorSession(g, new EditStore());
+    expect(s.clashes.map((c) => c.upper)).toEqual(['deck']);
+    const id = s.fixClash(s.clashes[0]);
+    expect(id).toBe('run-1');
+    expect(s.run!.map((r) => r.id)).toEqual(['south', 'deck', 'north']);
+    expect(s.clashes).toEqual([]);
+    expect([...s.edited].sort()).toEqual(['deck', 'north', 'south']);
+    // The approaches rise on embankments (graded roads), within the motorway grade.
+    const south = s.network.edge('south')!;
+    expect(south.graded).toBe(true);
+    for (let k = 1; k < south.points.length; k++) {
+      const ds = south.stations[k] - south.stations[k - 1];
+      if (ds > 0.5) expect(Math.abs(south.points[k][1] - south.points[k - 1][1]) / ds).toBeLessThan(0.061);
+    }
+    const p = s.profile()!;
+    expect(p.length).toBeCloseTo(800, 0);
+    // Alone, the deck shows its slice of the run's profile.
+    s.select('deck');
+    expect(s.profile()!.control.length).toBeGreaterThan(1);
+    expect(s.roadsNear(0, 1)).toEqual(['deck', 'street']);
   });
 
   test('handles: ends stay on their junctions; insert, move and delete in between', () => {
@@ -529,5 +590,147 @@ describe('frustum', () => {
     const back: [number, number, number] = [c.position[0] * 3, 0, c.position[2] * 3];
     expect(c.boxVisible([back[0] - 5, -5, back[2] - 5], [back[0] + 5, 5, back[2] + 5])).toBe(false);
     expect(c.boxVisible([5000, -5, -5], [5010, 5, 5])).toBe(false);
+  });
+});
+
+describe('race courses', () => {
+  // A road along x (drawn westwards, to show gates follow the way driven, not the drawing).
+  const roadAt = (_x: number, z: number) =>
+    Math.abs(z) < 10 ? { dir: [-1, 0] as [number, number], width: 8 } : undefined;
+
+  test('gates line up with the road, the way driven; start faces the first gate', () => {
+    const s = new CourseStore('w', [], roadAt);
+    const c = s.create('Harbour Run');
+    expect(c.id).toBe('harbour-run');
+    s.setStart([0, 0]);
+    s.addGate([100, 2]);
+    s.addGate([200, 0]);
+    const course = s.checked();
+    expect(course.start.at).toEqual([0, 0]);
+    // Heading pi/2 is +x: towards the gates.
+    expect(course.start.yaw).toBeCloseTo(Math.PI / 2, 3);
+    expect(course.gates.map((g) => g.heading)).toEqual([1.5708, 1.5708]);
+    expect(course.gates[0].width).toBe(14);
+    // Off the road: towards the next stop, default width.
+    s.selected = 0;
+    s.addGate([150, 60]);
+    expect(s.course!.gates.map((g) => g.at)).toEqual([
+      [100, 2],
+      [150, 60],
+      [200, 0],
+    ]);
+    expect(s.course!.gates[1].width).toBe(24);
+    expect(s.selected).toBe(1);
+  });
+
+  test('move, turn, widen, delete, undo; pick finds the nearest stop', () => {
+    const s = new CourseStore('w', [], roadAt);
+    s.create('Loop');
+    s.setStart([0, 0]);
+    s.addGate([100, 0]);
+    s.addGate([200, 0]);
+    s.addGate([300, 0]);
+    s.move(1, [210, 3]);
+    expect(s.course!.gates[1].at).toEqual([210, 3]);
+    s.turn(1, Math.PI);
+    expect(s.course!.gates[1].heading).toBeCloseTo(-Math.PI / 2, 3);
+    s.widen(1, -20);
+    expect(s.course!.gates[1].width).toBe(4);
+    s.deleteGate(2);
+    expect(s.course!.gates).toHaveLength(2);
+    s.undo();
+    expect(s.course!.gates).toHaveLength(3);
+    s.redo();
+    expect(s.course!.gates).toHaveLength(2);
+    expect(s.pick(1, 1, 5)).toBe(-1);
+    expect(s.pick(208, 2, 5)).toBe(1);
+    expect(s.pick(500, 0, 5)).toBeUndefined();
+    s.setInfo({ kind: 'circuit', laps: 3 });
+    expect(() => s.checked()).toThrow(/at least 3 gates/);
+    s.undo();
+    expect(s.checked().kind).toBe('sprint');
+  });
+
+  test('saved courses round-trip in the content layout and stay in the list', () => {
+    const s = new CourseStore('w', [], roadAt);
+    s.create('Sprint');
+    s.setStart([0, 0]);
+    s.addGate([50, 0]);
+    expect(s.dirty).toBe(true);
+    const text = stringifyCourse(s.checked());
+    expect(text).toContain('"at": [50, 0]');
+    expect(parseCourse(JSON.parse(text))).toEqual(s.checked());
+    s.saved();
+    expect(s.dirty).toBe(false);
+    expect(s.courses.map((c) => c.id)).toEqual(['sprint']);
+    s.open('sprint');
+    expect(s.course).toEqual(s.courses[0]);
+    expect(s.course).not.toBe(s.courses[0]);
+  });
+  test('gate kinds bring what they need; the countdown comes and goes', () => {
+    const s = new CourseStore('w', [], roadAt);
+    s.create('Kinds');
+    s.setStart([0, 0]);
+    s.addGate([100, 0]);
+    s.addGate([200, 0]);
+    s.setKind(0, 'bonus');
+    expect(s.course!.gates[0]).toMatchObject({ kind: 'bonus', bonus: 5, width: 14 });
+    s.setGate(0, { bonus: 7.5 });
+    s.setKind(0, 'slalom');
+    expect(s.course!.gates[0]).toMatchObject({ kind: 'slalom', side: 'left', width: 6 });
+    expect(s.course!.gates[0].bonus).toBeUndefined();
+    s.setGate(0, { side: 'right' });
+    s.setKind(0, 'checkpoint');
+    expect(s.course!.gates[0]).toEqual({ at: [100, 0], heading: 1.5708, width: 14 });
+    s.setInfo({ countdown: 45 });
+    expect(s.checked().countdown).toBe(45);
+    s.setInfo({ countdown: undefined });
+    expect('countdown' in s.course!).toBe(false);
+    s.setKind(1, 'sector');
+    expect(() => s.checked()).toThrow(/finish gate/);
+  });
+
+  test('a route picked road by road (the shortest way between picks), then gates along it', () => {
+    const edge = (id: string, from: string, to: string, x0: number, x1: number, z0 = 0, z1 = 0) => ({
+      id,
+      roadClass: 'residential',
+      lanesForward: 1,
+      lanesBackward: 1,
+      laneWidth: 3.5,
+      bridge: false,
+      tunnel: false,
+      layer: 0,
+      from,
+      to,
+      points: [
+        [x0, 0, z0],
+        [x1, 0, z1],
+      ] as [number, number, number][],
+    });
+    const network = new RoadNetwork([
+      edge('a', 'A', 'B', 0, 300),
+      edge('b', 'B', 'C', 300, 600),
+      edge('c', 'C', 'D', 600, 900),
+      edge('side', 'B', 'S', 300, 300, 0, 200),
+    ]);
+    const s = new CourseStore('w', [], roadAt, () => network);
+    s.create('Route');
+    expect(s.addToRoute('a')).toBe(true);
+    // Not joined to a's end: the shortest way (b) comes with it.
+    expect(s.addToRoute('c')).toBe(true);
+    expect(s.course!.route).toEqual(['a', 'b', 'c']);
+    expect(s.routePath()!.length).toBeCloseTo(900, 3);
+    s.undoRouteStep();
+    expect(s.course!.route).toEqual(['a', 'b']);
+    s.addToRoute('c');
+    expect(s.autoGates({ every: 400 })).toBe(true);
+    const c = s.checked();
+    expect(c.kind).toBe('sprint');
+    expect(c.gates.length).toBeGreaterThanOrEqual(3);
+    expect(c.gates[c.gates.length - 1].at[0]).toBeGreaterThan(880);
+    s.undo();
+    expect(s.course!.gates).toEqual([]);
+    s.clearRoute();
+    expect(s.course!.route).toBeUndefined();
   });
 });

@@ -19,12 +19,14 @@ pub enum Surface {
     Snow = 7,
     Ice = 8,
     Kerb = 9,
+    /// Forest floor: soil under leaves and needles, softer and looser than packed dirt.
+    ForestFloor = 10,
 }
 
 impl Surface {
     pub fn from_id(id: u8) -> Surface {
         use Surface::*;
-        [Asphalt, Concrete, Cobbles, Gravel, Dirt, Grass, Sand, Snow, Ice, Kerb]
+        [Asphalt, Concrete, Cobbles, Gravel, Dirt, Grass, Sand, Snow, Ice, Kerb, ForestFloor]
             .get(id as usize)
             .copied()
             .unwrap_or(Asphalt)
@@ -43,6 +45,7 @@ impl Surface {
             Gravel => (0.65, 0.030, 0.10, 0.55),
             Dirt => (0.60, 0.035, 0.35, 0.55),
             Grass => (0.50, 0.050, 0.35, 0.50),
+            ForestFloor => (0.55, 0.060, 0.40, 0.50),
             Sand => (0.45, 0.120, 0.00, 0.45),
             Snow => (0.35, 0.040, 0.00, 0.50),
             Ice => (0.12, 0.010, 0.00, 0.80),

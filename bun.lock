@@ -35,6 +35,7 @@
         "@meridian/perf": "workspace:*",
         "@meridian/physics": "workspace:*",
         "@meridian/render": "workspace:*",
+        "@meridian/traffic": "workspace:*",
         "@meridian/world-import": "workspace:*",
         "@meridian/world-render": "workspace:*",
       },
@@ -109,6 +110,18 @@
         "typescript": "^5.9.0",
       },
     },
+    "packages/traffic": {
+      "name": "@meridian/traffic",
+      "version": "0.1.0",
+      "dependencies": {
+        "@meridian/world-import": "workspace:*",
+      },
+      "devDependencies": {
+        "@meridian/perf": "workspace:*",
+        "@types/node": "^22.10.0",
+        "typescript": "^5.9.0",
+      },
+    },
     "packages/world-import": {
       "name": "@meridian/world-import",
       "version": "0.1.0",
@@ -175,6 +188,8 @@
     "@meridian/render": ["@meridian/render@workspace:packages/render"],
 
     "@meridian/sandbox": ["@meridian/sandbox@workspace:apps/sandbox"],
+
+    "@meridian/traffic": ["@meridian/traffic@workspace:packages/traffic"],
 
     "@meridian/world-import": ["@meridian/world-import@workspace:packages/world-import"],
 

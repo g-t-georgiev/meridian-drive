@@ -3,6 +3,10 @@
 // simulation time and checks that the car drives forward on the streamed terrain, frames
 // render and nothing logs an error. Then opens it again on the phone tier (`quality=low`) and
 // checks the tier's settings and its draw-call budget, and that the touch controls show.
+// Last, the draw-call budgets on a dense city: the imported world in `data/world/<area>/`
+// (`SMOKE_DENSE_WORLD=<area>`, default hollywood; CI fetches it from the world release and
+// requires it; skipped locally when it isn't there), on the low and medium tiers with traffic.
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build, preview } from 'vite-plus';
@@ -26,13 +30,64 @@ const browser = await chromium.launch({
         '--ignore-gpu-blocklist',
       ],
 });
+/**
+ * The draw-call budgets in a dense city, on the low and medium tiers with traffic: the most
+ * draw calls over a second of frames once the terrain around the car has loaded (a frame that
+ * re-renders every shadow cascade draws the most).
+ */
+async function denseWorld(browser: Awaited<ReturnType<typeof chromium.launch>>, url: string, errors: string[]) {
+  const area = process.env.SMOKE_DENSE_WORLD || 'hollywood';
+  const manifest = fileURLToPath(new URL(`../../../data/world/${area}/manifest.json`, import.meta.url));
+  if (!existsSync(manifest)) {
+    if (process.env.SMOKE_DENSE_WORLD) throw new Error(`no world data at ${manifest}`);
+    console.log(`dense world: skipped (no data/world/${area}; CI fetches it)`);
+    return;
+  }
+  for (const tier of ['low', 'medium'] as const) {
+    const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`${url}?world=${area}&offscreen&quality=${tier}`, { waitUntil: 'commit', timeout: 120_000 });
+    await page.waitForFunction(
+      () =>
+        window.__error ||
+        (window.__game &&
+          window.__frames > 5 &&
+          window.__game.terrain.stats.pending === 0 &&
+          window.__game.terrain.stats.full >= 9),
+      null,
+      { timeout: 240_000 },
+    );
+    const error = await page.evaluate(() => window.__error);
+    if (error) throw new Error(`${area} failed to start on ${tier}: ${error}`);
+    const seen = await page.evaluate(async () => {
+      const game = window.__game!;
+      let most = 0;
+      const until = window.__frames + 30;
+      while (window.__frames < until) {
+        most = Math.max(most, game.renderer!.stats.drawCalls);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return { most, traffic: game.traffic?.traffic.cars.length ?? 0, tiles: game.terrain.stats.loaded };
+    });
+    const budget = PERF_BUDGETS[tier].drawCalls;
+    console.log(
+      `${area} ${tier}: draw calls up to ${seen.most} (budget ${budget}), ${seen.traffic} traffic cars, ${seen.tiles} tiles`,
+    );
+    if (seen.most > budget) throw new Error(`${area} on ${tier}: ${seen.most} draw calls, over the budget's ${budget}`);
+    await page.close();
+  }
+  if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
+}
+
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors: string[] = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${url}?world=test&offscreen`);
+  // The player's own drive, on an empty road (traffic is checked on the low tier below).
+  await page.goto(`${url}?world=test&offscreen&traffic=off`);
   await page.waitForFunction(() => (window.__game && window.__frames > 2) || window.__error, null, { timeout: 90_000 });
   const error = await page.evaluate(() => window.__error);
   if (error) throw new Error(`the game failed to start: ${error}`);
@@ -82,17 +137,21 @@ try {
     drawCalls: window.__game!.renderer!.stats.drawCalls,
     far: window.__game!.terrain.far,
     touchButtons: document.querySelectorAll('.touch button').length,
+    traffic: window.__game!.traffic?.traffic.cars.length ?? 0,
   }));
   console.log(
     `low tier: msaa ${low.samples}, draw calls ${low.drawCalls} (budget ${PERF_BUDGETS.low.drawCalls}), ` +
-      `terrain far ${low.far}, touch buttons ${low.touchButtons}`,
+      `terrain far ${low.far}, touch buttons ${low.touchButtons}, traffic cars ${low.traffic}`,
   );
   if (low.error) throw new Error(`the low tier failed to start: ${low.error}`);
   if (low.samples !== 1 || low.far !== 2) throw new Error('the low tier settings were not applied');
   if (low.drawCalls > PERF_BUDGETS.low.drawCalls)
     throw new Error(`${low.drawCalls} draw calls, over the low tier's ${PERF_BUDGETS.low.drawCalls}`);
   if (low.touchButtons < 5) throw new Error('the touch controls are missing on the low tier');
+  if (low.traffic < 5) throw new Error(`expected traffic on the low tier, got ${low.traffic} cars`);
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
+  await phone.close();
+  await denseWorld(browser, url, errors);
 } catch (e) {
   failed = true;
   console.error(e);

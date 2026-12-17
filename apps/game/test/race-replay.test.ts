@@ -38,9 +38,23 @@ class RoadDriver {
   }
 }
 
-async function newGame(physics: PhysicsModule): Promise<{ game: Game; driver: RoadDriver }> {
-  const driver = new RoadDriver();
-  const course = parseCourse(testCourse);
+/** Leaves the road to the right until the race puts it back, then drives like `RoadDriver`. */
+class DetourDriver extends RoadDriver {
+  override sample(): DriverInput {
+    const race = this.game?.race?.run?.race;
+    if (race?.phase === 'running' && race.resets === 0) {
+      this.input = { throttle: 0.6, brake: 0, steer: -0.5, handbrake: 0, shift: 0 };
+      return this.input;
+    }
+    return super.sample();
+  }
+}
+
+async function newGame(
+  physics: PhysicsModule,
+  driver = new RoadDriver(),
+  course = parseCourse(testCourse),
+): Promise<{ game: Game; driver: RoadDriver }> {
   const game = await Game.create({
     physics,
     world: new SyntheticWorld(),
@@ -86,5 +100,23 @@ describe.skipIf(!hasWasm)('race replay (WASM)', () => {
     await other.game.race!.replay(ghost);
     const third = await finish(other.game);
     expect(third.hash).toBe(ghost.hash);
+  }, 120_000);
+
+  test('leaving the route puts the car back at its last gate, and the run still replays', async () => {
+    const physics = await loadPhysics({ wasm: readFileSync(wasmUrl) });
+    const course = parseCourse({ ...testCourse, offRoute: { seconds: 1, metres: 10 } });
+    expect(course.route).toEqual(['synthetic:0']);
+    const { game } = await newGame(physics, new DetourDriver(), course);
+    await game.race!.start();
+    const ghost = await finish(game);
+    const race = game.race!.run!.race;
+    expect(race.resets).toBe(1);
+    expect(race.splits.length).toBe(3);
+
+    const other = await newGame(physics, new RoadDriver(), course);
+    await other.game.race!.replay(ghost);
+    const again = await finish(other.game);
+    expect(other.game.race!.run!.race.resets).toBe(1);
+    expect(again.hash).toBe(ghost.hash);
   }, 120_000);
 });

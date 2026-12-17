@@ -81,8 +81,10 @@ describe('sound banks', () => {
   test('a version 1 bank migrates and mixes exactly as version 1 did', () => {
     const migrated = parseSoundBank(v1Car);
     expect(migrated.schemaVersion).toBe(2);
-    // The shipped bank is the migrated one plus race sounds.
-    const { events: _events, $schema: _s, description: _d, ...shipped } = bank;
+    // The shipped bank is the migrated one plus race sounds, and rumble on surfaces added
+    // since version 1 (the forest floor).
+    const { events: _events, $schema: _s, description: _d, ...shipped } = structuredClone(bank);
+    delete shipped.signals?.roughness?.surfaces.forest;
     const { description: _d1, ...plain } = migrated;
     expect(plain).toEqual(shipped);
     // v1-car-mix.json: what the version 1 mixer gave for 105 car states.

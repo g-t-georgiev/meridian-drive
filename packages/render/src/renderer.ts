@@ -34,6 +34,7 @@ import {
   buildBatches,
   CULL_VIEWS,
   DRAW_LISTS,
+  frustumPlanes,
   INSTANCE_FLOATS,
   transformSphere,
 } from './culling.ts';
@@ -111,6 +112,14 @@ export interface DrawItem {
   matrices: Mat4[];
   /** Drawn into reflection-probe captures (leave moving objects out). Default true. */
   inProbes?: boolean;
+  /** Drawn into the shadow cascades: false for see-through things (a ghost car). Default true. */
+  castShadow?: boolean;
+  /**
+   * Materials drawn in place of the model's own (by the model's material object), for their
+   * factors: colour, metal, roughness, clearcoat, emission. Textures stay the model's. Copies
+   * of one model repainted this way still draw as one instanced batch per primitive.
+   */
+  materials?: ReadonlyMap<Material, Material>;
 }
 
 // Camera, sun and sky (60 floats), 4 cascade matrices and 4 shadow vec4s, viewport, clusters, ibl.
@@ -154,6 +163,12 @@ export class Renderer {
   cullViews: Mat4[] = [];
   /** Instance indices per batch, this frame. */
   batchInstances: number[][] = [];
+  /**
+   * Per culled view (camera, cascades), which batches have an instance that can be in it: the
+   * CPU's coarse pass before the GPU's. A batch none of whose instances can be seen in a view
+   * isn't drawn there at all (its indirect draw would draw nothing).
+   */
+  batchInView: Uint8Array[] = [];
   readonly shadows: ShadowMaps;
   readonly clustered: ClusteredLights;
   /** Point and spot lights for the next frame, in world space. */
@@ -601,8 +616,10 @@ export class Renderer {
    */
   private prepareInstances(camera: Camera, items: DrawItem[]): void {
     const prims: GpuPrimitive[] = [];
+    const materials: Material[] = [];
     const worlds: Mat4[] = [];
     const inProbes: boolean[] = [];
+    const casts: boolean[] = [];
     for (const item of items) {
       const nodes = item.model.asset.nodes;
       for (let ni = 0; ni < nodes.length; ni++) {
@@ -611,8 +628,10 @@ export class Renderer {
         if (mesh === undefined || !world) continue;
         for (const prim of item.model.meshes[mesh]) {
           prims.push(prim);
+          materials.push(item.materials?.get(prim.material) ?? prim.material);
           worlds.push(world);
           inProbes.push(item.inProbes ?? true);
+          casts.push(item.castShadow ?? true);
         }
       }
     }
@@ -630,7 +649,7 @@ export class Renderer {
       const world = relativeModel(this.relativeWorld, worlds[i], this.origin);
       const [center, radius] = transformSphere(world, ...prims[i].sphere);
       this.spheres.push({ center, radius });
-      this.writeInstance(i, world, prims[i].material, center, radius, batchOf[i]);
+      this.writeInstance(i, world, materials[i], center, radius, batchOf[i], casts[i]);
     }
     // Probe captures draw every instance that's in probes, batch by batch (no culling).
     const capture: number[] = [];
@@ -649,9 +668,17 @@ export class Renderer {
     this.cullViews = Array.from({ length: CULL_VIEWS }, (_, v) =>
       v === 0 ? cameraViewProj : (this.shadows.relative[v - 1] ?? cameraViewProj),
     );
-    // Without GPU culling the lists hold every instance and the args their full counts.
-    const all = this.gpuCulling ? undefined : new Uint32Array(batches.flatMap((b) => b.instances));
+    // Without GPU culling the lists hold every instance (the cascades every shadow caster).
+    const all = this.gpuCulling
+      ? undefined
+      : {
+          every: new Uint32Array(batches.flatMap((b) => b.instances)),
+          casters: batches.map((b) => b.instances.filter((i) => casts[i])),
+        };
     this.culler.prepare(this.instanceData, count, inputs, new Uint32Array(capture), this.cullViews, all);
+    this.batchInView = this.cullViews.map((m, v) =>
+      batchesInView(frustumPlanes(m), this.spheres, batches, v > 0 ? casts : undefined),
+    );
   }
 
   /** GPU visible counts (summed over batches) of the last frame's views: camera, cascades. */
@@ -671,6 +698,7 @@ export class Renderer {
   private drawBatches(pass: GPURenderPassEncoder, view: number): void {
     this.batches.forEach(({ prim, captureCount }, b) => {
       if (view === CAPTURE_VIEW && !captureCount) return;
+      if (view !== CAPTURE_VIEW && this.gpuCulling && !this.batchInView[view]?.[b]) return;
       pass.setBindGroup(1, this.culler.drawGroup, [this.culler.batchOffset(view, b)]);
       pass.setBindGroup(2, prim.materialGroup);
       pass.setVertexBuffer(0, prim.position);
@@ -688,6 +716,7 @@ export class Renderer {
   private drawCasters(pass: GPURenderPassEncoder, cascade: number): void {
     const view = cascade + 1;
     this.batches.forEach(({ prim }, b) => {
+      if (this.gpuCulling && !this.batchInView[view]?.[b]) return;
       pass.setBindGroup(1, this.culler.drawGroup, [this.culler.batchOffset(view, b)]);
       pass.setVertexBuffer(0, prim.position);
       pass.setIndexBuffer(prim.index, prim.indexFormat);
@@ -748,7 +777,15 @@ export class Renderer {
     f.set([probes ? 1 : 0, this.debugProbes && !capture ? 1 : 0, capture ? 1 : 0, 0], 148);
   }
 
-  private writeInstance(i: number, world: Mat4, m: Material, center: Vec3, radius: number, batch: number): void {
+  private writeInstance(
+    i: number,
+    world: Mat4,
+    m: Material,
+    center: Vec3,
+    radius: number,
+    batch: number,
+    castShadow: boolean,
+  ): void {
     const o = i * INSTANCE_FLOATS;
     const d = this.instanceData;
     d.set(world, o);
@@ -761,7 +798,8 @@ export class Renderer {
     // z: how see-through (1 - opacity), so instances written before it existed stay opaque.
     d.set([m.normalScale ?? 1, m.occlusionStrength ?? 1, 1 - Math.min(1, Math.max(0, m.opacity ?? 1)), 0], o + 44);
     d.set([center[0], center[1], center[2], radius], o + 48);
-    new Uint32Array(d.buffer, (o + 52) * 4, 4).set([batch, 0, 0, 0]);
+    // y: 1 = casts no shadow (the cull pass leaves it out of the cascades).
+    new Uint32Array(d.buffer, (o + 52) * 4, 4).set([batch, castShadow ? 0 : 1, 0, 0]);
   }
 
   destroy(): void {
@@ -775,4 +813,30 @@ export class Renderer {
     this.frameBuffer.destroy();
     this.culler.destroy();
   }
+}
+
+/**
+ * Per batch, 1 when one of its instances may be in the frustum (for a shadow cascade, one that
+ * casts a shadow). The test is the GPU cull's, with a little slack so a sphere the GPU's
+ * single-precision test keeps is never dropped here.
+ */
+export function batchesInView(
+  planes: readonly [number, number, number, number][],
+  spheres: readonly { center: Vec3; radius: number }[],
+  batches: readonly { instances: readonly number[] }[],
+  casts?: readonly boolean[],
+): Uint8Array {
+  const out = new Uint8Array(batches.length);
+  batches.forEach((b, k) => {
+    for (const i of b.instances) {
+      if (casts && !casts[i]) continue;
+      const { center, radius } = spheres[i];
+      const r = radius * 1.001 + 0.01;
+      if (planes.every((p) => p[0] * center[0] + p[1] * center[1] + p[2] * center[2] + p[3] >= -r)) {
+        out[k] = 1;
+        return;
+      }
+    }
+  });
+  return out;
 }

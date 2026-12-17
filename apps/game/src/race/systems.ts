@@ -24,6 +24,7 @@ import {
 } from '../components.ts';
 import type { InputSource } from '../input.ts';
 import { ghostPose } from './ghost.ts';
+import { markerPlace } from './race-scene.ts';
 import { raceReadout } from './race-hud.ts';
 
 export class RaceInputSystem extends System {
@@ -97,15 +98,16 @@ export class GhostRenderSystem extends System {
         scene.add(director.ghost);
       } else scene.delete(director.ghost);
     }
-    // The next gate's glowing banner.
+    // The next shown gate's glowing banner (sector gates are invisible: the one after).
     if (director.marker && director.course) {
-      const next = run?.recording ? run.race.next : undefined;
+      const next = run?.recording ? run.race.nextShown : undefined;
       const gate = next && director.course.gates[next.gate];
       if (gate) {
-        const ground = gate.at;
-        const y = Math.max(...[-1, 1].map((s) => groundAt(director, gate, s)));
+        const place = markerPlace(gate);
+        const y = Math.max(...[-1, 1].map((s) => groundAt(director, { ...gate, ...place }, s))) + place.lift;
         const yaw = gate.heading;
-        fromTRS(this.root, [ground[0], y, ground[1]], [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], [1, 1, 1]);
+        const scale = place.width / director.markerWidth;
+        fromTRS(this.root, [place.at[0], y, place.at[1]], [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], [scale, 1, 1]);
         worldMatrices(director.marker.model.asset, this.root, director.marker.matrices);
         scene.add(director.marker);
       } else scene.delete(director.marker);

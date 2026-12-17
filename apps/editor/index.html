@@ -70,6 +70,13 @@
       button:disabled {
         opacity: 0.45;
       }
+      #gates li {
+        cursor: pointer;
+      }
+      #gates li.on {
+        color: #ffb347;
+        font-weight: 600;
+      }
       button.on {
         background: #3d8bfd;
         border-color: #3d8bfd;
@@ -146,6 +153,8 @@
         <h2>Tools</h2>
         <div class="row">
           <button data-tool="select" title="S">Select road</button>
+          <button data-tool="split" title="C">Split road</button>
+          <button data-tool="junction" title="J">Junction</button>
           <button data-tool="landcover" title="L">Land cover</button>
           <button data-tool="addBuilding" title="B">Add building</button>
           <button data-tool="deleteBuilding" title="X">Delete building</button>
@@ -168,6 +177,62 @@
         <h2>Edits</h2>
         <ol id="edits"></ol>
         <div id="report"></div>
+        <h2>Race</h2>
+        <div class="row">
+          <select id="course" title="This world's race courses"></select>
+          <button id="course-new">New</button>
+        </div>
+        <div class="row" id="course-info">
+          <input id="course-name" title="Name" style="width: 150px" />
+          <select id="course-kind" title="Sprint: ends at the last gate; circuit: laps back through the first">
+            <option value="sprint">sprint</option>
+            <option value="circuit">circuit</option>
+          </select>
+          <label>laps <input id="course-laps" type="number" min="1" max="99" value="1" style="width: 44px" /></label>
+          <label title="A countdown race: seconds on the clock at the green light (empty: a race against the clock)"
+            >clock
+            <input id="course-countdown" type="number" min="0" step="5" placeholder="off" style="width: 52px" />
+            s</label
+          >
+        </div>
+        <div class="row">
+          <button data-tool="route" title="O">Route</button>
+          <button id="route-back" title="Take the last road off the route">Back</button>
+          <button id="route-clear">Clear route</button>
+          <span id="route-info"></span>
+        </div>
+        <div class="row">
+          <label
+            >gate every
+            <input id="auto-every" type="number" value="400" min="100" step="50" style="width: 56px" /> m</label
+          >
+          <button id="auto-gates" title="Lay the start and gates out along the route (replaces the gates)">
+            Auto gates
+          </button>
+        </div>
+        <div class="row">
+          <button data-tool="gate" title="G">Gates</button>
+          <button data-tool="start" title="T">Start</button>
+          <button id="course-save">Save course</button>
+          <button id="race-here" title="Open the game on this course (saved or not)">Race here</button>
+        </div>
+        <div class="row" id="gate-edit">
+          <select id="gate-kind" title="How the selected gate looks and counts">
+            <option value="checkpoint">checkpoint (arch)</option>
+            <option value="sector">sector (invisible split)</option>
+            <option value="bonus">time bonus</option>
+            <option value="slalom">slalom pole</option>
+            <option value="pair">cone pair</option>
+          </select>
+          <label id="gate-bonus-label"
+            >+<input id="gate-bonus" type="number" min="0.5" step="0.5" style="width: 44px" /> s</label
+          >
+          <select id="gate-side" title="The side of the pole to pass on">
+            <option value="left">pass left</option>
+            <option value="right">pass right</option>
+          </select>
+        </div>
+        <ol id="gates"></ol>
       </aside>
     </div>
     <div id="status"></div>

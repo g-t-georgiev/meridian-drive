@@ -11,7 +11,7 @@ import {
 } from '../src/race/ghost.ts';
 import { MemoryGhostStore, bestKey } from '../src/race/ghost-store.ts';
 import { raceReadout } from '../src/race/race-hud.ts';
-import { formatDelta, formatTime, Race } from '../src/race/race.ts';
+import { formatDelta, formatTime, Race, type RaceEvent } from '../src/race/race.ts';
 import { RaceRun } from '../src/race/run.ts';
 import testCourse from '../../../content/races/test/hill-sprint.json' with { type: 'json' };
 import mulholland from '../../../content/races/hollywood/mulholland-sprint.json' with { type: 'json' };
@@ -40,7 +40,7 @@ describe('courses', () => {
 
   test('bad courses are refused with what is wrong', () => {
     const ok = { ...straight() } as Record<string, unknown>;
-    expect(() => parseCourse({ ...ok, schemaVersion: 2 })).toThrow(/schemaVersion 2/);
+    expect(() => parseCourse({ ...ok, schemaVersion: 3 })).toThrow(/schemaVersion 3/);
     expect(() => parseCourse({ ...ok, id: 'Bad Id' })).toThrow(/id/);
     expect(() => parseCourse({ ...ok, kind: 'loop' })).toThrow(/kind/);
     expect(() => parseCourse({ ...ok, gates: [{ at: [0, 1], heading: 0, width: -1 }] })).toThrow(/gate 0/);
@@ -113,6 +113,97 @@ describe('race rules', () => {
     for (let t = 0; t < 4; t++) cross(0);
     expect(cross(10).map((e) => e.kind)).toEqual(['gate', 'lap']);
     expect(race.laps).toEqual([30]);
+  });
+
+  /** The straight course with some gates made other kinds, and extra course fields. */
+  const kinds = (gates: Partial<Course['gates'][number]>[], extra: Partial<Course> = {}): Course =>
+    parseCourse({
+      ...straight(),
+      gates: straight().gates.map((g, i) => ({ ...g, ...gates[i] })),
+      ...extra,
+    });
+  /** Ticks through the start lights without moving. */
+  const lights = (race: Race) => {
+    for (let t = 0; t < race.countdownTicks; t++) race.step([0, 0], [0, 0]);
+  };
+
+  test('a sector gate missed is skipped without a split; one passed splits', () => {
+    const course = kinds([{ kind: 'sector', width: 4 }]);
+    const race = new Race(course, 120, [-1, 40, 60]);
+    lights(race);
+    // Beside the sector (x = 3, outside its 4 m), then through the next gate.
+    race.step([3, 9], [3, 11]);
+    const events = race.step([0, 19.9], [0, 20.1]);
+    expect(race.splits.map((s) => !!s.skipped)).toEqual([true, false]);
+    expect(events.filter((e) => e.kind === 'gate').length).toBe(1);
+    expect(race.splitTicks()[0]).toBe(-1);
+    expect(events[0].split!.delta).toBe(2 - 40);
+    // The marker skips sectors: none left before the finish.
+    expect(race.nextShown?.gate).toBe(2);
+    const passed = new Race(course, 120);
+    lights(passed);
+    expect(passed.step([0, 9], [0, 11])[0].split!.skipped).toBeUndefined();
+  });
+
+  test('a countdown race: bonus gates add time, and the clock running out ends it', () => {
+    const race = new Race(kinds([{ kind: 'bonus', bonus: 2 }], { countdown: 1 }), 120);
+    lights(race);
+    expect(race.clockTicks).toBe(120);
+    for (let t = 0; t < 59; t++) race.step([0, 0], [0, 0]);
+    const events = race.step([0, 9], [0, 11]);
+    expect(events.map((e) => e.kind)).toEqual(['gate', 'bonus']);
+    // 1 s + 2 s, 60 ticks gone.
+    expect(race.clockTicks).toBe(360 - 60);
+    let out: RaceEvent[] = [];
+    while (race.phase !== 'finished') out = race.step([0, 0], [0, 0]);
+    expect(out.map((e) => e.kind)).toEqual(['timeout']);
+    expect(race.timedOut).toBe(true);
+    expect(race.raceTicks).toBe(360);
+    expect(race.time).toBeUndefined();
+  });
+
+  /** A route along +z, 8 m wide, as the rules see it. */
+  const route = {
+    project: (x: number) => ({ distance: Math.abs(x), halfWidth: 4, dir: [0, 1] as [number, number] }),
+  };
+
+  test('off the route too long, or too far, puts the car back at the last gate', () => {
+    const race = new Race(kinds([], { offRoute: { seconds: 1, metres: 30 } }), 120, undefined, route);
+    lights(race);
+    race.step([0, 9], [0, 11]);
+    // 10 m out: off the road (beyond 4 + 2 m), not far enough to reset at once.
+    let events: RaceEvent[] = [];
+    for (let t = 0; t < 120; t++) events = race.step([10, 12], [10, 12]);
+    expect(events).toEqual([]);
+    events = race.step([10, 12], [10, 12]);
+    expect(events).toEqual([{ kind: 'reset', reset: { at: [0, 10], yaw: 0 } }]);
+    expect(race.resets).toBe(1);
+    // Far out: at once.
+    expect(race.step([0, 12], [40, 12])[0].kind).toBe('reset');
+    // Back beside a slalom pole, on its passing side.
+    const slalom = new Race(kinds([{ kind: 'slalom', side: 'right', width: 6 }]), 120, undefined, route);
+    lights(slalom);
+    slalom.step([-3, 9], [-3, 11]);
+    expect(slalom.step([0, 12], [40, 12])[0].reset).toEqual({ at: [-3, 10], yaw: 0 });
+    // Without a gate passed yet, back to the start.
+    const fresh = new Race(kinds([]), 120, undefined, route);
+    lights(fresh);
+    expect(fresh.step([0, 1], [50, 1])[0].reset).toEqual({ at: [0, 0], yaw: 0 });
+  });
+
+  test('driving against the route warns after a second', () => {
+    const race = new Race(kinds([]), 120, undefined, route);
+    lights(race);
+    let z = 5;
+    const kinds_: string[] = [];
+    for (let t = 0; t < 130; t++) {
+      kinds_.push(...race.step([0, z], [0, z - 0.1]).map((e) => e.kind));
+      z -= 0.1;
+    }
+    expect(kinds_).toEqual(['wrongWay']);
+    expect(race.wrongWay).toBe(true);
+    race.step([0, z], [0, z + 0.1]);
+    expect(race.wrongWay).toBe(false);
   });
 
   test('times format as m:ss.mmm', () => {

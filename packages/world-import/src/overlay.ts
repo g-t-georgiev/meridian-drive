@@ -7,7 +7,10 @@
  * Edits are applied in order. Each has its own `id`; edits that change something from OSM
  * name it by its stable id (`w<way>:<k>` roads, `n<node>` junctions, `w<way>` / `r<rel>`
  * buildings and areas). Things an edit adds take the id `x:<edit id>`, so later edits can
- * refer to them (a road from an added junction, say).
+ * refer to them (a road from an added junction, say). Splitting a road makes a junction
+ * `x:<edit id>` and two roads in its place: `x:<edit id>:a` from the old road's start and
+ * `x:<edit id>:b` to its end (`x:<edit id>:<k>:a` / `:b` for the k-th road an added
+ * junction is put on). The report lists what each edit created.
  *
  * An edit whose target is no longer in the data (OSM changed, or an earlier edit removed
  * it) is skipped and listed as orphaned in the report, with the reason: it is never lost
@@ -19,6 +22,7 @@ import type { Area, Building, Footpath } from './features.ts';
 import type { Junction, RoadEdge } from './graph.ts';
 import type { Vec2 } from './projection.ts';
 import { EARTHWORKS_MODES, type EarthworksMode } from './earthworks.ts';
+import { runProfileFor } from './runs.ts';
 import type { AreaKind, RoadAttributes, RoadClass, Surface } from './tags.ts';
 
 export const OVERLAY_SCHEMA_VERSION = 1;
@@ -106,7 +110,25 @@ export type OverlayEdit =
       curve?: RoadCurve;
       attributes?: RoadAttributeEdit;
     }
-  | { op: 'addJunction'; id: string; pos: P2 }
+  /**
+   * A junction at `pos`. With `on`, the roads listed are split there and meet at it (a
+   * crossing made a junction, say); each must pass within `SNAP` metres of `pos`.
+   */
+  | { op: 'addJunction'; id: string; pos: P2; on?: string[] }
+  /**
+   * Splits road `target` in two at the point of it nearest `at`, with a junction there, so
+   * each half can be edited (or another road joined) on its own. The halves keep the road's
+   * attributes, height profile and banking. Orphaned if the road no longer passes within
+   * `SNAP` metres of `at` (OSM moved it).
+   */
+  | { op: 'splitRoad'; id: string; target: string; at: P2 }
+  /**
+   * One height profile across a run of connected roads (runs.ts): `roads` in order along
+   * the run, each meeting the next at a junction; `profile` is (s, height) points with s in
+   * metres along the whole run. Each road gets its slice as its own profile (replacing any
+   * profile an earlier edit gave it), and `mode` as its earthworks.
+   */
+  | { op: 'editRun'; id: string; roads: string[]; profile: P2[]; mode?: EarthworksMode }
   /** Moves a junction; every road that meets there moves its end with it. */
   | { op: 'moveJunction'; id: string; target: string; pos: P2 }
   | {
@@ -142,6 +164,8 @@ export interface OverlayReport {
   invalid: { edit: string; reason: string }[];
   /** Applied, but worth a look: a road steeper than its class allows, say. */
   warnings: { edit: string; reason: string }[];
+  /** The ids of what each edit added (junctions and roads), for the editor to select them. */
+  created: { edit: string; ids: string[] }[];
 }
 
 /** The importer's world before tiling, as the overlay edits it. */
@@ -170,6 +194,23 @@ const DEFAULT_ROAD: Omit<RoadAttributes, 'reversed'> = {
 };
 
 export const addedId = (editId: string): string => `x:${editId}`;
+
+/** How far a split or an added junction may be from the road it is put on, metres. */
+export const SNAP = 25;
+
+/** Closest point of a polyline to p: segment index, fraction along it, distance. */
+function nearestOnLine(points: Vec2[], p: Vec2): { i: number; t: number; d: number } {
+  let best = { i: 0, t: 0, d: Infinity };
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [a, b] = [points[i], points[i + 1]];
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const len2 = dx * dx + dz * dz;
+    const t = len2 > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / len2)) : 0;
+    const d = Math.hypot(a.x + dx * t - p.x, a.z + dz * t - p.z);
+    if (d < best.d) best = { i, t, d };
+  }
+  return best;
+}
 
 export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
   let inside = false;
@@ -246,7 +287,14 @@ export function stringifyOverlay(overlay: WorldOverlay): string {
 
 /** Applies the overlay's edits to `model` in place and reports what happened. */
 export function applyOverlay(model: WorldModel, overlay: WorldOverlay): OverlayReport {
-  const report: OverlayReport = { edits: overlay.edits.length, applied: [], orphaned: [], invalid: [], warnings: [] };
+  const report: OverlayReport = {
+    edits: overlay.edits.length,
+    applied: [],
+    orphaned: [],
+    invalid: [],
+    warnings: [],
+    created: [],
+  };
   const junctions = new Map(model.junctions.map((j) => [j.id, j]));
   const edgeIndex = () => new Map(model.edges.map((e, i) => [e.id, i]));
 
@@ -269,6 +317,63 @@ export function applyOverlay(model: WorldModel, overlay: WorldOverlay): OverlayR
     handles[0] = { ...from.pos };
     handles[handles.length - 1] = { ...to.pos };
     return sampleCurve(handles);
+  };
+  /** Why a road id is gone: split or removed by an earlier edit (for the orphan report). */
+  const gone = new Map<string, string>();
+  const noRoad = (target: string) => gone.get(target) ?? 'no such road';
+  /**
+   * Splits edge `i` at its point nearest `junction`'s position into `ids` [a, b], meeting at
+   * the junction; its curve (profile, banking) is cut at the same distance. False when the
+   * point is within a metre of an end (use that junction instead).
+   */
+  const splitEdge = (i: number, junction: Junction, ids: [string, string], edit: string): boolean => {
+    const edge = model.edges[i];
+    const hit = nearestOnLine(edge.points, junction.pos);
+    const st = [0];
+    for (let k = 1; k < edge.points.length; k++)
+      st.push(st[k - 1] + Math.hypot(edge.points[k].x - edge.points[k - 1].x, edge.points[k].z - edge.points[k - 1].z));
+    const cut = st[hit.i] + (st[hit.i + 1] - st[hit.i]) * hit.t;
+    const total = st[st.length - 1];
+    if (cut < 1 || cut > total - 1) return false;
+    const head = [...edge.points.slice(0, hit.i + 1).filter((_, k) => st[k] < cut - 0.05), { ...junction.pos }];
+    const tail = [
+      { ...junction.pos },
+      ...edge.points.slice(hit.i + 1).filter((_, k) => st[hit.i + 1 + k] > cut + 0.05),
+    ];
+    if (tail.length < 2) tail.push({ ...edge.points[edge.points.length - 1] });
+    const a: RoadEdge = { ...edge, id: ids[0], to: junction.id, points: head, length: polylineLength(head) };
+    const b: RoadEdge = { ...edge, id: ids[1], from: junction.id, points: tail, length: polylineLength(tail) };
+    detach(edge);
+    model.edges.splice(i, 1, a, b);
+    attach(a);
+    attach(b);
+    const curve = model.curves.get(edge.id);
+    if (curve) {
+      model.curves.delete(edge.id);
+      // Cut at the same fraction of the length (the curve's s is along the sampled line).
+      const f = cut / (total || 1);
+      const piece = (pts: P2[] | undefined, at: (s: number) => number, first: boolean) => {
+        if (!pts?.length) return undefined;
+        const len = (first ? a : b).length;
+        const shift = first ? 0 : f * edge.length;
+        const scale = len / ((first ? f : 1 - f) * edge.length || 1);
+        const inside = pts.filter(([s]) => (first ? s < f * edge.length : s > f * edge.length));
+        const r = (v: number) => Math.round(v * 100) / 100;
+        const edgeS = (s: number): P2 => [r((s - shift) * scale), r(at(s))];
+        const cutPoint = edgeS(f * edge.length);
+        return first ? [...inside.map(([s]) => edgeS(s)), cutPoint] : [cutPoint, ...inside.map(([s]) => edgeS(s))];
+      };
+      const half = (first: boolean) => ({
+        edit: curve.edit,
+        profile: piece(curve.profile, monotoneCubic(curve.profile ?? []), first),
+        banking: piece(curve.banking, linearProfile(curve.banking ?? []), first),
+        mode: curve.mode,
+      });
+      model.curves.set(a.id, half(true));
+      model.curves.set(b.id, half(false));
+    }
+    gone.set(edge.id, `split by ${edit} into ${ids[0]} and ${ids[1]}`);
+    return true;
   };
   const curveOk = (id: string, curve: RoadCurve | undefined) => {
     const finite = (pts: P2[] | undefined) => (pts ?? []).every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
@@ -343,18 +448,19 @@ export function applyOverlay(model: WorldModel, overlay: WorldOverlay): OverlayR
       case 'removeRoad': {
         const i = edgeIndex().get(e.target);
         if (i === undefined) {
-          report.orphaned.push({ edit: e.id, target: e.target, reason: 'no such road' });
+          report.orphaned.push({ edit: e.id, target: e.target, reason: noRoad(e.target) });
           continue;
         }
         detach(model.edges[i]);
         model.curves.delete(e.target);
         model.edges.splice(i, 1);
+        gone.set(e.target, `removed by ${e.id}`);
         break;
       }
       case 'editRoad': {
         const i = edgeIndex().get(e.target);
         if (i === undefined) {
-          report.orphaned.push({ edit: e.id, target: e.target, reason: 'no such road' });
+          report.orphaned.push({ edit: e.id, target: e.target, reason: noRoad(e.target) });
           continue;
         }
         if (e.curve && !curveOk(e.id, e.curve)) continue;
@@ -374,8 +480,113 @@ export function applyOverlay(model: WorldModel, overlay: WorldOverlay): OverlayR
       }
       case 'addJunction': {
         const id = addedId(e.id);
-        junctions.set(id, { id, osmNode: 0, pos: v2(e.pos), edges: [] });
-        model.junctions.push(junctions.get(id)!);
+        const junction: Junction = { id, osmNode: 0, pos: v2(e.pos), edges: [] };
+        const on = e.on ?? [];
+        // Every road first, so a missing one leaves the world as it was.
+        const targets = on.map((t) => ({ t, i: edgeIndex().get(t) }));
+        const missing = targets.find((x) => x.i === undefined);
+        if (missing) {
+          report.orphaned.push({ edit: e.id, target: missing.t, reason: noRoad(missing.t) });
+          continue;
+        }
+        const far = targets.find((x) => nearestOnLine(model.edges[x.i!].points, junction.pos).d > SNAP);
+        if (far) {
+          report.orphaned.push({
+            edit: e.id,
+            target: far.t,
+            reason: `the road no longer passes within ${SNAP} m of the junction`,
+          });
+          continue;
+        }
+        junctions.set(id, junction);
+        model.junctions.push(junction);
+        const ids = [id];
+        let ok = true;
+        on.forEach((t, k) => {
+          const i = edgeIndex().get(t)!;
+          const pair: [string, string] = [`${id}:${k}:a`, `${id}:${k}:b`];
+          if (splitEdge(i, junction, pair, e.id)) ids.push(...pair);
+          else ok = false;
+        });
+        if (!ok)
+          report.warnings.push({ edit: e.id, reason: 'a road ends within 1 m of the junction: not split there' });
+        report.created.push({ edit: e.id, ids });
+        break;
+      }
+      case 'splitRoad': {
+        const i = edgeIndex().get(e.target);
+        if (i === undefined) {
+          report.orphaned.push({ edit: e.id, target: e.target, reason: noRoad(e.target) });
+          continue;
+        }
+        const hit = nearestOnLine(model.edges[i].points, v2(e.at));
+        if (hit.d > SNAP) {
+          report.orphaned.push({
+            edit: e.id,
+            target: e.target,
+            reason: `the road no longer passes within ${SNAP} m of the split point`,
+          });
+          continue;
+        }
+        const [a, b] = [model.edges[i].points[hit.i], model.edges[i].points[hit.i + 1]];
+        const id = addedId(e.id);
+        const junction: Junction = {
+          id,
+          osmNode: 0,
+          pos: { x: a.x + (b.x - a.x) * hit.t, z: a.z + (b.z - a.z) * hit.t },
+          edges: [],
+        };
+        junctions.set(id, junction);
+        model.junctions.push(junction);
+        if (!splitEdge(i, junction, [`${id}:a`, `${id}:b`], e.id)) {
+          junctions.delete(id);
+          model.junctions.pop();
+          report.invalid.push({ edit: e.id, reason: 'the split point is within 1 m of the road end' });
+          continue;
+        }
+        report.created.push({ edit: e.id, ids: [id, `${id}:a`, `${id}:b`] });
+        break;
+      }
+      case 'editRun': {
+        const index = edgeIndex();
+        const missing = e.roads.find((t) => index.get(t) === undefined);
+        if (missing) {
+          report.orphaned.push({ edit: e.id, target: missing, reason: noRoad(missing) });
+          continue;
+        }
+        const edges = e.roads.map((t) => model.edges[index.get(t)!]);
+        if (!curveOk(e.id, { plan: [], profile: e.profile, mode: e.mode })) continue;
+        if (!e.roads.length || !e.profile.length) {
+          report.invalid.push({ edit: e.id, reason: 'a run needs roads and a profile' });
+          continue;
+        }
+        // The direction of each road along the run, from the junction it shares with the next.
+        const reversed: boolean[] = [];
+        let broken: string | undefined;
+        edges.forEach((edge, k) => {
+          const after = edges[k + 1];
+          const before = edges[k - 1];
+          const shared = (x: RoadEdge, y: RoadEdge) => [x.from, x.to].filter((j) => j === y.from || j === y.to);
+          if (after) {
+            const j = shared(edge, after);
+            if (!j.length) broken ??= `${edge.id} and ${after.id} don't meet`;
+            reversed.push(j[0] === edge.from && j.length === 1);
+          } else if (before) {
+            const j = shared(edge, before);
+            reversed.push(j[0] === edge.to && j.length === 1);
+          } else reversed.push(false);
+        });
+        if (broken) {
+          report.invalid.push({ edit: e.id, reason: `the run is not connected: ${broken}` });
+          continue;
+        }
+        let offset = 0;
+        edges.forEach((edge, k) => {
+          const profile = runProfileFor(e.profile, offset, edge.length, reversed[k]);
+          const prev = model.curves.get(edge.id);
+          model.curves.set(edge.id, { edit: e.id, profile, banking: prev?.banking, mode: e.mode ?? prev?.mode });
+          offset += edge.length;
+        });
         break;
       }
       case 'moveJunction': {

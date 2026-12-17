@@ -10,6 +10,15 @@
  * - Select (S): click a road. Drag a handle's marker over the ground; drag its stem (or
  *   Shift+drag) to raise or lower the road there. Double-click the road to add a handle,
  *   right-click a handle to remove it. The profile under the view edits the height precisely.
+ * - Whole run (R, or the button by the selected road): the profile edits one height profile
+ *   across the road's run (its continuation through junctions). A clash's Fix button
+ *   proposes such a profile, lifting the approaches so the deck clears.
+ * - Split road (C): click a road to split it there. Junction (J): click where roads cross
+ *   to join them with a junction. Both take effect at the next rebuild.
+ * - Race: pick or make a course in the side panel. Gates (G): click on a road to add a gate
+ *   after the selected one (along the road), drag one to move it, Delete removes it, [ and ]
+ *   turn it, F reverses it, + and - widen it. Start (T): click where the car waits. Save
+ *   course writes `content/races/<area>/<id>.json`; Race here opens the game on it.
  * - Land cover (L) / Add building (B): click corners on the ground, double-click or Enter to
  *   finish. Delete building (X): click one.
  * - Ctrl+Z / Ctrl+Y undo and redo; Ctrl+S saves `content/worlds/<area>/edits.json`.
@@ -26,10 +35,15 @@ import {
 import {
   CLEARANCE,
   LAND_COVERS,
+  parseCourse,
   parseOverlay,
   roadWidth,
+  stringifyCourse,
   stringifyOverlay,
+  type Course,
   type EarthworksMode,
+  type Gate,
+  type GateKind,
   type LandCover,
   type OverlayEdit,
   type OverlayReport,
@@ -40,16 +54,27 @@ import { EditStore } from './edits.ts';
 import { gizmoGlb, MARKER_LIFT, type GizmoState } from './gizmos.ts';
 import { pickBuilding, rayGround, RoadIndex } from './picking.ts';
 import { ProfileView } from './profile.ts';
+import { CourseStore } from './races.ts';
 import { WorldScene } from './scene.ts';
 import { centrelineOf, EditorSession } from './session.ts';
 import { httpFetcher, WorldStore } from './world-store.ts';
 
 type P2 = [number, number];
-type Tool = 'select' | 'landcover' | 'addBuilding' | 'deleteBuilding';
+type Tool =
+  | 'select'
+  | 'split'
+  | 'junction'
+  | 'gate'
+  | 'start'
+  | 'route'
+  | 'landcover'
+  | 'addBuilding'
+  | 'deleteBuilding';
 
 declare global {
   interface Window {
     __editor?: { session: EditorSession; store: WorldStore; scene: WorldScene; camera: EditorCamera; frames: number };
+    __races?: CourseStore;
     __error?: string;
   }
 }
@@ -61,6 +86,7 @@ const base = new URL(`world/${encodeURIComponent(area)}/`, appBase).href;
 const api = new URL('api/', appBase).href;
 const gameUrl = import.meta.env.VITE_GAME_URL || 'http://localhost:5190/';
 
+const round1 = (v: number) => Math.round(v * 10) / 10;
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const canvas = $<HTMLCanvasElement>('#view');
 const status = $<HTMLDivElement>('#status');
@@ -87,20 +113,52 @@ function editPoints(e: OverlayEdit, session: EditorSession): number[][] {
       const plan = e.op === 'editRoad' ? (e.curve?.plan ?? []) : [];
       return [...old, ...plan];
     }
+    case 'editRun':
+      return e.roads.flatMap((id) => session.centreline(id));
+    case 'splitRoad':
+      return [e.at];
+    case 'addJunction':
+      return [e.pos];
     default:
       return [];
   }
 }
 
+/** This area's race courses (none without the editor's API: a static build). */
+async function loadCourses(): Promise<Course[]> {
+  try {
+    const res = await fetch(`${api}races/${encodeURIComponent(area)}`);
+    if (!res.ok) return [];
+    return ((await res.json()) as unknown[]).flatMap((json) => {
+      try {
+        return [parseCourse(json)];
+      } catch (e) {
+        console.warn('Skipping a course:', e);
+        return [];
+      }
+    });
+  } catch {
+    return [];
+  }
+}
+
 async function main(): Promise<void> {
   status.textContent = 'Loading world…';
-  const [store, { store: edits, canSave }, gpu] = await Promise.all([
+  const [store, { store: edits, canSave }, gpu, courses] = await Promise.all([
     WorldStore.load(httpFetcher(base)),
     loadEdits(),
     initWebGpu(canvas),
+    loadCourses(),
   ]);
   const renderer = new Renderer(gpu.device, gpu.format, { sampleCount: 4 });
   const session = new EditorSession(store.graph, edits);
+  const races = new CourseStore(
+    area,
+    courses,
+    (x, z) => session.roadAt(x, z),
+    () => session.network,
+  );
+  window.__races = races;
   edits.dirty = false;
   let version = 0;
   const scene = new WorldScene(store, renderer, {
@@ -122,6 +180,8 @@ async function main(): Promise<void> {
   let hoverBuilding: { outline: P2[]; base: number; height: number; id: string } | undefined;
   let drawing: P2[] = [];
   let drag: { handle: number; vertical: boolean; startY: number; startScreenY: number; to: Vec3 } | undefined;
+  /** A race stop being dragged (gate index, or -1 for the start) and where it is now. */
+  let stopDrag: { i: number; to?: P2 } | undefined;
   let gesture: { button: number; x: number; y: number; moved: boolean; alt: boolean } | undefined;
   let report: OverlayReport | undefined;
   let gizmoItem: DrawItem | undefined;
@@ -193,6 +253,12 @@ async function main(): Promise<void> {
         hover: hover
           ? { points: hover.points.map((p): Vec3 => [p[0], p[1], p[2]]), halfWidth: roadWidth(hover) / 2 }
           : undefined,
+        run: (session.run ?? []).flatMap((step) => {
+          const e = step.id === session.selected ? undefined : session.network.edge(step.id);
+          return e ? [{ points: e.points.map((p): Vec3 => [p[0], p[1], p[2]]), halfWidth: roadWidth(e) / 2 }] : [];
+        }),
+        junctions: preview.junctions.map(([x, z]): Vec3 => [x, ground(x, z), z]),
+        race: raceGizmo(),
         clashes: session.clashes.map((c) => {
           const e = session.network.edge(c.upper);
           const deck = e?.points
@@ -329,6 +395,16 @@ async function main(): Promise<void> {
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     gesture = { button: e.button, x: e.clientX, y: e.clientY, moved: false, alt: e.altKey };
+    if (e.button === 0 && !e.altKey && (tool === 'gate' || tool === 'start')) {
+      const p = groundAt(e);
+      const i = p && races.pick(p[0], p[2], Math.max(6, 10 * camera.metresPerPixel(eyeDistance(p))));
+      if (i !== undefined) {
+        races.selected = i;
+        stopDrag = { i };
+        renderRace();
+        gizmoDirty = true;
+      }
+    }
     if (e.button === 0 && !e.altKey && tool === 'select' && session.selected) {
       const { i: h, stem } = handleAt(e);
       const handles = session.handles3d();
@@ -340,6 +416,13 @@ async function main(): Promise<void> {
     }
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (stopDrag && gesture && Math.abs(e.clientX - gesture.x) + Math.abs(e.clientY - gesture.y) > 3) {
+      const p = groundAt(e);
+      if (p) stopDrag.to = [round1(p[0]), round1(p[2])];
+      gesture.moved = true;
+      gizmoDirty = true;
+      return;
+    }
     if (drag) {
       const h = drag.to;
       if (drag.vertical) {
@@ -367,7 +450,7 @@ async function main(): Promise<void> {
       }
       return;
     }
-    if (tool === 'select') {
+    if (tool === 'select' || tool === 'split' || tool === 'route') {
       const id = roadAt(e);
       if (id !== hoverRoad) {
         hoverRoad = id;
@@ -384,6 +467,13 @@ async function main(): Promise<void> {
   canvas.addEventListener('pointerup', (e) => {
     const g = gesture;
     gesture = undefined;
+    if (stopDrag) {
+      const d = stopDrag;
+      stopDrag = undefined;
+      if (d.to) races.move(d.i, d.to);
+      gizmoDirty = true;
+      return;
+    }
     if (drag) {
       const d = drag;
       drag = undefined;
@@ -400,10 +490,32 @@ async function main(): Promise<void> {
     }
     if (g.button !== 0) return;
     if (tool === 'select') {
-      session.selected = roadAt(e);
+      session.select(roadAt(e));
       renderPanels();
       profile.show(session.profile());
       gizmoDirty = true;
+    } else if (tool === 'route') {
+      const id = roadAt(e);
+      if (!id) return flash('Click a road to add it to the route.');
+      if (!races.course) races.create('New course');
+      if (!races.addToRoute(id)) flash(`${id} can't be reached from the end of the route.`);
+    } else if (tool === 'gate' || tool === 'start') {
+      const p = groundAt(e);
+      if (!p) return;
+      if (!races.course) races.create('New course');
+      if (tool === 'start') races.setStart([round1(p[0]), round1(p[2])]);
+      else races.addGate([round1(p[0]), round1(p[2])]);
+    } else if (tool === 'split') {
+      const [id, p] = [roadAt(e), groundAt(e)];
+      if (!id || !p) return flash('Click on a road to split it.');
+      edits.add({ op: 'splitRoad', id: edits.nextId('split'), target: id, at: [round1(p[0]), round1(p[2])] });
+      flash(`${id} will be split there. Rebuild to edit the two halves.`);
+    } else if (tool === 'junction') {
+      const p = groundAt(e);
+      const on = p ? session.roadsNear(p[0], p[2], 4) : [];
+      if (!p || !on.length) return flash('Click where roads cross (within 4 m of a road).');
+      edits.add({ op: 'addJunction', id: edits.nextId('junction'), pos: [round1(p[0]), round1(p[2])], on });
+      flash(`A junction on ${on.join(', ')}. Rebuild to see it.`);
     } else if (tool === 'landcover' || tool === 'addBuilding') {
       if (e.detail >= 2) finishPolygon();
       else {
@@ -428,25 +540,44 @@ async function main(): Promise<void> {
     if (tag === 'INPUT' || tag === 'SELECT') return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
+    const racing = tool === 'gate' || tool === 'start' || tool === 'route';
+    const sel = races.selected;
     if (ctrl && key === 'z') {
       e.preventDefault();
-      if (e.shiftKey) edits.redo();
+      if (racing && e.shiftKey) races.redo();
+      else if (racing) races.undo();
+      else if (e.shiftKey) edits.redo();
       else edits.undo();
     } else if (ctrl && key === 'y') {
       e.preventDefault();
-      edits.redo();
+      if (racing) races.redo();
+      else edits.redo();
+    } else if (racing && sel !== undefined && (e.key === 'Delete' || e.key === 'Backspace')) {
+      if (sel >= 0) races.deleteGate(sel);
+    } else if (racing && sel !== undefined && (e.key === '[' || e.key === ']')) {
+      races.turn(sel, ((e.key === ']' ? 5 : -5) * Math.PI) / 180);
+    } else if (racing && sel !== undefined && key === 'f') {
+      races.turn(sel, Math.PI);
+    } else if (racing && sel !== undefined && sel >= 0 && (e.key === '+' || e.key === '=' || e.key === '-')) {
+      races.widen(sel, e.key === '-' ? -2 : 2);
     } else if (ctrl && key === 's') {
       e.preventDefault();
       void save();
     } else if (e.key === 'Escape') {
       drawing = [];
-      session.selected = undefined;
+      session.select(undefined);
       renderPanels();
       profile.show(undefined);
       gizmoDirty = true;
     } else if (e.key === 'Enter') finishPolygon();
     else if (e.key === 'Home') frameAll();
     else if (!ctrl && key === 's') setTool('select');
+    else if (!ctrl && key === 'c') setTool('split');
+    else if (!ctrl && key === 'g') setTool('gate');
+    else if (!ctrl && key === 't') setTool('start');
+    else if (!ctrl && key === 'o') setTool('route');
+    else if (!ctrl && key === 'j') setTool('junction');
+    else if (!ctrl && key === 'r' && session.selected) toggleRun();
     else if (!ctrl && key === 'l') setTool('landcover');
     else if (!ctrl && key === 'b') setTool('addBuilding');
     else if (!ctrl && key === 'x') setTool('deleteBuilding');
@@ -489,9 +620,16 @@ async function main(): Promise<void> {
     $<HTMLDivElement>('#tool-help').textContent = {
       select:
         "Click a road to select it. Drag a handle's white marker to move it over the ground; drag its stem (or Shift+drag) to raise or lower the road there. Double-click the road to add a handle, right-click a handle to remove it.",
+      split: 'Click a road where it should be split in two (a junction goes there). Rebuild to edit the halves.',
+      junction: 'Click where roads cross to join them with a junction (every road within 4 m is split there).',
       landcover: 'Click the corners of an area on the ground, double-click or Enter to finish.',
       addBuilding: 'Click the corners of a footprint on the ground, double-click or Enter to finish.',
       deleteBuilding: 'Click a building to remove it (zoom in to full detail first).',
+      gate: 'Click a road to add a gate after the selected one (it lines up with the road). Drag a gate to move it; Delete removes it; [ ] turn it, F reverses it, + - widen it. Ctrl+Z undoes course edits.',
+      start:
+        'Click where the car waits for the countdown: it faces along the road towards the first gate. Drag it to move it.',
+      route:
+        "Click the roads the course follows, in driving order: a road that doesn't join the end of the route is reached by the shortest way. Back takes the last pick off. Then Auto gates lays the start and gates out along it.",
     }[t];
     gizmoDirty = true;
   }
@@ -531,6 +669,14 @@ async function main(): Promise<void> {
     $<HTMLButtonElement>('#rebuild').disabled = true;
   }
 
+  function toggleRun(): void {
+    if (session.run) session.select(session.selected);
+    else session.selectRun();
+    renderPanels();
+    profile.show(session.profile());
+    gizmoDirty = true;
+  }
+
   function renderPanels(): void {
     const sel = session.selected ? session.edge(session.selected) : undefined;
     const info = $<HTMLDivElement>('#road');
@@ -553,7 +699,9 @@ async function main(): Promise<void> {
         line(
           edit
             ? `edited (${edit.id}): ${session.handles().length} handles, ${edit.curve?.profile?.length ?? 0} height points`
-            : 'not edited',
+            : session.runEdit(sel.id)
+              ? `heights from its run (${session.runEdit(sel.id)!.id})`
+              : 'not edited',
         ),
       );
       if (edit?.curve?.profile?.length && !sel.bridge && !sel.tunnel) {
@@ -586,6 +734,28 @@ async function main(): Promise<void> {
           ),
         );
       }
+      const runButton = document.createElement('button');
+      runButton.id = 'run';
+      const run = session.run;
+      runButton.textContent = run ? 'Edit this road alone' : 'Edit the whole run (R)';
+      runButton.addEventListener('click', toggleRun);
+      info.append(runButton);
+      if (run) {
+        const runEdit = session.runEdit(sel.id);
+        const length = session.profile()?.length ?? 0;
+        info.append(
+          line(
+            `run of ${run.length} road${run.length === 1 ? '' : 's'}, ${length.toFixed(0)} m` +
+              (runEdit ? ` · edited (${runEdit.id}): ${runEdit.profile.length} height points` : ''),
+          ),
+        );
+        if (runEdit) {
+          const reset = document.createElement('button');
+          reset.textContent = 'Reset the run';
+          reset.addEventListener('click', () => edits.remove(runEdit.id));
+          info.append(reset);
+        }
+      }
       if (edit) {
         const reset = document.createElement('button');
         reset.textContent = 'Reset to OSM';
@@ -596,7 +766,14 @@ async function main(): Promise<void> {
     $<HTMLOListElement>('#edits').replaceChildren(
       ...edits.list.map((e) => {
         const li = document.createElement('li');
-        const what = 'target' in e ? `${e.op} ${e.target}` : 'kind' in e ? `${e.op} ${e.kind}` : e.op;
+        const what =
+          'target' in e
+            ? `${e.op} ${e.target}`
+            : 'kind' in e
+              ? `${e.op} ${e.kind}`
+              : 'roads' in e
+                ? `${e.op} of ${e.roads.length} roads`
+                : e.op;
         li.textContent = `${e.id}: ${what} `;
         const x = document.createElement('button');
         x.textContent = '×';
@@ -616,13 +793,26 @@ async function main(): Promise<void> {
         a.addEventListener('click', (ev) => {
           ev.preventDefault();
           camera.focus([c.at[0], c.at[1], c.at[2]], 90);
-          session.selected = c.upper;
+          session.select(c.upper);
           renderPanels();
           profile.show(session.profile());
           gizmoDirty = true;
           redraw();
         });
-        li.append(a);
+        const fix = document.createElement('button');
+        fix.textContent = 'Fix';
+        fix.title = 'One height profile across the deck and its approaches that clears this crossing';
+        fix.addEventListener('click', () => {
+          camera.focus([c.at[0], c.at[1], c.at[2]], 160);
+          const id = session.fixClash(c);
+          flash(
+            id
+              ? `${id}: the run of ${session.run?.length ?? 0} roads lifted to clear it`
+              : 'The run is too short to clear it.',
+          );
+          redraw();
+        });
+        li.append(a, ' ', fix);
         return li;
       }),
     );
@@ -636,6 +826,8 @@ async function main(): Promise<void> {
   }
 
   async function save(): Promise<void> {
+    if (races.dirty) await saveCourse();
+    if (!edits.dirty) return;
     const body = stringifyOverlay(edits.toOverlay());
     if (canSave) {
       const res = await fetch(`${api}edits/${encodeURIComponent(area)}`, { method: 'PUT', body });
@@ -650,6 +842,210 @@ async function main(): Promise<void> {
     edits.dirty = false;
     redraw();
   }
+
+  // ---- Race courses ----
+  function gateLabel(g: Gate): string {
+    const kind = g.kind ?? 'checkpoint';
+    if (kind === 'bonus') return `bonus +${g.bonus ?? 0} s`;
+    if (kind === 'slalom') return `slalom ${g.side ?? 'left'}`;
+    return kind;
+  }
+
+  function raceGizmo(): GizmoState['race'] {
+    const c = races.course;
+    if (!c) return undefined;
+    const at = (i: number, p: P2): Vec3 => {
+      const [x, z] = stopDrag?.i === i && stopDrag.to ? stopDrag.to : p;
+      return [x, ground(x, z), z];
+    };
+    const finish = c.kind === 'sprint' ? c.gates.length - 1 : 0;
+    return {
+      stops: [
+        {
+          at: at(-1, c.start.at),
+          heading: c.start.yaw,
+          width: 2,
+          kind: 'start' as const,
+          selected: races.selected === -1,
+        },
+        ...c.gates.map((g, i) => ({
+          at: at(i, g.at),
+          heading: g.heading,
+          width: g.width,
+          kind: i === finish ? ('finish' as const) : ('gate' as const),
+          gate: g.kind ?? 'checkpoint',
+          side: g.side === 'right' ? -1 : 1,
+          selected: races.selected === i,
+        })),
+      ],
+      route: races.routePath()?.points,
+    };
+  }
+
+  async function saveCourse(): Promise<boolean> {
+    let course: Course;
+    try {
+      course = races.checked();
+    } catch (e) {
+      flash(`Course not saved: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+    const body = stringifyCourse(course);
+    if (canSave) {
+      const url = `${api}races/${encodeURIComponent(area)}/${encodeURIComponent(course.id)}`;
+      const res = await fetch(url, { method: 'PUT', body });
+      if (!res.ok) {
+        flash(`Course not saved: ${await res.text()}`);
+        return false;
+      }
+      flash(`Saved content/races/${area}/${course.id}.json`);
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
+      a.download = `${course.id}.json`;
+      a.click();
+    }
+    races.saved();
+    return true;
+  }
+
+  const courseSelect = $<HTMLSelectElement>('#course');
+  function renderRace(): void {
+    const c = races.course;
+    const ids = new Set(races.courses.map((x) => x.id));
+    const options = [
+      ['', '(no course)'],
+      ...races.courses.map((x) => [x.id, x.name]),
+      ...(c && !ids.has(c.id) ? [[c.id, `${c.name} (new)`]] : []),
+    ];
+    courseSelect.replaceChildren(
+      ...options.map(([value, text]) => {
+        const o = document.createElement('option');
+        [o.value, o.textContent] = [value, text];
+        return o;
+      }),
+    );
+    courseSelect.value = c?.id ?? '';
+    $<HTMLDivElement>('#course-info').style.display = c ? '' : 'none';
+    $<HTMLInputElement>('#course-name').value = c?.name ?? '';
+    $<HTMLSelectElement>('#course-kind').value = c?.kind ?? 'sprint';
+    const laps = $<HTMLInputElement>('#course-laps');
+    laps.value = String(c?.laps ?? 1);
+    laps.disabled = c?.kind !== 'circuit';
+    $<HTMLInputElement>('#course-countdown').value = c?.countdown !== undefined ? String(c.countdown) : '';
+    const path = races.routePath();
+    $<HTMLSpanElement>('#route-info').textContent = path
+      ? `${c!.route!.length} roads · ${(path.length / 1000).toFixed(2)} km${path.closed ? ' · loop' : ''}${path.missing.length ? ` · ${path.missing.length} missing` : ''}`
+      : '';
+    const gate = c && races.selected !== undefined && races.selected >= 0 ? c.gates[races.selected] : undefined;
+    $<HTMLDivElement>('#gate-edit').style.display = gate ? '' : 'none';
+    if (gate) {
+      const kind = gate.kind ?? 'checkpoint';
+      $<HTMLSelectElement>('#gate-kind').value = kind;
+      $<HTMLLabelElement>('#gate-bonus-label').style.display = kind === 'bonus' ? '' : 'none';
+      $<HTMLInputElement>('#gate-bonus').value = String(gate.bonus ?? '');
+      $<HTMLSelectElement>('#gate-side').style.display = kind === 'slalom' ? '' : 'none';
+      $<HTMLSelectElement>('#gate-side').value = gate.side ?? 'left';
+    }
+    $<HTMLButtonElement>('#course-save').textContent = races.dirty ? 'Save course *' : 'Save course';
+    const item = (text: string, i: number) => {
+      const li = document.createElement('li');
+      li.textContent = text;
+      li.classList.toggle('on', races.selected === i);
+      li.addEventListener('click', () => {
+        races.selected = i;
+        const p = i < 0 ? c!.start.at : c!.gates[i].at;
+        camera.focus([p[0], ground(p[0], p[1]), p[1]], 120);
+        renderRace();
+        gizmoDirty = true;
+        redraw();
+      });
+      return li;
+    };
+    $<HTMLOListElement>('#gates').replaceChildren(
+      ...(c
+        ? [
+            item('start', -1),
+            ...c.gates.map((g, i) =>
+              item(
+                `gate ${i + 1}${i === (c.kind === 'sprint' ? c.gates.length - 1 : 0) ? ' (finish)' : ''} · ${gateLabel(g)} · ${g.width} m`,
+                i,
+              ),
+            ),
+          ]
+        : []),
+    );
+  }
+  races.onChange(() => {
+    renderRace();
+    gizmoDirty = true;
+    redraw();
+  });
+  courseSelect.addEventListener('change', () => {
+    if (races.dirty && !confirm('Drop the unsaved changes to this course?')) return renderRace();
+    races.open(courseSelect.value || undefined);
+    const c = races.course;
+    if (c) camera.focus([c.start.at[0], ground(c.start.at[0], c.start.at[1]), c.start.at[1]], 400);
+  });
+  $<HTMLButtonElement>('#course-new').addEventListener('click', () => {
+    const name = prompt('Course name', 'New course');
+    if (name) races.create(name);
+    setTool('start');
+  });
+  $<HTMLInputElement>('#course-name').addEventListener('change', (e) =>
+    races.setInfo({ name: (e.target as HTMLInputElement).value || 'Course' }),
+  );
+  $<HTMLSelectElement>('#course-kind').addEventListener('change', (e) =>
+    races.setInfo({ kind: (e.target as HTMLSelectElement).value as Course['kind'] }),
+  );
+  $<HTMLInputElement>('#course-laps').addEventListener('change', (e) =>
+    races.setInfo({ laps: Math.max(1, Math.min(99, Math.round(Number((e.target as HTMLInputElement).value) || 1))) }),
+  );
+  $<HTMLInputElement>('#course-countdown').addEventListener('change', (e) => {
+    const v = Number((e.target as HTMLInputElement).value);
+    races.setInfo({ countdown: v > 0 ? v : undefined });
+  });
+  const selectedGate = (): number | undefined =>
+    races.selected !== undefined && races.selected >= 0 ? races.selected : undefined;
+  $<HTMLSelectElement>('#gate-kind').addEventListener('change', (e) => {
+    const i = selectedGate();
+    if (i !== undefined) races.setKind(i, (e.target as HTMLSelectElement).value as GateKind);
+  });
+  $<HTMLInputElement>('#gate-bonus').addEventListener('change', (e) => {
+    const i = selectedGate();
+    const v = Number((e.target as HTMLInputElement).value);
+    if (i !== undefined && v > 0) races.setGate(i, { bonus: v });
+  });
+  $<HTMLSelectElement>('#gate-side').addEventListener('change', (e) => {
+    const i = selectedGate();
+    if (i !== undefined) races.setGate(i, { side: (e.target as HTMLSelectElement).value as 'left' | 'right' });
+  });
+  $<HTMLButtonElement>('#route-back').addEventListener('click', () => races.undoRouteStep());
+  $<HTMLButtonElement>('#route-clear').addEventListener('click', () => races.clearRoute());
+  $<HTMLButtonElement>('#auto-gates').addEventListener('click', () => {
+    const c = races.course;
+    if (!c?.route?.length) return flash('Pick the route first: the Route tool (O), then click its roads.');
+    if (c.gates.length && !confirm(`Replace the ${c.gates.length} gates with gates along the route?`)) return;
+    const every = Math.max(100, Number($<HTMLInputElement>('#auto-every').value) || 400);
+    try {
+      races.autoGates({ every });
+      flash(`${races.course!.gates.length} gates along the route (${races.course!.kind}).`);
+    } catch (err) {
+      flash(`No gates: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  $<HTMLButtonElement>('#course-save').addEventListener('click', () => void saveCourse());
+  $<HTMLButtonElement>('#race-here').addEventListener('click', () => {
+    let course: Course;
+    try {
+      course = races.checked();
+    } catch (e) {
+      return flash(`Can't race it yet: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const url = `${gameUrl}?world=${encodeURIComponent(area)}&course=${encodeURIComponent(JSON.stringify(course))}`;
+    window.open(url, '_blank');
+  });
+  renderRace();
 
   async function rebuild(): Promise<void> {
     if (edits.dirty) await save();
@@ -671,7 +1067,7 @@ async function main(): Promise<void> {
   }
 
   window.addEventListener('beforeunload', (e) => {
-    if (edits.dirty) e.preventDefault();
+    if (edits.dirty || races.dirty) e.preventDefault();
   });
   window.addEventListener('resize', redraw);
   [camera.width, camera.height] = [canvas.clientWidth || 1, canvas.clientHeight || 1];

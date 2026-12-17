@@ -12,6 +12,7 @@ import {
   type WorldOverlay,
 } from '../src/overlay.ts';
 import { LocalProjection } from '../src/projection.ts';
+import { clearanceProfile, findRun, runProfileFor } from '../src/runs.ts';
 import { TILE_SIZE } from '../src/tiles.ts';
 
 const origin = { lat: 34.05, lon: -118.25 };
@@ -80,7 +81,14 @@ function heightAt(tiles: Map<string, TileData>, x: number, z: number): number {
 test('an empty overlay changes nothing but the report', () => {
   const plain = build();
   const empty = build(overlay([]));
-  assert.deepEqual(empty.manifest.overlay, { edits: 0, applied: [], orphaned: [], invalid: [], warnings: [] });
+  assert.deepEqual(empty.manifest.overlay, {
+    edits: 0,
+    applied: [],
+    orphaned: [],
+    invalid: [],
+    warnings: [],
+    created: [],
+  });
   delete empty.manifest.overlay;
   assert.deepEqual(empty, plain);
 });
@@ -313,6 +321,7 @@ test('after a re-import, edits whose targets are gone are reported, not lost; th
       { edit: 'tiny', reason: 'the outline needs at least 3 points' },
     ],
     warnings: [],
+    created: [],
   });
   assert.deepEqual(
     all(r.tiles, 'buildings').map((b) => b.id),
@@ -477,4 +486,134 @@ test('earthworks blend: the nearer road wins where two meet, slopes are monotone
   assert.ok(Math.abs(works.heightAt(50, -40) - (78 - GROUND_BELOW_ROAD)) < 1e-9);
   assert.ok(Math.abs(works.heightAt(50, 0) - (83 - GROUND_BELOW_ROAD)) < 1e-9);
   assert.equal(works.heightAt(500, 500), 80);
+});
+
+test('splitting a road and putting a junction on one: new ids, halves keep the profile', () => {
+  const r = build(
+    overlay([
+      {
+        op: 'editRoad',
+        id: 'h',
+        target: 'w1:0',
+        curve: {
+          plan: [
+            [-200, 0],
+            [0, 0],
+          ],
+          profile: [[100, 90]],
+        },
+      },
+      { op: 'splitRoad', id: 's1', target: 'w1:0', at: [-100, 2] },
+      { op: 'addJunction', id: 'j1', pos: [100, 3], on: ['w1:1'] },
+      { op: 'editRoad', id: 'late', target: 'w1:0', attributes: { lanesForward: 2 } },
+      { op: 'splitRoad', id: 'far', target: 'w2:0', at: [60, -100] },
+    ]),
+  );
+  const report = r.manifest.overlay!;
+  assert.deepEqual(report.created, [
+    { edit: 's1', ids: ['x:s1', 'x:s1:a', 'x:s1:b'] },
+    { edit: 'j1', ids: ['x:j1', 'x:j1:0:a', 'x:j1:0:b'] },
+  ]);
+  assert.deepEqual(report.orphaned, [
+    { edit: 'late', target: 'w1:0', reason: 'split by s1 into x:s1:a and x:s1:b' },
+    { edit: 'far', target: 'w2:0', reason: 'the road no longer passes within 25 m of the split point' },
+  ]);
+  const edges = new Map(r.graph.edges.map((e) => [e.id, e]));
+  assert.ok(!edges.has('w1:0') && !edges.has('w1:1'));
+  const [a, b] = [edges.get('x:s1:a')!, edges.get('x:s1:b')!];
+  assert.equal(a.to, 'x:s1');
+  assert.equal(b.from, 'x:s1');
+  assert.deepEqual([a.points.at(-1)![0], a.points.at(-1)![2]], [-100, 0]);
+  // The profile's crest at s = 100 is where the halves meet.
+  assert.ok(Math.abs(a.points.at(-1)![1] - 90) < 0.05 && Math.abs(b.points[0][1] - 90) < 0.05);
+  const j = r.graph.junctions.find((x) => x.id === 'x:j1')!;
+  assert.deepEqual(j.pos, [100, 80, 3]);
+  assert.equal(edges.get('x:j1:0:a')!.to, 'x:j1');
+  assert.equal(edges.get('x:j1:0:b')!.to, 'n3');
+});
+
+test('a run profile spans connected roads, in either direction, and must be connected', () => {
+  const split: OverlayEdit = { op: 'splitRoad', id: 's1', target: 'w1:0', at: [-100, 0] };
+  const run = (roads: string[], profile: [number, number][]) =>
+    build(overlay([split, { op: 'editRun', id: 'run', roads, profile }]));
+  const y = (r: ReturnType<typeof build>, id: string, end: 0 | -1) =>
+    r.graph.edges.find((e) => e.id === id)!.points.at(end)![1];
+  const fwd = run(
+    ['x:s1:a', 'x:s1:b', 'w1:1'],
+    [
+      [0, 80],
+      [200, 86],
+      [400, 92],
+    ],
+  );
+  assert.deepEqual(fwd.manifest.overlay!.invalid, []);
+  assert.ok(Math.abs(y(fwd, 'x:s1:b', -1) - 86) < 0.05 && Math.abs(y(fwd, 'w1:1', 0) - 86) < 0.05);
+  assert.ok(Math.abs(y(fwd, 'w1:1', -1) - 92) < 0.05);
+  assert.ok(Math.abs(y(fwd, 'x:s1:a', -1) - y(fwd, 'x:s1:b', 0)) < 0.01);
+  // Listed east to west: s = 0 is the east end (x = 200).
+  const back = run(
+    ['w1:1', 'x:s1:b', 'x:s1:a'],
+    [
+      [0, 92],
+      [400, 80],
+    ],
+  );
+  assert.ok(Math.abs(y(back, 'w1:1', -1) - 92) < 0.05 && Math.abs(y(back, 'x:s1:a', 0) - 80) < 0.05);
+  const gap = run(['x:s1:a', 'w1:1'], [[0, 80]]);
+  assert.deepEqual(gap.manifest.overlay!.invalid, [
+    { edit: 'run', reason: "the run is not connected: x:s1:a and w1:1 don't meet" },
+  ]);
+  // The run through a road follows its class: w2 (secondary) is not part of w1's run.
+  const steps = findRun(fwd.graph.edges, 'x:s1:b');
+  assert.deepEqual(
+    steps.map((s) => s.id),
+    ['x:s1:a', 'x:s1:b', 'w1:1'],
+  );
+  assert.deepEqual(
+    findRun(fwd.graph.edges, 'w2:0').map((s) => s.id),
+    ['w2:0'],
+  );
+});
+
+test('run profiles: slices meet, and a clearance profile clears at the class grade', () => {
+  const profile: [number, number][] = [
+    [0, 10],
+    [150, 20],
+    [300, 10],
+  ];
+  const a = runProfileFor(profile, 0, 120, false);
+  const b = runProfileFor(profile, 120, 180, true);
+  assert.equal(a.at(-1)![0], 120);
+  // b is reversed: its s = 180 end is the run's s = 120.
+  assert.equal(b.at(-1)![0], 180);
+  assert.equal(a.at(-1)![1], b.at(-1)![1]);
+  assert.ok(
+    b.some(([s, h]) => s === 150 && h === 20),
+    'the crest is kept exactly',
+  );
+
+  const flat: [number, number][] = [
+    [0, 80],
+    [400, 80],
+  ];
+  const p = clearanceProfile(flat, [{ s: 200, need: 87 }], 'motorway');
+  assert.deepEqual(p[0], [0, 80]);
+  assert.deepEqual(p.at(-1), [400, 80]);
+  const y = (s: number) => {
+    for (let i = 1; i < p.length; i++)
+      if (s <= p[i][0]) return p[i - 1][1] + ((p[i][1] - p[i - 1][1]) * (s - p[i - 1][0])) / (p[i][0] - p[i - 1][0]);
+    return p.at(-1)![1];
+  };
+  assert.ok(Math.abs(y(200) - 87) < 0.06);
+  for (let i = 1; i < p.length; i++) assert.ok(Math.abs(p[i][1] - p[i - 1][1]) / (p[i][0] - p[i - 1][0]) <= 0.06);
+  // Too short to reach the need at the grade: as high as the ends allow.
+  const short = clearanceProfile(
+    [
+      [0, 80],
+      [60, 80],
+    ],
+    [{ s: 30, need: 90 }],
+    'motorway',
+  );
+  assert.ok(Math.max(...short.map((q) => q[1])) < 82);
 });

@@ -18,6 +18,7 @@
     "@meridian/perf": "workspace:*",
     "@meridian/physics": "workspace:*",
     "@meridian/render": "workspace:*",
+    "@meridian/traffic": "workspace:*",
     "@meridian/world-import": "workspace:*",
     "@meridian/world-render": "workspace:*"
   },

@@ -39,6 +39,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let view = id.y;
   if (i >= cull.counts.x) { return; }
   let inst = instances[i];
+  // Views after the camera are shadow cascades: no-shadow instances stay out of them.
+  if (view > 0u && inst.info.y != 0u) { return; }
   if (!sphereVisible(cull.planes[view], inst.sphere.xyz, inst.sphere.w)) { return; }
   let b = inst.info.x;
   let slot = atomicAdd(&args[(view * cull.counts.y + b) * ARGS_U32 + 1u], 1u);
@@ -164,7 +166,8 @@ export class GpuCuller {
   /**
    * Uploads this frame's instances (INSTANCE_FLOATS each, batch in `info.x`), batches, the
    * capture list and the view-projection of each culled view (camera first). With `all`
-   * (every instance in batch order) culling is skipped: each view's list and args hold all.
+   * culling is skipped: the camera's list holds `every` instance (in batch order) and each
+   * cascade's the batch's shadow `casters`.
    */
   prepare(
     instances: Float32Array<ArrayBuffer>,
@@ -172,7 +175,7 @@ export class GpuCuller {
     batches: readonly BatchInput[],
     captureList: Uint32Array<ArrayBuffer>,
     viewProjs: readonly Mat4[],
-    all?: Uint32Array<ArrayBuffer>,
+    all?: { every: Uint32Array<ArrayBuffer>; casters: readonly (readonly number[])[] },
   ): void {
     if (count > this.instanceCapacity || batches.length > this.batchCapacity) {
       let ic = this.instanceCapacity;
@@ -196,14 +199,19 @@ export class GpuCuller {
       offsets[i] = b.offset;
       for (let v = 0; v < CULL_VIEWS; v++) {
         this.args[(v * B + i) * ARGS_U32] = b.indexCount;
-        if (all) this.args[(v * B + i) * ARGS_U32 + 1] = b.count;
+        if (all) this.args[(v * B + i) * ARGS_U32 + 1] = v === 0 ? b.count : all.casters[i].length;
         entries[((v * B + i) * BATCH_STRIDE) / 4] = v * this.instanceCapacity + b.offset;
       }
       entries[((CULL_VIEWS * B + i) * BATCH_STRIDE) / 4] = CAPTURE_VIEW * this.instanceCapacity + b.captureOffset;
     });
     q.writeBuffer(this.argsBuffer, 0, this.args);
     this.culling = !all;
-    if (all) for (let v = 0; v < CULL_VIEWS; v++) q.writeBuffer(this.visibleBuffer, v * this.instanceCapacity * 4, all);
+    if (all) {
+      const casters = new Uint32Array(all.every.length);
+      batches.forEach((b, i) => casters.set(all.casters[i], b.offset));
+      q.writeBuffer(this.visibleBuffer, 0, all.every);
+      for (let v = 1; v < CULL_VIEWS; v++) q.writeBuffer(this.visibleBuffer, v * this.instanceCapacity * 4, casters);
+    }
     q.writeBuffer(this.batchOffsetBuffer, 0, offsets);
     q.writeBuffer(this.batchBuffer, 0, entries);
     viewProjs.forEach((m, v) => new Float32Array(this.cullData, v * 96, 24).set(frustumPlanes(m).flat()));

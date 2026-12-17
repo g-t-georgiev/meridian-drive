@@ -87,6 +87,17 @@ impl Physics {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// Gives terrain tile (tx, tz) a ground surface per cell: `cells` is `res` x `res`
+    /// surface ids, row-major from the tile's -x, -z corner (the land cover). It outlives
+    /// level-of-detail swaps; `remove_terrain_surfaces` drops it.
+    pub fn set_terrain_surfaces(&mut self, tx: i32, tz: i32, res: usize, cells: &[u8]) -> Result<(), JsError> {
+        self.sim.set_terrain_surfaces(TileKey::new(tx, tz), res, cells).map_err(|e| JsError::new(&e))
+    }
+
+    pub fn remove_terrain_surfaces(&mut self, tx: i32, tz: i32) -> bool {
+        self.sim.remove_terrain_surfaces(TileKey::new(tx, tz))
+    }
+
     pub fn remove_tile_meshes(&mut self, tx: i32, tz: i32) -> usize {
         self.sim.remove_tile_meshes(TileKey::new(tx, tz))
     }
@@ -121,6 +132,16 @@ impl Physics {
     pub fn spawn_car(&mut self, spec_json: &str, x: f32, y: f32, z: f32, yaw: f32) -> Result<u32, JsError> {
         let spec = CarSpec::from_json(spec_json).map_err(|e| JsError::new(&e))?;
         Ok(self.sim.spawn_car(spec, [x, y, z], yaw))
+    }
+
+    /// Sets the car moving at `speed` m/s along its heading, its wheels rolling with it.
+    pub fn set_car_speed(&mut self, car: CarId, speed: f32) {
+        self.sim.set_car_speed(car, speed);
+    }
+
+    /// Puts the car at (x, y, z) facing `yaw`, standing still.
+    pub fn place_car(&mut self, car: CarId, x: f32, y: f32, z: f32, yaw: f32) {
+        self.sim.place_car(car, [x, y, z], yaw);
     }
 
     pub fn remove_car(&mut self, car: CarId) {
