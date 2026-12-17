@@ -28,6 +28,7 @@ import {
   Pose,
   TerrainService,
   SoundTriggersService,
+  TrafficCarId,
 } from './components.ts';
 
 /** Samples the local controls into the player's car input. */
@@ -124,7 +125,8 @@ export class TerrainSystem extends System {
   private readonly points = new Float32Array(64);
 
   init({ world }: SystemContext): void {
-    this.query = world.query([CarBody, Pose]);
+    // Traffic cars in the physics are always near the player: they don't move the terrain.
+    this.query = world.query([CarBody, Pose], [TrafficCarId]);
   }
 
   update({ world, services, tick }: SystemContext): void {
