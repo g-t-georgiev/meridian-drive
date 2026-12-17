@@ -18,6 +18,7 @@ import {
   Pose,
   TrafficService,
 } from '../components.ts';
+import { headingOf } from '../systems.ts';
 import { PLAYER_VEHICLE } from './pedestrians.ts';
 
 /** Shown for pedestrians within this distance of the camera, metres. */
@@ -229,4 +230,67 @@ export class PedDebugSystem extends System {
     };
     this.view.show(pedDebugReadout(director.crowd, services.get(CameraService), this.view.size, ground, carAt));
   }
+}
+
+/** The lab's keys put someone this far ahead of the car, metres. */
+export const STAGE_AHEAD = 30;
+/** P puts them there frozen (not seeing the car) this long, seconds. */
+const STAGE_FROZEN = 4;
+/** Only someone within this distance of the car is moved, metres (the nearest is taken). */
+const STAGE_FROM = 250;
+
+/**
+ * The lab's keys (`?pedlab`), to play-test without hunting for someone: **P** puts the nearest
+ * pedestrian 30 m ahead in the car's path, frozen for 4 s (to see a knock-down and the
+ * bystanders); **O** puts them there walking (to see them get out of the way).
+ */
+export class PedLabSystem extends System {
+  readonly phase = Phase.Input;
+  readonly order = 5;
+  private readonly input: { isDown(code: string): boolean };
+  private held = new Set<string>();
+
+  constructor(input: { isDown(code: string): boolean }) {
+    super();
+    this.input = input;
+  }
+
+  update({ world, services }: SystemContext): void {
+    const director = services.tryGet(PedestrianService);
+    const player = world.query([PlayerControlled, Pose]).entities[0];
+    for (const key of ['KeyP', 'KeyO']) {
+      const down = this.input.isDown(key);
+      const pressed = down && !this.held.has(key);
+      if (down) this.held.add(key);
+      else this.held.delete(key);
+      if (!pressed || !director || player === undefined) continue;
+      const pose = world.store(Pose);
+      const i = indexOf(player);
+      const heading = headingOf([pose.qx[i], pose.qy[i], pose.qz[i], pose.qw[i]]);
+      const [x, z] = [pose.x[i] + Math.sin(heading) * STAGE_AHEAD, pose.z[i] + Math.cos(heading) * STAGE_AHEAD];
+      stageNearest(director.crowd, pose.x[i], pose.z[i], x, z, key === 'KeyP' ? STAGE_FROZEN : 0);
+    }
+  }
+}
+
+/** Puts the nearest free pedestrian to (fromX, fromZ) at (x, z); false when there is none near. */
+export function stageNearest(
+  crowd: Crowd,
+  fromX: number,
+  fromZ: number,
+  x: number,
+  z: number,
+  frozen: number,
+): boolean {
+  let best: Pedestrian | undefined;
+  let bestD = STAGE_FROM;
+  for (const ped of crowd.peds) {
+    if (ped.knock) continue;
+    const p = crowd.position(ped);
+    const d = Math.hypot(p.x - fromX, p.z - fromZ);
+    if (d < bestD) [best, bestD] = [ped, d];
+  }
+  if (!best) return false;
+  crowd.stage(best, x, z, frozen);
+  return true;
 }

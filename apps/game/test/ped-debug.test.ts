@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'vite-plus/test';
 import { mat4 } from '@meridian/render';
-import { scareColour, threatLine, toScreen, traitsLine } from '../src/traffic/ped-debug.ts';
+import { Scheduler, Services, World } from '@meridian/ecs';
+import { Crowd, SidewalkGraph } from '@meridian/traffic';
+import { PedestrianService, PlayerControlled, Pose } from '../src/components.ts';
+import type { PedestrianDirector } from '../src/traffic/pedestrians.ts';
+import { PedLabSystem, scareColour, STAGE_AHEAD, threatLine, toScreen, traitsLine } from '../src/traffic/ped-debug.ts';
 import { figureRotation, gaitPose } from '../src/traffic/pedestrians.ts';
 
 describe('the pedestrians’ perception overlay', () => {
@@ -84,5 +88,92 @@ describe('a pedestrian figure’s gait', () => {
     expect(shake.every((p) => p.bob === 0)).toBe(true);
     // Rubbing an arm: bent over a little.
     expect(over('rub')[0].lean).toBeGreaterThan(0.1);
+  });
+  test('each walks its own way: an amble sways more, a brisk walk bobs and leans; a phone keeps the head down', () => {
+    const at = (style: number, phone = false) =>
+      Array.from({ length: 64 }, (_, k) => gaitPose('walk', (k / 64) * 2 * Math.PI, style, phone));
+    const max = (p: { bob: number; sway: number }[], f: 'bob' | 'sway') => Math.max(...p.map((q) => q[f]));
+    const [amble, brisk] = [at(0), at(1)];
+    expect(max(amble, 'sway')).toBeGreaterThan(1.5 * max(brisk, 'sway'));
+    expect(max(brisk, 'bob')).toBeGreaterThan(1.5 * max(amble, 'bob'));
+    expect(brisk[0].lean).toBeGreaterThan(amble[0].lean);
+    expect(at(0.5, true)[0].lean).toBeGreaterThan(at(0.5)[0].lean + 0.04);
+    // Walking, it looks where it goes.
+    expect(amble.every((p) => p.turn === 0)).toBe(true);
+  });
+
+  test('standing about, it glances aside now and then (not while on its phone), and shifts its weight', () => {
+    const turns = (gait: Parameters<typeof gaitPose>[0], phone = false) =>
+      Array.from({ length: 2000 }, (_, k) => gaitPose(gait, k * 0.05, 0.5, phone).turn);
+    for (const gait of ['idle', 'still'] as const) {
+      const t = turns(gait);
+      // Both ways, up to a quarter turn or so, and looking ahead much of the time.
+      expect(Math.max(...t)).toBeGreaterThan(0.2);
+      expect(Math.min(...t)).toBeLessThan(-0.2);
+      expect(Math.max(...t.map(Math.abs))).toBeLessThan(0.5);
+      expect(t.filter((x) => Math.abs(x) < 0.05).length).toBeGreaterThan(t.length / 3);
+    }
+    expect(turns('idle', true).every((x) => x === 0)).toBe(true);
+    expect(Math.max(...Array.from({ length: 64 }, (_, k) => gaitPose('idle', k / 10).sway))).toBeGreaterThan(0.01);
+  });
+});
+
+describe('the pedestrian lab’s keys', () => {
+  test('P puts the nearest pedestrian ahead of the car, frozen; O puts one there walking; once per press', () => {
+    const edge = {
+      id: 'a',
+      roadClass: 'residential' as const,
+      lanesForward: 1,
+      lanesBackward: 1,
+      laneWidth: 3.5,
+      bridge: false,
+      tunnel: false,
+      layer: 0,
+      from: 'A',
+      to: 'B',
+      points: [
+        [-200, 0, 0],
+        [200, 0, 0],
+      ] as [number, number, number][],
+    };
+    const crowd = new Crowd(new SidewalkGraph([edge]), { seed: 1, density: 6, radius: 300 });
+    crowd.step(1 / 60, { x: 0, z: 0 });
+    const world = new World();
+    const services = new Services().provide(PedestrianService, { crowd } as unknown as PedestrianDirector);
+    // The car at the origin, heading +x.
+    const car = world.create();
+    const [qy, qw] = [Math.sin(Math.PI / 4), Math.cos(Math.PI / 4)];
+    world.add(car, Pose, {
+      x: 0,
+      y: 0,
+      z: 0,
+      qx: 0,
+      qy,
+      qz: 0,
+      qw,
+      px: 0,
+      py: 0,
+      pz: 0,
+      pqx: 0,
+      pqy: qy,
+      pqz: 0,
+      pqw: qw,
+    });
+    world.add(car, PlayerControlled);
+    const down = new Set<string>();
+    const scheduler = new Scheduler(world, services).add(new PedLabSystem({ isDown: (k) => down.has(k) }));
+    const at = () =>
+      crowd.peds.filter((p) => Math.hypot(crowd.position(p).x - STAGE_AHEAD, crowd.position(p).z) < 0.01);
+    down.add('KeyP');
+    scheduler.step();
+    expect(at().map((p) => p.state)).toEqual(['freezing']);
+    // Held: nobody else.
+    scheduler.step();
+    expect(at()).toHaveLength(1);
+    down.clear();
+    scheduler.step();
+    down.add('KeyO');
+    scheduler.step();
+    expect(at().map((p) => p.state)).toEqual(['freezing', 'walking']);
   });
 });

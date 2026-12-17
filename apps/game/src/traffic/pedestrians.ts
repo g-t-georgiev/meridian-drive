@@ -235,6 +235,8 @@ export class PedestrianDirector {
         lift: 0,
         lean: 0,
         gait: 'walk',
+        style: 0.5,
+        phone: false,
         shown: false,
         fresh: true,
       });
@@ -285,6 +287,8 @@ export class PedestrianDirector {
     figure.lift = ped.lift;
     figure.lean = ped.lean;
     figure.gait = GAITS[ped.state] ?? 'walk';
+    figure.style = Math.max(0, Math.min(1, (ped.pace - 1.1) / 0.5));
+    figure.phone = ped.phone;
     const show = !player || Math.hypot(p.x - player.x, p.z - player.z) < this.drawRadius;
     if (show !== figure.shown) {
       if (show) scene.add(figure.item);
@@ -296,6 +300,7 @@ export class PedestrianDirector {
 
 /** The gait of each state that has its own. */
 const GAITS: Partial<Record<PedState, Gait>> = {
+  waiting: 'idle',
   shaking: 'shake',
   rubbing: 'rub',
   limping: 'limp',
@@ -407,23 +412,51 @@ export class PedestrianSystem extends System {
 
 /**
  * How a standing figure moves with its gait and its stride phase: a bob (metres), a sway
- * (radians of roll) and a lean (quarter turns forward).
- * - **walk**: an even bob and a little sway;
+ * (radians of roll), a lean (quarter turns forward) and a turn aside (radians, a glance).
+ * Each walks its own way (`style`: an amble sways, a brisk walk bobs and leans into it), and
+ * one on its `phone` keeps its head down.
+ * - **walk**: a bob and a sway;
+ * - **idle** (waiting to cross): shifting its weight, glancing about (not on a phone);
  * - **shake**: shaking the dust off, a quick wide sway, no bob;
  * - **rub**: bent a little over an arm, a small rocking;
  * - **limp**: a dip on one step, and a lurch to that side;
- * - bystanders: **still** (watching), **film** (a phone held up), **kneel** (by someone down),
+ * - bystanders: **still** (watching, glancing about), **film** (a phone held up), **kneel** (by someone down),
  *   **help** (bent over someone getting up), **gesture** (yelling at a car), **bang** (on it).
  */
-export function gaitPose(gait: Gait, stride: number): { bob: number; sway: number; lean: number } {
+export function gaitPose(
+  gait: Gait,
+  stride: number,
+  style = 0.5,
+  phone = false,
+): { bob: number; sway: number; lean: number; turn: number } {
   const s = Math.sin(stride);
+  // Standing about: now and then a glance aside (two slow waves, apart most of the time).
+  const glance = Math.sin(stride * 0.37) * Math.max(0, Math.sin(stride * 0.13 + style * 5)) * 0.45;
+  const pose = gaitBody(gait, stride, s, style, phone);
+  // Not while waiting on a phone: eyes on it.
+  const idle = gait === 'still' || gait === 'film' || (gait === 'idle' && !phone);
+  return { ...pose, turn: idle ? glance : 0 };
+}
+
+/** The bob, sway and lean of a gait. */
+function gaitBody(
+  gait: Gait,
+  stride: number,
+  s: number,
+  style: number,
+  phone: boolean,
+): { bob: number; sway: number; lean: number } {
+  const head = phone ? 0.06 : 0;
   switch (gait) {
+    case 'idle':
+      // Waiting: shifting its weight from foot to foot.
+      return { bob: 0, sway: s * 0.025, lean: head };
     case 'shake':
       return { bob: 0, sway: Math.sin(stride * 2.5) * 0.12, lean: 0.05 };
     case 'rub':
       return { bob: 0, sway: s * 0.03, lean: 0.14 };
     case 'still':
-      return { bob: 0, sway: s * 0.01, lean: 0 };
+      return { bob: 0, sway: s * 0.015, lean: 0 };
     case 'film':
       // Holding a phone up: leaning back a touch, steady.
       return { bob: 0, sway: 0, lean: -0.04 };
@@ -441,7 +474,12 @@ export function gaitPose(gait: Gait, stride: number): { bob: number; sway: numbe
     case 'limp':
       return { bob: Math.abs(s) * 0.05 - (s > 0 ? s * 0.06 : 0), sway: s > 0 ? s * 0.1 : s * 0.03, lean: 0.04 };
     default:
-      return { bob: Math.abs(s) * 0.05, sway: s * 0.04, lean: 0 };
+      // An amble sways more; a brisk walk bobs more and leans into it.
+      return {
+        bob: Math.abs(s) * (0.035 + 0.03 * style),
+        sway: s * (0.05 - 0.025 * style),
+        lean: 0.025 * style + head,
+      };
   }
 }
 
@@ -472,14 +510,17 @@ export class PedestrianRenderSystem extends System {
       const lerp = (a: number, b: number) => a + (b - a) * alpha;
       // A bob and a sway while upright; none in a jump or on the ground.
       const upright = figure.lift === 0 && figure.lean === 0 ? 1 : 0;
-      const { bob, sway, lean } = gaitPose(figure.gait, figure.stride);
+      const { bob, sway, lean, turn } = gaitPose(figure.gait, figure.stride, figure.style, figure.phone);
       const [fBob, fSway] = [bob * upright, sway * upright];
       // Shortest way between the two headings.
       let [qy, qw] = [pose.qy[i], pose.qw[i]];
       if (qy * pose.pqy[i] + qw * pose.pqw[i] < 0) [qy, qw] = [-qy, -qw];
       const [ry, rw] = [lerp(pose.pqy[i], qy), lerp(pose.pqw[i], qw)];
       const n = Math.hypot(ry, rw) || 1;
-      const rot = figureRotation(ry / n, rw / n, figure.lean + lean * upright, fSway);
+      // A glance aside: turned about the vertical (upright only).
+      const [ts, tc] = [Math.sin((turn * upright) / 2), Math.cos((turn * upright) / 2)];
+      const [ty, tw] = [(ry / n) * tc + (rw / n) * ts, (rw / n) * tc - (ry / n) * ts];
+      const rot = figureRotation(ty, tw, figure.lean + lean * upright, fSway);
       // Lying, the body's thickness off the ground.
       const lift = figure.lift + 0.15 * Math.abs(Math.sin((figure.lean * Math.PI) / 2));
       fromTRS(

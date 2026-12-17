@@ -24,7 +24,7 @@
  *   the quality tier.
  * - `?peds=off` leaves the sidewalks empty (pedestrians are sized by the quality tier)
  */
-import { PedDebugSystem, PedDebugView } from './traffic/ped-debug.ts';
+import { PedDebugSystem, PedDebugView, PedLabSystem } from './traffic/ped-debug.ts';
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
@@ -182,6 +182,8 @@ async function main(): Promise<void> {
   });
   window.__game = game;
   if (pedLab || params.has('peddebug')) game.scheduler.add(new PedDebugSystem(new PedDebugView(document)));
+  // The lab's keys: P puts someone frozen in the car's path, O someone walking.
+  if (pedLab) game.scheduler.add(new PedLabSystem(input));
   credit.textContent = world.attribution;
   const raceId = inline?.id ?? params.get('race');
   if (raceId) {
