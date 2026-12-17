@@ -70,14 +70,24 @@ The viewport previews the earthworks at once, shaped over the ground as it is lo
 
 ## Race courses
 
-The **Race** section edits this world's courses (`content/races/<area>/<id>.json`, the format in [race.md](race.md)). Pick one from the list, or **New** to make one; the name, sprint or circuit, and laps are below it.
+The **Race** section edits this world's courses (`content/races/<area>/<id>.json`, the format in [race.md](race.md)). Pick one from the list, or **New** to make one. Below it are the name, sprint or circuit, laps, and **clock**: seconds on the clock for a countdown race (empty for a race against the clock).
 
 | Tool      | How                                                                                                                                                                                                                                                                                        |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Gates (G) | Click a road to add a gate after the selected one (or at the end). It lines up with the road, facing on from the gate before it, and spans the road with 3 m to spare. Drag a gate to move it (it lines up again). Delete removes it; [ and ] turn it 5°, F reverses it, + and - widen it. |
 | Start (T) | Click where the car waits for the countdown: it faces along the road towards the first gate (and turns to face a new first gate). Drag it to move it.                                                                                                                                      |
+| Route (O) | Click the roads the course follows, in driving order. A road that doesn't join the end of the route is reached by the shortest way. **Back** takes the last pick off, **Clear route** all of it. The route is kept in the course: off it, a racing car is put back at its last gate.       |
 
-In 3D the start is a green block, the gates are blue arches (the finish white, the selected one orange) with an arrow the way through, joined by a line on the ground. The list under the buttons selects a stop and flies to it. Ctrl+Z and Ctrl+Y undo and redo course edits while a race tool is on. **Save course** (and Ctrl+S) checks the course as the game does and writes its file; **Race here** opens the game on it, saved or not (`?course=`).
+**Auto gates** lays the start and gates out along the route, replacing the gates there were (Ctrl+Z brings them back):
+
+- a checkpoint just past every junction where the route turns off another road;
+- a checkpoint inside every stretch that could be cut, where the route doubles back close to itself;
+- then a gate wherever there would be more than **gate every** metres (400 by default) without one: a sector on straights, a checkpoint on bends;
+- the finish at the route's end. A route that ends where it starts makes a circuit, its first gate on the start line.
+
+With a gate selected, its kind is picked under the buttons: checkpoint (an arch), sector (an invisible split), time bonus (seconds added in a countdown race), slalom pole (with the side to pass on) or cone pair. A slalom pole or a cone pair starts 6 m wide; + and - change it.
+
+In 3D the route is a wide blue band on the roads. The start is a green block, the gates are blue arches (the finish white, the selected one orange) with an arrow the way through, joined by a line on the ground. A sector is a line across the road, a slalom gate a pole with its passing side marked on the ground, and a cone pair two short posts. The list under the buttons selects a stop and flies to it. Ctrl+Z and Ctrl+Y undo and redo course edits while a race tool is on. **Save course** (and Ctrl+S) checks the course as the game does and writes its file; **Race here** opens the game on it, saved or not (`?course=`).
 
 ## Where things are
 
@@ -89,7 +99,7 @@ In 3D the start is a green block, the gates are blue arches (the finish white, t
 - `src/gizmos.ts`: the 3D markers (selection, handles and stems, clashes, outlines) as one small model.
 - `src/session.ts`: the editor model apart from the DOM: selection (a road or its run), handles (2D and 3D), profile, clash fixes, the edited and solved road network.
 - `src/edits.ts`: the edit list with undo/redo, and what the edits change before a rebuild.
-- `src/races.ts`: the race courses: the open course, gates placed along roads, undo/redo.
+- `src/races.ts`: the race courses: the open course, gates placed along roads, gate kinds, the route and auto gates, undo/redo.
 - `src/profile.ts`: the height profile view.
 - `vite.config.ts`: the dev server's local API (`/api/edits/<area>`, `/api/build/<area>`, `/api/races/<area>[/<id>]`). It exists only in the dev server; a static build of the editor saves by download instead.
 - `scripts/smoke.ts`: CI's smoke test — the editor in headless Chromium on a generated world: the whole map, zooming to street level, selecting a road and raising it by its stem.

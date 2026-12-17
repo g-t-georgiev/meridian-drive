@@ -667,4 +667,70 @@ describe('race courses', () => {
     expect(s.course).toEqual(s.courses[0]);
     expect(s.course).not.toBe(s.courses[0]);
   });
+  test('gate kinds bring what they need; the countdown comes and goes', () => {
+    const s = new CourseStore('w', [], roadAt);
+    s.create('Kinds');
+    s.setStart([0, 0]);
+    s.addGate([100, 0]);
+    s.addGate([200, 0]);
+    s.setKind(0, 'bonus');
+    expect(s.course!.gates[0]).toMatchObject({ kind: 'bonus', bonus: 5, width: 14 });
+    s.setGate(0, { bonus: 7.5 });
+    s.setKind(0, 'slalom');
+    expect(s.course!.gates[0]).toMatchObject({ kind: 'slalom', side: 'left', width: 6 });
+    expect(s.course!.gates[0].bonus).toBeUndefined();
+    s.setGate(0, { side: 'right' });
+    s.setKind(0, 'checkpoint');
+    expect(s.course!.gates[0]).toEqual({ at: [100, 0], heading: 1.5708, width: 14 });
+    s.setInfo({ countdown: 45 });
+    expect(s.checked().countdown).toBe(45);
+    s.setInfo({ countdown: undefined });
+    expect('countdown' in s.course!).toBe(false);
+    s.setKind(1, 'sector');
+    expect(() => s.checked()).toThrow(/finish gate/);
+  });
+
+  test('a route picked road by road (the shortest way between picks), then gates along it', () => {
+    const edge = (id: string, from: string, to: string, x0: number, x1: number, z0 = 0, z1 = 0) => ({
+      id,
+      roadClass: 'residential',
+      lanesForward: 1,
+      lanesBackward: 1,
+      laneWidth: 3.5,
+      bridge: false,
+      tunnel: false,
+      layer: 0,
+      from,
+      to,
+      points: [
+        [x0, 0, z0],
+        [x1, 0, z1],
+      ] as [number, number, number][],
+    });
+    const network = new RoadNetwork([
+      edge('a', 'A', 'B', 0, 300),
+      edge('b', 'B', 'C', 300, 600),
+      edge('c', 'C', 'D', 600, 900),
+      edge('side', 'B', 'S', 300, 300, 0, 200),
+    ]);
+    const s = new CourseStore('w', [], roadAt, () => network);
+    s.create('Route');
+    expect(s.addToRoute('a')).toBe(true);
+    // Not joined to a's end: the shortest way (b) comes with it.
+    expect(s.addToRoute('c')).toBe(true);
+    expect(s.course!.route).toEqual(['a', 'b', 'c']);
+    expect(s.routePath()!.length).toBeCloseTo(900, 3);
+    s.undoRouteStep();
+    expect(s.course!.route).toEqual(['a', 'b']);
+    s.addToRoute('c');
+    expect(s.autoGates({ every: 400 })).toBe(true);
+    const c = s.checked();
+    expect(c.kind).toBe('sprint');
+    expect(c.gates.length).toBeGreaterThanOrEqual(3);
+    expect(c.gates[c.gates.length - 1].at[0]).toBeGreaterThan(880);
+    s.undo();
+    expect(s.course!.gates).toEqual([]);
+    s.clearRoute();
+    expect(s.course!.route).toBeUndefined();
+  });
 });

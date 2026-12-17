@@ -149,7 +149,9 @@ export class Race {
       const sp = this.splits[k];
       if (sp.skipped) continue;
       const g = this.course.gates[sp.gate];
-      return { at: [g.at[0], g.at[1]], yaw: g.heading };
+      // A slalom gate's pole stands at `at`: back on its passing side instead.
+      const off = gateKind(g) === 'slalom' ? (Math.min(g.width, 8) / 2) * (g.side === 'left' ? 1 : -1) : 0;
+      return { at: [g.at[0] + Math.cos(g.heading) * off, g.at[1] - Math.sin(g.heading) * off], yaw: g.heading };
     }
     return { at: [this.course.start.at[0], this.course.start.at[1]], yaw: this.course.start.yaw };
   }

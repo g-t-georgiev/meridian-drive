@@ -42,6 +42,8 @@ import {
   stringifyOverlay,
   type Course,
   type EarthworksMode,
+  type Gate,
+  type GateKind,
   type LandCover,
   type OverlayEdit,
   type OverlayReport,
@@ -58,7 +60,16 @@ import { centrelineOf, EditorSession } from './session.ts';
 import { httpFetcher, WorldStore } from './world-store.ts';
 
 type P2 = [number, number];
-type Tool = 'select' | 'split' | 'junction' | 'gate' | 'start' | 'landcover' | 'addBuilding' | 'deleteBuilding';
+type Tool =
+  | 'select'
+  | 'split'
+  | 'junction'
+  | 'gate'
+  | 'start'
+  | 'route'
+  | 'landcover'
+  | 'addBuilding'
+  | 'deleteBuilding';
 
 declare global {
   interface Window {
@@ -141,7 +152,12 @@ async function main(): Promise<void> {
   ]);
   const renderer = new Renderer(gpu.device, gpu.format, { sampleCount: 4 });
   const session = new EditorSession(store.graph, edits);
-  const races = new CourseStore(area, courses, (x, z) => session.roadAt(x, z));
+  const races = new CourseStore(
+    area,
+    courses,
+    (x, z) => session.roadAt(x, z),
+    () => session.network,
+  );
   window.__races = races;
   edits.dirty = false;
   let version = 0;
@@ -434,7 +450,7 @@ async function main(): Promise<void> {
       }
       return;
     }
-    if (tool === 'select' || tool === 'split') {
+    if (tool === 'select' || tool === 'split' || tool === 'route') {
       const id = roadAt(e);
       if (id !== hoverRoad) {
         hoverRoad = id;
@@ -478,6 +494,11 @@ async function main(): Promise<void> {
       renderPanels();
       profile.show(session.profile());
       gizmoDirty = true;
+    } else if (tool === 'route') {
+      const id = roadAt(e);
+      if (!id) return flash('Click a road to add it to the route.');
+      if (!races.course) races.create('New course');
+      if (!races.addToRoute(id)) flash(`${id} can't be reached from the end of the route.`);
     } else if (tool === 'gate' || tool === 'start') {
       const p = groundAt(e);
       if (!p) return;
@@ -519,7 +540,7 @@ async function main(): Promise<void> {
     if (tag === 'INPUT' || tag === 'SELECT') return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
-    const racing = tool === 'gate' || tool === 'start';
+    const racing = tool === 'gate' || tool === 'start' || tool === 'route';
     const sel = races.selected;
     if (ctrl && key === 'z') {
       e.preventDefault();
@@ -554,6 +575,7 @@ async function main(): Promise<void> {
     else if (!ctrl && key === 'c') setTool('split');
     else if (!ctrl && key === 'g') setTool('gate');
     else if (!ctrl && key === 't') setTool('start');
+    else if (!ctrl && key === 'o') setTool('route');
     else if (!ctrl && key === 'j') setTool('junction');
     else if (!ctrl && key === 'r' && session.selected) toggleRun();
     else if (!ctrl && key === 'l') setTool('landcover');
@@ -606,6 +628,8 @@ async function main(): Promise<void> {
       gate: 'Click a road to add a gate after the selected one (it lines up with the road). Drag a gate to move it; Delete removes it; [ ] turn it, F reverses it, + - widen it. Ctrl+Z undoes course edits.',
       start:
         'Click where the car waits for the countdown: it faces along the road towards the first gate. Drag it to move it.',
+      route:
+        "Click the roads the course follows, in driving order: a road that doesn't join the end of the route is reached by the shortest way. Back takes the last pick off. Then Auto gates lays the start and gates out along it.",
     }[t];
     gizmoDirty = true;
   }
@@ -820,6 +844,13 @@ async function main(): Promise<void> {
   }
 
   // ---- Race courses ----
+  function gateLabel(g: Gate): string {
+    const kind = g.kind ?? 'checkpoint';
+    if (kind === 'bonus') return `bonus +${g.bonus ?? 0} s`;
+    if (kind === 'slalom') return `slalom ${g.side ?? 'left'}`;
+    return kind;
+  }
+
   function raceGizmo(): GizmoState['race'] {
     const c = races.course;
     if (!c) return undefined;
@@ -842,9 +873,12 @@ async function main(): Promise<void> {
           heading: g.heading,
           width: g.width,
           kind: i === finish ? ('finish' as const) : ('gate' as const),
+          gate: g.kind ?? 'checkpoint',
+          side: g.side === 'right' ? -1 : 1,
           selected: races.selected === i,
         })),
       ],
+      route: races.routePath()?.points,
     };
   }
 
@@ -898,6 +932,21 @@ async function main(): Promise<void> {
     const laps = $<HTMLInputElement>('#course-laps');
     laps.value = String(c?.laps ?? 1);
     laps.disabled = c?.kind !== 'circuit';
+    $<HTMLInputElement>('#course-countdown').value = c?.countdown !== undefined ? String(c.countdown) : '';
+    const path = races.routePath();
+    $<HTMLSpanElement>('#route-info').textContent = path
+      ? `${c!.route!.length} roads · ${(path.length / 1000).toFixed(2)} km${path.closed ? ' · loop' : ''}${path.missing.length ? ` · ${path.missing.length} missing` : ''}`
+      : '';
+    const gate = c && races.selected !== undefined && races.selected >= 0 ? c.gates[races.selected] : undefined;
+    $<HTMLDivElement>('#gate-edit').style.display = gate ? '' : 'none';
+    if (gate) {
+      const kind = gate.kind ?? 'checkpoint';
+      $<HTMLSelectElement>('#gate-kind').value = kind;
+      $<HTMLLabelElement>('#gate-bonus-label').style.display = kind === 'bonus' ? '' : 'none';
+      $<HTMLInputElement>('#gate-bonus').value = String(gate.bonus ?? '');
+      $<HTMLSelectElement>('#gate-side').style.display = kind === 'slalom' ? '' : 'none';
+      $<HTMLSelectElement>('#gate-side').value = gate.side ?? 'left';
+    }
     $<HTMLButtonElement>('#course-save').textContent = races.dirty ? 'Save course *' : 'Save course';
     const item = (text: string, i: number) => {
       const li = document.createElement('li');
@@ -919,7 +968,7 @@ async function main(): Promise<void> {
             item('start', -1),
             ...c.gates.map((g, i) =>
               item(
-                `gate ${i + 1}${i === (c.kind === 'sprint' ? c.gates.length - 1 : 0) ? ' (finish)' : ''} · ${g.width} m`,
+                `gate ${i + 1}${i === (c.kind === 'sprint' ? c.gates.length - 1 : 0) ? ' (finish)' : ''} · ${gateLabel(g)} · ${g.width} m`,
                 i,
               ),
             ),
@@ -952,6 +1001,39 @@ async function main(): Promise<void> {
   $<HTMLInputElement>('#course-laps').addEventListener('change', (e) =>
     races.setInfo({ laps: Math.max(1, Math.min(99, Math.round(Number((e.target as HTMLInputElement).value) || 1))) }),
   );
+  $<HTMLInputElement>('#course-countdown').addEventListener('change', (e) => {
+    const v = Number((e.target as HTMLInputElement).value);
+    races.setInfo({ countdown: v > 0 ? v : undefined });
+  });
+  const selectedGate = (): number | undefined =>
+    races.selected !== undefined && races.selected >= 0 ? races.selected : undefined;
+  $<HTMLSelectElement>('#gate-kind').addEventListener('change', (e) => {
+    const i = selectedGate();
+    if (i !== undefined) races.setKind(i, (e.target as HTMLSelectElement).value as GateKind);
+  });
+  $<HTMLInputElement>('#gate-bonus').addEventListener('change', (e) => {
+    const i = selectedGate();
+    const v = Number((e.target as HTMLInputElement).value);
+    if (i !== undefined && v > 0) races.setGate(i, { bonus: v });
+  });
+  $<HTMLSelectElement>('#gate-side').addEventListener('change', (e) => {
+    const i = selectedGate();
+    if (i !== undefined) races.setGate(i, { side: (e.target as HTMLSelectElement).value as 'left' | 'right' });
+  });
+  $<HTMLButtonElement>('#route-back').addEventListener('click', () => races.undoRouteStep());
+  $<HTMLButtonElement>('#route-clear').addEventListener('click', () => races.clearRoute());
+  $<HTMLButtonElement>('#auto-gates').addEventListener('click', () => {
+    const c = races.course;
+    if (!c?.route?.length) return flash('Pick the route first: the Route tool (O), then click its roads.');
+    if (c.gates.length && !confirm(`Replace the ${c.gates.length} gates with gates along the route?`)) return;
+    const every = Math.max(100, Number($<HTMLInputElement>('#auto-every').value) || 400);
+    try {
+      races.autoGates({ every });
+      flash(`${races.course!.gates.length} gates along the route (${races.course!.kind}).`);
+    } catch (err) {
+      flash(`No gates: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
   $<HTMLButtonElement>('#course-save').addEventListener('click', () => void saveCourse());
   $<HTMLButtonElement>('#race-here').addEventListener('click', () => {
     let course: Course;

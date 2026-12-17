@@ -28,7 +28,19 @@ export interface GizmoState {
   junctions?: V3[];
   /** The race course being edited: its start and gates, in driving order, on the ground. */
   race?: {
-    stops: { at: V3; heading: number; width: number; kind: 'start' | 'gate' | 'finish'; selected: boolean }[];
+    stops: {
+      at: V3;
+      heading: number;
+      width: number;
+      kind: 'start' | 'gate' | 'finish';
+      /** A gate's kind (how it looks in the game): an arch, an invisible sector, a pole, cones. */
+      gate?: 'checkpoint' | 'sector' | 'bonus' | 'slalom' | 'pair';
+      /** A slalom gate's passing side, +1 left, -1 right. */
+      side?: number;
+      selected: boolean;
+    }[];
+    /** The roads the course follows, as one path on the ground. */
+    route?: P2[];
   };
 }
 
@@ -191,6 +203,9 @@ export function gizmoGlb(s: GizmoState): Uint8Array | undefined {
   if (s.race) {
     const t = Math.max(0.15, 2 * px);
     const stops = s.race.stops;
+    // The route, wide and on the ground.
+    if (s.race.route && s.race.route.length > 1)
+      draped(meshes[M.select], s.race.route, false, t * 3, s.ground, 0.3 + px);
     // The way between stops, on the ground.
     for (let k = 1; k < stops.length; k++) {
       const [a, b] = [stops[k - 1].at, stops[k].at];
@@ -215,6 +230,33 @@ export function gizmoGlb(s: GizmoState): Uint8Array | undefined {
       if (st.kind === 'start') {
         // A car-sized block on the start line.
         box(meshes[mat], [x, y + 0.7, z], 1, 0.7, 1);
+      } else if (st.gate === 'slalom') {
+        // A pole, and its passing side marked on the ground.
+        box(meshes[mat], [x, y + GATE_HEIGHT / 2, z], t * 3, GATE_HEIGHT / 2, t * 3);
+        const sd = st.side ?? 1;
+        ribbon(
+          meshes[mat],
+          [
+            [x, y, z],
+            [x + lx * st.width * sd, y, z + lz * st.width * sd],
+          ],
+          t,
+          0.5,
+        );
+      } else if (st.gate === 'pair') {
+        for (const side of [-1, 1])
+          box(meshes[mat], [x + lx * half * side, y + 0.6, z + lz * half * side], t * 3, 0.6, t * 3);
+      } else if (st.gate === 'sector') {
+        // Invisible in the game: a line on the ground.
+        ribbon(
+          meshes[mat],
+          [
+            [x - lx * half, y, z - lz * half],
+            [x + lx * half, y, z + lz * half],
+          ],
+          t,
+          0.5,
+        );
       } else {
         for (const side of [-1, 1])
           box(
