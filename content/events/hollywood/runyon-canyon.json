@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "runyon-canyon",
+  "name": "Runyon Canyon climb",
+  "description": "Up the fire road through Runyon Canyon to the ridge; leaving the track is allowed, briefly.",
+  "world": "hollywood",
+  "type": "challenge",
+  "course": "runyon-canyon",
+  "traffic": "off",
+  "medals": {
+    "gold": 87.5,
+    "silver": 95.0,
+    "bronze": 106.0
+  }
+}
