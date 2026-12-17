@@ -6,6 +6,7 @@
 export type { GraphFile, TileData, WorldManifest } from './importer.ts';
 export * from './clearance.ts';
 export * from './course.ts';
+export * from './event.ts';
 export * from './route.ts';
 export * from './earthworks.ts';
 export * from './overlay.ts';
