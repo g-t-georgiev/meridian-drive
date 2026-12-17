@@ -60,7 +60,7 @@ A file that fails the checks (`parseEvent`) is skipped with a warning in the con
 | Dirt Mulholland                 | challenge   | `dirt-mulholland`       | 0.75 km            | off     | 52.0   | 56.5   | 1:03.0 |
 | Mulholland sprint               | race        | `mulholland-drive`      | 3.4 km             | light   | 3:27.5 | 3:46.0 | 4:12.0 |
 | Hollywood Boulevard time attack | time-attack | `boulevard-time-attack` | 2.5 km             | normal  | 1:10.0 | 1:16.0 | 1:25.0 |
-| Hollywood block circuit         | circuit     | `hollywood-block`       | 3.1 km lap, 2 laps | light   | 3:49.0 | 4:09.0 | 4:38.0 |
+| Hollywood block circuit         | circuit     | `hollywood-block`       | 3.1 km lap, 2 laps | off     | 3:49.0 | 4:09.0 | 4:38.0 |
 | Hollywood Hills dirt sprint     | challenge   | `hills-dirt`            | 0.46 km            | off     | 40.0   | 43.5   | 48.5   |
 
 **How the courses were laid out.** Each course follows a route on the road graph, made as the editor makes one: picked roads joined by the shortest way (`extendRoute`), then gates set along it by `autoGates`. A few were then adjusted:
@@ -82,7 +82,7 @@ A file that fails the checks (`parseEvent`) is skipped with a warning in the con
   - Boulevard: 68.01
   - Block: 222.38 for 2 laps
   - Dirt: 38.93
-- **Traffic:** the events add traffic, which the bot didn't have, so the margins also cover the time lost to it.
+- **Traffic:** circuits on city roads are raced with no traffic (as decided for city circuits; closed tracks will have none either). The sprints add traffic, which the bot didn't have, so the margins also cover the time lost to it.
 
 ## Where things are
 
