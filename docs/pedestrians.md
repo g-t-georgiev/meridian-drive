@@ -16,10 +16,46 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
 
 ## Backlog
 
-- **Pedestrians as physics and hit targets.** They aren't in the physics yet, so a car that reaches one goes through it. They should either dodge in time or be knocked down, without ragdolls. The design is still to be decided with Georgi.
+- **Pedestrians as physics and hit targets.** They aren't in the physics yet, so a car that reaches one goes through it. The design is decided; see [Reacting to cars: the plan](#reacting-to-cars-the-plan) below.
 - **Walking footpaths.** Footways and paths from the map data, not only the sidewalks along roads.
 - **Cars obeying the walk signals.** Today cars stop only for a pedestrian already on a crossing.
 - **Pedestrians in races.** They are off in races now, because they steer the race's traffic and an attempt must replay exactly. They can join races once the traffic model runs in the Rust core.
+
+## Reacting to cars: the plan
+
+Georgi decided how pedestrians and cars should meet. It is planned as its own PR, `feat/pedestrian-reactions`, after the traffic core moves to Rust. Ideally the pedestrians' decisions go in the same Rust crate, so they are deterministic too.
+
+- **Perception.** Each pedestrian has traits, seeded per pedestrian:
+  - a reaction time of 0.2 to 1.2 s;
+  - attentiveness, including being distracted on a phone;
+  - agility, by age and build.
+
+  They notice a car by sight (a view cone) and by sound (its speed, its horn).
+
+- **Threat.** The time to collision is weighed against the reaction time. A scare factor comes from the car's approach speed and the time to collision.
+- **Responses.** Each response is picked by weight, from the scare factor, the agility and some randomness:
+  - freeze for a moment;
+  - step back;
+  - sidestep;
+  - run clear;
+  - jump, dive or throw themselves away.
+
+  They move away from the car's path, toward free space (not into walls or other cars). Several animation variants and randomized timing keep any two responses from looking the same.
+
+- **Outcomes.**
+  - With enough time: a clean dodge.
+  - With a dodge started too late: a glancing hit.
+  - With no time: a hit.
+- **Hits.**
+  - A procedural knock-down: a simple articulated body or blended fall poses. No ragdoll library at first.
+  - A slide or tumble from the impulse.
+  - Getting up shaken afterwards is still Georgi's call.
+  - No gore and no blood.
+- **Determinism.** Everything comes from seeds, so it can work in races and replays later.
+- **Level of detail.** Only pedestrians near fast cars run the full model.
+- **Tests.**
+  - The time to collision and the choice of response.
+  - The same outcomes every time for scripted approaches.
 
 ## Where things are
 
