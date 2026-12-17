@@ -70,6 +70,13 @@
       button:disabled {
         opacity: 0.45;
       }
+      #gates li {
+        cursor: pointer;
+      }
+      #gates li.on {
+        color: #ffb347;
+        font-weight: 600;
+      }
       button.on {
         background: #3d8bfd;
         border-color: #3d8bfd;
@@ -170,6 +177,26 @@
         <h2>Edits</h2>
         <ol id="edits"></ol>
         <div id="report"></div>
+        <h2>Race</h2>
+        <div class="row">
+          <select id="course" title="This world's race courses"></select>
+          <button id="course-new">New</button>
+        </div>
+        <div class="row" id="course-info">
+          <input id="course-name" title="Name" style="width: 150px" />
+          <select id="course-kind" title="Sprint: ends at the last gate; circuit: laps back through the first">
+            <option value="sprint">sprint</option>
+            <option value="circuit">circuit</option>
+          </select>
+          <label>laps <input id="course-laps" type="number" min="1" max="99" value="1" style="width: 44px" /></label>
+        </div>
+        <div class="row">
+          <button data-tool="gate" title="G">Gates</button>
+          <button data-tool="start" title="T">Start</button>
+          <button id="course-save">Save course</button>
+          <button id="race-here" title="Open the game on this course (saved or not)">Race here</button>
+        </div>
+        <ol id="gates"></ol>
       </aside>
     </div>
     <div id="status"></div>

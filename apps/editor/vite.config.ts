@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseOverlay, stringifyOverlay } from '@meridian/world-import/browser';
+import { parseCourse, parseOverlay, stringifyCourse, stringifyOverlay } from '@meridian/world-import/browser';
 import { defineConfig, type Plugin } from 'vite-plus';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -15,6 +15,8 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const WORLD_DIR = process.env.EDITOR_WORLD_DIR ?? join(ROOT, 'data', 'world');
 /** The hybrid-map edits, in git: `content/worlds/<area>/edits.json`. */
 const EDITS_DIR = join(ROOT, 'content', 'worlds');
+/** Race courses, in git: `content/races/<area>/<id>.json`. */
+const RACES_DIR = join(ROOT, 'content', 'races');
 const AREA = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 type Next = () => void;
@@ -71,9 +73,13 @@ function build(area: string): Promise<{ ok: boolean; log: string }> {
  * The editor's local API, in the dev server only (never in a build):
  * - `GET /api/edits/<area>`: the area's edits file (an empty overlay when there is none);
  * - `PUT /api/edits/<area>`: validates and writes it;
- * - `POST /api/build/<area>`: rebuilds the world with it and returns the overlay report.
+ * - `POST /api/build/<area>`: rebuilds the world with it and returns the overlay report;
+ * - `GET /api/races/<area>`: the area's race courses;
+ * - `PUT /api/races/<area>/<id>`: validates a course and writes it.
  */
 async function api(req: IncomingMessage, res: ServerResponse, next: Next): Promise<void> {
+  const race = req.url?.split('?')[0].match(/^\/api\/races\/([^/]+)(?:\/([^/]+))?$/);
+  if (race) return races(req, res, race[1], race[2]);
   const m = req.url?.split('?')[0].match(/^\/api\/(edits|build)\/([^/]+)$/);
   if (!m) return next();
   const [, what, area] = m;
@@ -96,6 +102,31 @@ async function api(req: IncomingMessage, res: ServerResponse, next: Next): Promi
       const overlay =
         result.ok && existsSync(manifest) ? JSON.parse(await readFile(manifest, 'utf8')).overlay : undefined;
       return send(res, result.ok ? 200 : 500, { ...result, overlay });
+    }
+    send(res, 405, { error: 'method not allowed' });
+  } catch (e) {
+    send(res, 400, { error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+async function races(req: IncomingMessage, res: ServerResponse, area: string, id?: string): Promise<void> {
+  if (!AREA.test(area) || (id !== undefined && !AREA.test(id))) return send(res, 400, { error: 'bad name' });
+  const dir = join(RACES_DIR, area);
+  try {
+    if (req.method === 'GET' && id === undefined) {
+      const files = existsSync(dir) ? (await readdir(dir)).filter((f) => f.endsWith('.json')).sort() : [];
+      return send(
+        res,
+        200,
+        await Promise.all(files.map(async (f) => JSON.parse(await readFile(join(dir, f), 'utf8')) as unknown)),
+      );
+    }
+    if (req.method === 'PUT' && id !== undefined) {
+      const course = parseCourse(JSON.parse(await body(req)));
+      if (course.id !== id || course.world !== area) return send(res, 400, { error: 'id or world does not match' });
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, `${id}.json`), stringifyCourse(course));
+      return send(res, 200, { ok: true });
     }
     send(res, 405, { error: 'method not allowed' });
   } catch (e) {

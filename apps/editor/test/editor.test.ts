@@ -2,7 +2,9 @@ import { describe, expect, test } from 'vite-plus/test';
 import {
   CLEARANCE,
   HEIGHT_RES,
+  parseCourse,
   RoadNetwork,
+  stringifyCourse,
   type GraphFile,
   type OverviewIndex,
   type TileData,
@@ -10,6 +12,7 @@ import {
 } from '@meridian/world-import/browser';
 import { selectLod } from '@meridian/world-render';
 import { EditStore } from '../src/edits.ts';
+import { CourseStore } from '../src/races.ts';
 import { insertIndex, nearestOnPolyline, pointInPolygon, steepestGrade } from '../src/geometry.ts';
 import { editedHeights } from '../src/profile.ts';
 import { centrelineOf, EditorSession } from '../src/session.ts';
@@ -587,5 +590,81 @@ describe('frustum', () => {
     const back: [number, number, number] = [c.position[0] * 3, 0, c.position[2] * 3];
     expect(c.boxVisible([back[0] - 5, -5, back[2] - 5], [back[0] + 5, 5, back[2] + 5])).toBe(false);
     expect(c.boxVisible([5000, -5, -5], [5010, 5, 5])).toBe(false);
+  });
+});
+
+describe('race courses', () => {
+  // A road along x (drawn westwards, to show gates follow the way driven, not the drawing).
+  const roadAt = (_x: number, z: number) =>
+    Math.abs(z) < 10 ? { dir: [-1, 0] as [number, number], width: 8 } : undefined;
+
+  test('gates line up with the road, the way driven; start faces the first gate', () => {
+    const s = new CourseStore('w', [], roadAt);
+    const c = s.create('Harbour Run');
+    expect(c.id).toBe('harbour-run');
+    s.setStart([0, 0]);
+    s.addGate([100, 2]);
+    s.addGate([200, 0]);
+    const course = s.checked();
+    expect(course.start.at).toEqual([0, 0]);
+    // Heading pi/2 is +x: towards the gates.
+    expect(course.start.yaw).toBeCloseTo(Math.PI / 2, 3);
+    expect(course.gates.map((g) => g.heading)).toEqual([1.5708, 1.5708]);
+    expect(course.gates[0].width).toBe(14);
+    // Off the road: towards the next stop, default width.
+    s.selected = 0;
+    s.addGate([150, 60]);
+    expect(s.course!.gates.map((g) => g.at)).toEqual([
+      [100, 2],
+      [150, 60],
+      [200, 0],
+    ]);
+    expect(s.course!.gates[1].width).toBe(24);
+    expect(s.selected).toBe(1);
+  });
+
+  test('move, turn, widen, delete, undo; pick finds the nearest stop', () => {
+    const s = new CourseStore('w', [], roadAt);
+    s.create('Loop');
+    s.setStart([0, 0]);
+    s.addGate([100, 0]);
+    s.addGate([200, 0]);
+    s.addGate([300, 0]);
+    s.move(1, [210, 3]);
+    expect(s.course!.gates[1].at).toEqual([210, 3]);
+    s.turn(1, Math.PI);
+    expect(s.course!.gates[1].heading).toBeCloseTo(-Math.PI / 2, 3);
+    s.widen(1, -20);
+    expect(s.course!.gates[1].width).toBe(4);
+    s.deleteGate(2);
+    expect(s.course!.gates).toHaveLength(2);
+    s.undo();
+    expect(s.course!.gates).toHaveLength(3);
+    s.redo();
+    expect(s.course!.gates).toHaveLength(2);
+    expect(s.pick(1, 1, 5)).toBe(-1);
+    expect(s.pick(208, 2, 5)).toBe(1);
+    expect(s.pick(500, 0, 5)).toBeUndefined();
+    s.setInfo({ kind: 'circuit', laps: 3 });
+    expect(() => s.checked()).toThrow(/at least 3 gates/);
+    s.undo();
+    expect(s.checked().kind).toBe('sprint');
+  });
+
+  test('saved courses round-trip in the content layout and stay in the list', () => {
+    const s = new CourseStore('w', [], roadAt);
+    s.create('Sprint');
+    s.setStart([0, 0]);
+    s.addGate([50, 0]);
+    expect(s.dirty).toBe(true);
+    const text = stringifyCourse(s.checked());
+    expect(text).toContain('"at": [50, 0]');
+    expect(parseCourse(JSON.parse(text))).toEqual(s.checked());
+    s.saved();
+    expect(s.dirty).toBe(false);
+    expect(s.courses.map((c) => c.id)).toEqual(['sprint']);
+    s.open('sprint');
+    expect(s.course).toEqual(s.courses[0]);
+    expect(s.course).not.toBe(s.courses[0]);
   });
 });

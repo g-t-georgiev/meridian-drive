@@ -17,6 +17,7 @@ import {
   deckSpans,
   findRun,
   RoadNetwork,
+  roadWidth,
   runProfileFor,
   sampleCurve,
   simplifyPolyline,
@@ -179,6 +180,18 @@ export class EditorSession {
       if (d <= r) hits.push([e.id, d]);
     }
     return hits.sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  }
+
+  /** The road nearest (x, z) within `r` metres: its direction there (as drawn, from `from` to `to`) and width. */
+  roadAt(x: number, z: number, r = 15): { id: string; dir: P2; width: number } | undefined {
+    const id = this.roadsNear(x, z, r)[0];
+    const e = id ? this.network.edge(id) : undefined;
+    if (!id || !e) return undefined;
+    const line = this.centreline(id);
+    const hit = nearestOnPolyline([x, z], line);
+    const [a, b] = [line[hit.i], line[Math.min(line.length - 1, hit.i + 1)]];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return { id, dir: [(b[0] - a[0]) / len, (b[1] - a[1]) / len], width: roadWidth(e) };
   }
 
   /** Selects road `id` alone (no run). */
