@@ -16,8 +16,14 @@
  *   started), and are dropped beyond it. Beyond `nearRadius` they are stepped only every
  *   `FAR_EVERY` steps (with that step's time): far away nobody sees the difference.
  *
+ * - **Perception** (layer 1 of their behaviour, `perception.ts`). With a `perception` set,
+ *   each pedestrian within `PERCEIVE_RADIUS` of a moving or honking vehicle works out, every
+ *   step, which vehicles it has noticed and the threat each poses (`threats`). It doesn't act
+ *   on them yet: the evasion layer will.
+ *
  * Deterministic for a seed and the same focus and vehicles each step.
  */
+import type { Perception, PerceivingPed, PerceivedCar, Threat } from './perception.ts';
 import { Rng } from './rng.ts';
 import type { SidewalkGraph, WalkPoint } from './sidewalks.ts';
 import type { Obstacle } from './traffic.ts';
@@ -34,8 +40,11 @@ export interface CrowdOptions {
   nearRadius?: number;
 }
 
-/** A vehicle pedestrians look out for. */
-export type Vehicle = Pick<Obstacle, 'x' | 'z' | 'heading' | 'speed'>;
+/** A vehicle pedestrians look out for: an `id` (for perception; default its index) and its horn. */
+export type Vehicle = Pick<Obstacle, 'x' | 'z' | 'heading' | 'speed'> & { id?: number; horn?: boolean };
+
+/** Pedestrians within this distance of a moving or honking vehicle perceive it, metres. */
+export const PERCEIVE_RADIUS = 60;
 
 const CROSS_CLEAR = 45;
 const CROSS_TIME = 5;
@@ -77,6 +86,8 @@ export class Pedestrian {
   came = -1;
   /** Walking phase (radians), for the walk animation. */
   stride = 0;
+  /** The vehicles it has noticed, the most threatening first (empty when not perceiving). */
+  threats: Threat[] = [];
 
   constructor(id: number, link: number, dir: 1 | -1, s: number, pace: number, look: number) {
     this.id = id;
@@ -105,6 +116,10 @@ export class Crowd {
   private started = false;
   private readonly far = new Map<number, number>();
   private readonly point: WalkPoint = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+  /** Layer 1: what pedestrians notice of vehicles (none: they don't perceive). */
+  perception?: Perception;
+  private readonly perceiving: PerceivingPed[] = [];
+  private readonly perceived: PerceivedCar[] = [];
 
   constructor(graph: SidewalkGraph, options: CrowdOptions) {
     this.graph = graph;
@@ -147,6 +162,29 @@ export class Crowd {
     }
     for (const ped of gone) this.remove(ped);
     if (focus && (!this.started || this.tick % SPAWN_EVERY === 0)) this.spawn(focus);
+    if (this.perception) this.perceive(this.perception, dt, vehicles);
+  }
+
+  /** Layer 1: the threats each pedestrian near a moving or honking vehicle perceives. */
+  private perceive(perception: Perception, dt: number, vehicles: readonly Vehicle[]): void {
+    this.perceived.length = 0;
+    vehicles.forEach((v, k) => {
+      if (Math.abs(v.speed) > 1 || v.horn)
+        this.perceived.push({ id: v.id ?? k, x: v.x, z: v.z, heading: v.heading, speed: v.speed, horn: v.horn });
+    });
+    this.perceiving.length = 0;
+    const p: WalkPoint = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+    for (const ped of this.peds) {
+      this.position(ped, p);
+      const near = this.perceived.some((v) => Math.hypot(v.x - p.x, v.z - p.z) < PERCEIVE_RADIUS);
+      if (near) this.perceiving.push({ id: ped.id, x: p.x, z: p.z, facing: Math.atan2(p.dx, p.dz) });
+      else ped.threats = [];
+    }
+    const threats = perception.perceive(this.perceiving, this.perceived, dt);
+    for (const ped of this.peds) {
+      const t = threats.get(ped.id);
+      if (t) ped.threats = t;
+    }
   }
 
   /** Where a pedestrian is (on its path, plus any sidestep), facing the way it walks. */

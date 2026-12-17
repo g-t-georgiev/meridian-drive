@@ -24,6 +24,7 @@
  *   the quality tier.
  * - `?peds=off` leaves the sidewalks empty (pedestrians are sized by the quality tier)
  */
+import { PedDebugSystem, PedDebugView } from './traffic/ped-debug.ts';
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
@@ -152,12 +153,15 @@ async function main(): Promise<void> {
           radius: quality.budget.trafficRadius,
         };
   // Pedestrians on the sidewalks, sized by the tier too: `?peds=off` leaves them empty.
+  // `?pedlab` is the pedestrians' lab: twice as many, and their perception drawn over the game
+  // (`?peddebug` draws it alone).
+  const pedLab = params.has('pedlab');
   const pedestrians =
     params.get('peds') === 'off'
       ? undefined
       : {
           seed: traffic?.seed ?? 1,
-          density: quality.budget.pedestrians,
+          density: quality.budget.pedestrians * (pedLab ? 2 : 1),
           drawRadius: quality.budget.pedestrianDrawRadius,
         };
   const game = await Game.create({
@@ -175,6 +179,7 @@ async function main(): Promise<void> {
     events: { events: loadEvents(), store: defaultProgressStore(), hud: new EventsHudView(document) },
   });
   window.__game = game;
+  if (pedLab || params.has('peddebug')) game.scheduler.add(new PedDebugSystem(new PedDebugView(document)));
   credit.textContent = world.attribution;
   const raceId = inline?.id ?? params.get('race');
   if (raceId) {

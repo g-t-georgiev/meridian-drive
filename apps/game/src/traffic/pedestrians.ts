@@ -12,7 +12,7 @@
  *   race's traffic).
  */
 import { indexOf, Phase, System, type Entity, type SystemContext, type World } from '@meridian/ecs';
-import type { Physics } from '@meridian/physics';
+import type { Physics, PhysicsModule } from '@meridian/physics';
 import {
   fromTRS,
   loadGltf,
@@ -25,7 +25,7 @@ import {
   type Model,
   type Renderer,
 } from '@meridian/render';
-import { Crowd, LOOKS, SidewalkGraph, type Pedestrian, type Vehicle } from '@meridian/traffic';
+import { Crowd, LOOKS, Perception, SidewalkGraph, type Pedestrian, type Vehicle } from '@meridian/traffic';
 import { MeshBuilder, type V3 } from '@meridian/world-render';
 import type { RoadNetwork } from '@meridian/world-import/browser';
 import {
@@ -139,7 +139,7 @@ export class PedestrianDirector {
   private look?: FigureLook;
   private readonly drawRadius: number;
 
-  constructor(roads: RoadNetwork, settings: PedestrianSettings) {
+  constructor(module: Pick<PhysicsModule, 'Perceiver'>, roads: RoadNetwork, settings: PedestrianSettings) {
     this.settings = settings;
     this.drawRadius = settings.drawRadius ?? 120;
     this.crowd = new Crowd(new SidewalkGraph(roads), {
@@ -147,6 +147,7 @@ export class PedestrianDirector {
       density: settings.density,
       radius: settings.radius,
     });
+    this.crowd.perception = new Perception(module, settings.seed);
   }
 
   async load(renderer: Renderer): Promise<void> {
@@ -267,6 +268,11 @@ export class PedestrianDirector {
   }
 }
 
+/** The player's car's id as a vehicle pedestrians perceive (traffic cars use their own ids, from 1). */
+export const PLAYER_VEHICLE = 0;
+/** A horn is heard for this long after it sounds, seconds. */
+const HORN_HEARD = 0.6;
+
 /** The player's car as a vehicle pedestrians look out for. */
 function playerVehicle(world: World): Vehicle | undefined {
   const q = world.query([PlayerControlled, Pose]);
@@ -275,7 +281,8 @@ function playerVehicle(world: World): Vehicle | undefined {
   const i = indexOf(e);
   const p = world.store(Pose);
   const speed = world.get(e, CarTelemetry)?.state[10] ?? 0;
-  return { x: p.x[i], z: p.z[i], heading: headingOf([p.qx[i], p.qy[i], p.qz[i], p.qw[i]]), speed: Math.abs(speed) };
+  const heading = headingOf([p.qx[i], p.qy[i], p.qz[i], p.qw[i]]);
+  return { id: PLAYER_VEHICLE, x: p.x[i], z: p.z[i], heading, speed: Math.abs(speed) };
 }
 
 /**
@@ -285,6 +292,8 @@ export class PedestrianSystem extends System {
   readonly phase = Phase.Input;
   readonly order = 6;
   private readonly vehicles: Vehicle[] = [];
+  /** Traffic cars' horns, by car id: seconds left heard. */
+  private readonly horns = new Map<number, number>();
 
   update({ world, services, dt }: SystemContext): void {
     const director = services.tryGet(PedestrianService);
@@ -300,11 +309,18 @@ export class PedestrianSystem extends System {
     // The player first: the crowd stays around it.
     this.vehicles.push(player);
     const traffic = services.tryGet(TrafficService);
-    if (traffic)
+    for (const [id, left] of this.horns) {
+      if (left - dt > 0) this.horns.set(id, left - dt);
+      else this.horns.delete(id);
+    }
+    if (traffic) {
+      for (const car of traffic.traffic.honks) this.horns.set(car.id, HORN_HEARD);
       for (const car of traffic.traffic.cars) {
         const p = traffic.traffic.position(car);
-        this.vehicles.push({ x: p.x, z: p.z, heading: Math.atan2(p.dx, p.dz), speed: car.v });
+        const horn = this.horns.has(car.id);
+        this.vehicles.push({ id: car.id, x: p.x, z: p.z, heading: Math.atan2(p.dx, p.dz), speed: car.v, horn });
       }
+    }
     director.tick(world, services.get(PhysicsService), scene, dt, this.vehicles);
   }
 }

@@ -65,7 +65,7 @@ jobs:
       - name: WASM tests (incl. bit-for-bit match with native)
         run: vp run --filter @meridian/physics test:wasm
       - name: Race ghosts replay exactly; traffic is deterministic and holds its lanes (game client and traffic view on the WASM build)
-        run: vp test run apps/game/test/race-replay.test.ts apps/game/test/traffic.test.ts packages/traffic/test/traffic.test.ts
+        run: vp test run apps/game/test/race-replay.test.ts apps/game/test/traffic.test.ts packages/traffic/test/traffic.test.ts packages/traffic/test/perception.test.ts
         env:
           REQUIRE_WASM: '1'
       - name: Vehicle FFI library (header must be up to date)

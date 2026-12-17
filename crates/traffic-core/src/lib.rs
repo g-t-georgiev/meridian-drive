@@ -8,6 +8,7 @@
 
 pub mod idm;
 pub mod lanes;
+pub mod perception;
 pub mod rng;
 pub mod scenario;
 pub mod traffic;

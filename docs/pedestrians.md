@@ -10,6 +10,13 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
 - **Walking** (`crowd.ts`). Each pedestrian walks at its own pace (1.1 to 1.6 m/s) and picks a way at each node: rarely straight back, a crossing less often than staying on its side.
 - **Crossing.** A pedestrian waits at the kerb until the signal shows walk (if there is one) and no vehicle within 45 m would reach the crossing within 5 s. While it is on a crossing, it is an obstacle for traffic, which stops for it (but doesn't swerve or honk at it).
 - **Reacting to cars.** A vehicle coming at it within 14 m, faster than 3 m/s, makes it step back from the road (up to 2.5 m); over 10 m/s it runs. The fright lasts 1.5 s, then it walks back onto its path.
+- **Perception** (L1 of [the plan](#reacting-to-cars-the-plan), built). Every pedestrian within 60 m of a moving or honking car works out each step what it has noticed of the cars, and the threat each poses. It runs in the Rust core (`crates/traffic-core/src/perception.rs`, in the physics WASM module), so it is the same in every browser. Nothing acts on it yet: the step-back above stays until L2.
+  - **Traits**, seeded by the pedestrian's id: a reaction time of 0.2 to 1.2 s (slower when less agile), attentiveness, a phone (one in five: a 35° half-cone instead of 100°, a shorter reach, and a third less hearing), agility by age, and a temperament.
+  - **Noticing.** Seen inside the view cone out to 70 m times its attentiveness. Heard within 2 m per m/s of the car's speed (at most 35 m), or 60 m for a horn. A car out of sight and earshot is remembered for 1.5 s.
+  - **Reacting.** A car counts as reacted to once it has been noticed for the reaction time.
+  - **Threat.** The time to collision assumes the car keeps its course and the pedestrian stands still: it is the time until the car's path is within 1.6 m. The margin is that time less the reaction time still to come (negative: too late). The scare (0 to 1) grows with the closing speed (most at 15 m/s) and with how soon (nothing beyond 4 s). A near miss, its path within 4.5 m, scares half as much at most. A horn adds 0.2.
+  - **Cost.** 160 pedestrians among a few cars take under 0.1 ms per step.
+  - **`?pedlab`** doubles the pedestrians and draws their perception over the game (`?peddebug` draws it alone): each view cone (drawn up to 10 m), a line to each car seen or heard, coloured green to red by scare, and labels with the traits and the top threat.
 - **Spawning.** Pedestrians appear on sidewalks around you (out of sight once started) and are dropped when far away.
 - **Level of detail.** Beyond 80 m they are stepped every 4th tick, with that tick's time. Only those within the tier's draw distance are drawn.
 - **Drawing.** One low-poly figure (legs, torso and arms, head and hands), repainted per look (six), so all of them draw as 3 instanced batches. A bob and a sway as they walk.
@@ -43,6 +50,7 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
 - **Noticing a car.** They see it inside a view cone and hear it by its speed and its horn.
 - **Threat.** The time to collision is weighed against the reaction time. A scare factor comes from the car's approach speed and the time to collision.
 - **Debug overlay.** It shows view cones, the threats noticed, the time to collision and the scare.
+- **Built** (see Perception above). The blackboard of street events starts with L2, its first reader.
 
 ### L2: evasion
 
@@ -96,8 +104,11 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
 
 ## Where things are
 
-| File                                   | What                                          |
-| -------------------------------------- | --------------------------------------------- |
-| `packages/traffic/src/sidewalks.ts`    | Sidewalk graph: sidewalks, corners, crossings |
-| `packages/traffic/src/crowd.ts`        | Pedestrians: walking, crossing, reacting      |
-| `apps/game/src/traffic/pedestrians.ts` | Pedestrian entities, the figure, the systems  |
+| File                                    | What                                          |
+| --------------------------------------- | --------------------------------------------- |
+| `packages/traffic/src/sidewalks.ts`     | Sidewalk graph: sidewalks, corners, crossings |
+| `packages/traffic/src/crowd.ts`         | Pedestrians: walking, crossing, reacting      |
+| `crates/traffic-core/src/perception.rs` | Perception: traits, noticing, threat (L1)     |
+| `packages/traffic/src/perception.ts`    | The game's view of the perception             |
+| `apps/game/src/traffic/pedestrians.ts`  | Pedestrian entities, the figure, the systems  |
+| `apps/game/src/traffic/ped-debug.ts`    | The `?pedlab` perception overlay              |

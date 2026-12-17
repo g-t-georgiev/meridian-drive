@@ -235,7 +235,7 @@ export class Game implements RaceHost {
     }
     if (game.events && game.renderer) await game.loadMarkers(game.renderer, game.events);
     if (game.pedestrianSettings && !options.world.noTraffic) {
-      const peds = new PedestrianDirector(options.world.roads, game.pedestrianSettings);
+      const peds = new PedestrianDirector(options.physics, options.world.roads, game.pedestrianSettings);
       if (game.renderer) await peds.load(game.renderer);
       game.pedestrians = peds;
       game.services.provide(PedestrianService, peds);
