@@ -17,7 +17,15 @@
  * Every link is a polyline walked either way; nodes are where links end.
  */
 import type { RoadEdgeInfo, RoadNetwork } from '@meridian/world-import/browser';
-import { stationsOf, type V3 } from './lanes.ts';
+import type { V3 } from './traffic.ts';
+
+/** Distance along a polyline (horizontal) of each of its points. */
+export function stationsOf(points: readonly V3[]): number[] {
+  const out = [0];
+  for (let i = 1; i < points.length; i++)
+    out.push(out[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][2] - points[i - 1][2]));
+  return out;
+}
 
 /** Classes that have sidewalks. */
 const WALKED_CLASSES = ['primary', 'secondary', 'tertiary', 'residential'];

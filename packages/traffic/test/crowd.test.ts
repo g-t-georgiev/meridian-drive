@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vite-plus/test';
 import type { RoadEdgeInfo } from '@meridian/world-import/browser';
 import { Crowd, SIGNAL_CYCLE } from '../src/crowd.ts';
-import type { V3 } from '../src/lanes.ts';
+import type { V3 } from '../src/traffic.ts';
 import { SIDEWALK, SidewalkGraph } from '../src/sidewalks.ts';
 
 type Edge = Omit<RoadEdgeInfo, 'stations'>;

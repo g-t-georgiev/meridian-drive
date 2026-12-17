@@ -228,7 +228,7 @@ export class Game implements RaceHost {
     game.world.add(game.player, PlayerControlled);
     if (game.trafficSettings && !options.world.noTraffic) {
       // Traffic cars are the player's car (its physics and model), repainted.
-      const traffic = new TrafficDirector(options.world.roads, game.carSpec, game.trafficSettings);
+      const traffic = new TrafficDirector(options.physics, options.world.roads, game.carSpec, game.trafficSettings);
       if (game.renderer) await traffic.load(game.renderer, game.carLodScale);
       game.traffic = traffic;
       game.services.provide(TrafficService, traffic);
@@ -347,7 +347,7 @@ export class Game implements RaceHost {
 
   /** A traffic model on this world's roads, with the traffic cars' look (shared, loaded once). */
   private async trafficDirector(settings: TrafficSettings): Promise<TrafficDirector> {
-    const director = new TrafficDirector(this.source.roads, this.carSpec, settings);
+    const director = new TrafficDirector(this.module, this.source.roads, this.carSpec, settings);
     const look = this.traffic ?? this.trafficLook;
     if (look) director.shareLook(look);
     else if (this.renderer) {
@@ -361,6 +361,7 @@ export class Game implements RaceHost {
 
   private dropRaceTraffic(): void {
     this.raceTraffic.director?.clear(this.world, this.physics, this.scene);
+    this.raceTraffic.director?.traffic.free();
     this.raceTraffic.director = undefined;
   }
 
