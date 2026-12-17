@@ -35,7 +35,20 @@ pub struct Simulation {
     terrain: BTreeMap<TileKey, (Lod, ColliderHandle)>,
     /// Static meshes that belong to a tile (roads, bridge decks, building walls).
     tile_meshes: BTreeMap<TileKey, Vec<ColliderHandle>>,
+    /// Per-cell ground surfaces of terrain tiles (land cover), kept across level-of-detail swaps.
+    terrain_surfaces: BTreeMap<TileKey, SurfaceGrid>,
 }
+
+/// A tile's ground surface per cell: `res` x `res` surface ids, row-major from the tile's
+/// -x, -z corner (rows along z, as the heights).
+struct SurfaceGrid {
+    res: usize,
+    cells: Vec<u8>,
+}
+
+/// Set in a terrain heightfield's `user_data` (above the surface id in the low byte): its
+/// surface may come from the tile's surface grid.
+const TERRAIN_FLAG: u128 = 1 << 8;
 
 impl Default for Simulation {
     fn default() -> Self {
@@ -54,6 +67,27 @@ fn w(x: Vector) -> vehicle::Vec3 {
 struct Query<'a> {
     world: &'a PhysicsWorld,
     own: RigidBodyHandle,
+    surfaces: &'a BTreeMap<TileKey, SurfaceGrid>,
+}
+
+impl Query<'_> {
+    /// The surface a hit on `collider` at `point` lands on: the collider's own, or, on terrain
+    /// with a surface grid, the grid cell under the point.
+    fn surface_at(&self, collider: &Collider, point: Vector) -> Surface {
+        let own = Surface::from_id(collider.user_data as u8);
+        if collider.user_data & TERRAIN_FLAG == 0 {
+            return own;
+        }
+        let (fx, fz) = (point.x / TILE_SIZE, point.z / TILE_SIZE);
+        let key = TileKey::new(fx.floor() as i32, fz.floor() as i32);
+        match self.surfaces.get(&key) {
+            Some(grid) => {
+                let cell = |f: f32| (((f - f.floor()) * grid.res as f32) as usize).min(grid.res - 1);
+                Surface::from_id(grid.cells[cell(fz) * grid.res + cell(fx)])
+            }
+            None => own,
+        }
+    }
 }
 
 impl ChassisQuery for Query<'_> {
@@ -68,7 +102,7 @@ impl ChassisQuery for Query<'_> {
         Some(GroundHit {
             distance: hit.time_of_impact,
             normal: w(hit.normal),
-            surface: Surface::from_id(collider.user_data as u8),
+            surface: self.surface_at(collider, point),
             ground_velocity: w(ground_velocity),
         })
     }
@@ -86,6 +120,7 @@ impl Simulation {
             scratch: Vec::with_capacity(8),
             terrain: BTreeMap::new(),
             tile_meshes: BTreeMap::new(),
+            terrain_surfaces: BTreeMap::new(),
         }
     }
 
@@ -145,10 +180,28 @@ impl Simulation {
         let collider = ColliderBuilder::heightfield(grid, Vector::new(TILE_SIZE, 1.0, TILE_SIZE))
             .translation(centre)
             .friction(0.8)
-            .user_data(surface as u128);
+            .user_data(surface as u128 | TERRAIN_FLAG);
         let handle = self.world.insert_collider(collider, None);
         self.terrain.insert(key, (lod, handle));
         Ok(())
+    }
+
+    /// Gives terrain tile `key` a ground surface per cell (its land cover): `cells` is `res` x
+    /// `res` surface ids, row-major from the tile's -x, -z corner. Wheels on the tile's
+    /// heightfield take the surface of the cell under them; without a grid, the tile's own.
+    /// It applies to whichever level of detail is loaded and stays until
+    /// `remove_terrain_surfaces`.
+    pub fn set_terrain_surfaces(&mut self, key: TileKey, res: usize, cells: &[u8]) -> Result<(), String> {
+        if res == 0 || cells.len() != res * res {
+            return Err(format!("a surface grid needs {res} x {res} cells, got {}", cells.len()));
+        }
+        self.terrain_surfaces.insert(key, SurfaceGrid { res, cells: cells.to_vec() });
+        Ok(())
+    }
+
+    /// Drops tile `key`'s surface grid; false if it had none.
+    pub fn remove_terrain_surfaces(&mut self, key: TileKey) -> bool {
+        self.terrain_surfaces.remove(&key).is_some()
     }
 
     /// Adds a static triangle mesh that belongs to tile `key` (its roads, bridge decks or
@@ -347,7 +400,7 @@ impl Simulation {
                 let body = &self.world.bodies[car.body];
                 let state = chassis_state(body);
                 car.vehicle.weather = self.weather;
-                let query = Query { world: &self.world, own: car.body };
+                let query = Query { world: &self.world, own: car.body, surfaces: &self.terrain_surfaces };
                 self.scratch.clear();
                 self.scratch.extend_from_slice(car.vehicle.step(SUBSTEP_DT, &car.input, &state, &query));
                 let body = &mut self.world.bodies[car.body];

@@ -7,7 +7,14 @@
  */
 import type { TileData } from '@meridian/world-import/browser';
 import { loadGltf, worldMatrices, type DrawItem, type Renderer } from '@meridian/render';
-import { buildTileContent, lodHeights, SURFACE, terrainGlb, type TileContent } from '@meridian/world-render';
+import {
+  buildTileContent,
+  lodHeights,
+  SURFACE,
+  SURFACE_RES,
+  terrainGlb,
+  type TileContent,
+} from '@meridian/world-render';
 import type { WorldSource } from './world-source.ts';
 
 /** The physics calls the streamer uses (the WASM `Physics` class). */
@@ -17,6 +24,8 @@ export interface TerrainPhysics {
   remove_terrain_tile(tx: number, tz: number): boolean;
   add_tile_mesh(tx: number, tz: number, vertices: Float32Array, indices: Uint32Array, surface: number): void;
   remove_tile_meshes(tx: number, tz: number): number;
+  set_terrain_surfaces(tx: number, tz: number, res: number, cells: Uint8Array): void;
+  remove_terrain_surfaces(tx: number, tz: number): boolean;
   ground_height(x: number, z: number): number;
 }
 
@@ -24,7 +33,11 @@ export interface TerrainPhysics {
 const UNLOAD = 0;
 const FULL = 1;
 
-/** Off-road ground. Roads, bridge decks and building walls have their own colliders. */
+/**
+ * Off-road ground where a tile has no surface grid yet. Each tile's land cover then sets the
+ * surface per 8 m cell (`terrainSurfaces`: sand, dirt, forest floor, grass). Roads, bridge
+ * decks and building walls have their own colliders.
+ */
 const TERRAIN_SURFACE = SURFACE.grass;
 
 interface LoadedTile {
@@ -153,6 +166,7 @@ export class TerrainStreamer {
   private unload(key: string, tx: number, tz: number): void {
     this.physics.remove_terrain_tile(tx, tz);
     this.physics.remove_tile_meshes(tx, tz);
+    this.physics.remove_terrain_surfaces(tx, tz);
     const t = this.tiles.get(key);
     t?.item.model.destroy();
     t?.contentItem?.model.destroy();
@@ -194,6 +208,7 @@ export class TerrainStreamer {
       if (!content) {
         content = buildTileContent(tile, this.source.roads);
         for (const c of content.colliders) this.physics.add_tile_mesh(tx, tz, c.vertices, c.indices, c.surface);
+        this.physics.set_terrain_surfaces(tx, tz, SURFACE_RES, content.surfaces);
         if (content.glb) contentItem = await this.model(content.glb);
       }
       const item = await this.mesh(tx, tz, heights, res, content.groundPng);

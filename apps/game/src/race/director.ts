@@ -201,6 +201,8 @@ export class RaceDirector {
       model: await this.host.renderer.createModel(asset),
       matrices: worldMatrices(asset),
       inProbes: false,
+      // See-through: a solid shadow under it would look like a second car.
+      castShadow: false,
     };
   }
 }

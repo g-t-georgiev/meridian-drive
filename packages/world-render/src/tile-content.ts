@@ -8,7 +8,7 @@ import type { TileData } from '@meridian/world-import/browser';
 import { buildBuildings, BUILDING_MATERIAL_COUNT } from './buildings.ts';
 import type { RoadNetwork } from '@meridian/world-import/browser';
 import { buildRoads } from './roads.ts';
-import { terrainColours, TEXTURE_SIZE } from './terrain-texture.ts';
+import { terrainColours, terrainSurfaces, TEXTURE_SIZE } from './terrain-texture.ts';
 import { TILE_SIZE } from '@meridian/world-import/browser';
 import type { V3 } from './mesh-builder.ts';
 
@@ -47,6 +47,8 @@ export interface TileContent {
   colliders: { vertices: Float32Array; indices: Uint32Array; surface: number }[];
   /** The ground's colour map, PNG, UVs 0..1 across the tile. */
   groundPng: Uint8Array;
+  /** The ground's surface per cell (`SURFACE_RES` square, row-major from -x, -z): land cover for the tyres. */
+  surfaces: Uint8Array;
 }
 
 export function buildTileContent(tile: TileData, network: RoadNetwork): TileContent {
@@ -101,5 +103,6 @@ export function buildTileContent(tile: TileData, network: RoadNetwork): TileCont
     glb,
     colliders,
     groundPng: encodePng(TEXTURE_SIZE, TEXTURE_SIZE, terrainColours(tile, heights)),
+    surfaces: terrainSurfaces(tile, heights),
   };
 }

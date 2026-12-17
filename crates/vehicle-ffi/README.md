@@ -40,7 +40,7 @@ All three rates pass, within 0.3 %. 20 Hz and 15 Hz also stay within 1.2 % (prin
 
 The Rapier-integrated mode in `physics-core` stays the game's own runtime; both drive the same `vehicle` crate. Unreal runs are not expected to hash-match the server (see [../vehicle/README.md](../vehicle/README.md#determinism)): no replay or anti-cheat format may assume cross-engine equality.
 
-**Surface ids** are the stable `MV_SURFACE_*` table (0 asphalt … 9 kerb). Values are never renumbered.
+**Surface ids** are the stable `MV_SURFACE_*` table (0 asphalt … 9 kerb, 10 forest floor since 1.3). Values are never renumbered.
 
 ## ABI rules
 

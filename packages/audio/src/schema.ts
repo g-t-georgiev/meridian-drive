@@ -31,6 +31,7 @@ export const SURFACE_NAMES = [
   'snow',
   'ice',
   'kerb',
+  'forest',
 ] as const;
 export type SurfaceName = (typeof SURFACE_NAMES)[number];
 

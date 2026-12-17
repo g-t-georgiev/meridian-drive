@@ -43,6 +43,8 @@ export interface RoadEdgeInfo {
   graded?: boolean;
   /** Deck stretches of a graded road, [start, end] metres along it. */
   decks?: [number, number][];
+  /** Banking per point, radians, positive raises the left edge (edited roads that set it). */
+  bank?: number[];
 }
 
 export interface ClearanceClash {
@@ -115,6 +117,7 @@ export class RoadNetwork {
         to: e.to,
         points: e.points,
         ...(e.graded ? { graded: true, decks: e.decks } : {}),
+        ...(e.bank ? { bank: e.bank } : {}),
       })),
     );
     net.solveClearance();
@@ -215,6 +218,15 @@ export class RoadNetwork {
     if (!e || !hit) return fallback;
     const [a, b] = [e.points[hit.k], e.points[hit.k + 1]];
     return a[1] + (b[1] - a[1]) * hit.t;
+  }
+
+  /** The banking of edge `id` at the point of it nearest (x, z), radians (positive raises the left edge); 0 if none. */
+  bankAt(id: string, x: number, z: number): number {
+    const e = this.edges.get(id);
+    const bank = e?.bank;
+    const hit = e && bank && this.nearest(e, x, z);
+    if (!bank || !hit) return 0;
+    return bank[hit.k] + ((bank[hit.k + 1] ?? bank[hit.k]) - bank[hit.k]) * hit.t;
   }
 
   /** Distance along edge `id` to the point of it nearest (x, z); 0 for an unknown edge. */

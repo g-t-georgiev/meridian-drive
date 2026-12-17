@@ -13,9 +13,9 @@
 #define MV_ABI_VERSION 1
 
 // Additions within ABI version 1 (see CHANGELOG.md): 0 = 1.0.0, 1 = 1.1.0 (assists),
-// 2 = 1.2.0 (tyre temperature and wear).
+// 2 = 1.2.0 (tyre temperature and wear), 3 = 1.3.0 (the forest floor surface).
 // A host built against a newer header can check `mv_abi_minor()` before calling newer exports.
-#define MV_ABI_MINOR 2
+#define MV_ABI_MINOR 3
 
 #define MV_OK 0
 
@@ -59,6 +59,9 @@
 #define MV_SURFACE_ICE 8
 
 #define MV_SURFACE_KERB 9
+
+// Since 1.3.0.
+#define MV_SURFACE_FOREST_FLOOR 10
 
 // Most wheels a car may have; size wheel arrays to this.
 #define MV_MAX_WHEELS 8

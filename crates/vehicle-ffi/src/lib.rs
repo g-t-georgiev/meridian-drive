@@ -29,9 +29,9 @@ use vehicle::{CarSpec, ChassisState, DriverInput, Quat, Vec3};
 pub const MV_ABI_VERSION: u32 = 1;
 
 /// Additions within ABI version 1 (see CHANGELOG.md): 0 = 1.0.0, 1 = 1.1.0 (assists),
-/// 2 = 1.2.0 (tyre temperature and wear).
+/// 2 = 1.2.0 (tyre temperature and wear), 3 = 1.3.0 (the forest floor surface).
 /// A host built against a newer header can check `mv_abi_minor()` before calling newer exports.
-pub const MV_ABI_MINOR: u32 = 2;
+pub const MV_ABI_MINOR: u32 = 3;
 
 pub const MV_OK: i32 = 0;
 /// A required pointer was null.
@@ -60,6 +60,8 @@ pub const MV_SURFACE_SAND: u32 = 6;
 pub const MV_SURFACE_SNOW: u32 = 7;
 pub const MV_SURFACE_ICE: u32 = 8;
 pub const MV_SURFACE_KERB: u32 = 9;
+/// Since 1.3.0.
+pub const MV_SURFACE_FOREST_FLOOR: u32 = 10;
 
 /// Most wheels a car may have; size wheel arrays to this.
 pub const MV_MAX_WHEELS: u32 = 8;
@@ -851,6 +853,7 @@ mod tests {
             (MV_SURFACE_SNOW, Surface::Snow),
             (MV_SURFACE_ICE, Surface::Ice),
             (MV_SURFACE_KERB, Surface::Kerb),
+            (MV_SURFACE_FOREST_FLOOR, Surface::ForestFloor),
         ];
         for (i, (id, surface)) in table.into_iter().enumerate() {
             assert_eq!(id as usize, i);

@@ -2,6 +2,10 @@
 
 The C ABI keeps `MV_ABI_VERSION` (the major version) for as long as changes are additive: new functions, structs and constants only. Existing functions, struct layouts and constant values never change within a major version. `MV_ABI_MINOR` / `mv_abi_minor()` say which additions a library has.
 
+## 1.3.0
+
+- `MV_SURFACE_FOREST_FLOOR` (10): soil under leaves and needles (grip 0.55, rolling resistance 0.06). The game gives it to forest land cover.
+
 ## 1.2.0
 
 - Tyre temperature and wear: `mv_vehicle_tyre_state(h, tyres, capacity)` with `MvTyreState` (tread and core °C, wear 0..1, grip factor), and `mv_vehicle_fit_tyres(h)` for a pit stop. `MvWheelTelemetry.temperature` now carries the tread temperature (0 when the car spec has no thermal model). `mv_vehicle_reset` keeps tyre temperatures and wear.

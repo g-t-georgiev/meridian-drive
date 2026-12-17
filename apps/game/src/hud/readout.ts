@@ -14,7 +14,19 @@ export function nextLevel(level: AssistLevel): AssistLevel {
 }
 
 /** Surface ids (vehicle::Surface) as short names. */
-const SURFACES = ['asphalt', 'concrete', 'cobbles', 'gravel', 'dirt', 'grass', 'sand', 'snow', 'ice', 'kerb'];
+const SURFACES = [
+  'asphalt',
+  'concrete',
+  'cobbles',
+  'gravel',
+  'dirt',
+  'grass',
+  'sand',
+  'snow',
+  'ice',
+  'kerb',
+  'forest floor',
+];
 
 export interface WheelRow {
   name: string;

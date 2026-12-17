@@ -17,6 +17,7 @@ export const Surface = {
   Snow: 7,
   Ice: 8,
   Kerb: 9,
+  ForestFloor: 10,
 } as const;
 export type Surface = (typeof Surface)[keyof typeof Surface];
 
@@ -52,6 +53,9 @@ export interface Physics {
   /** Static mesh owned by a tile (roads, decks, walls): world-space xyz triples and triangle indices. */
   add_tile_mesh(tx: number, tz: number, vertices: Float32Array, indices: Uint32Array, surface: Surface): void;
   remove_tile_meshes(tx: number, tz: number): number;
+  /** Ground surface per cell of a terrain tile (land cover): res x res surface ids, row-major from the tile's -x, -z corner. */
+  set_terrain_surfaces(tx: number, tz: number, res: number, cells: Uint8Array): void;
+  remove_terrain_surfaces(tx: number, tz: number): boolean;
   /** Streaming plan for car positions (x0, z0, x1, z1, ...): triples (op, tx, tz), op 0 unload, 1 full, 2 coarse. */
   terrain_plan(xz: Float32Array, near: number, far: number): Int32Array;
   /** Static ground height under (x, z), NaN where there is none. */

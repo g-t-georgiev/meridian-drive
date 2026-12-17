@@ -3,6 +3,10 @@
  * flat ground, chaparral scrub on slopes, bare dirt and rock where it's steep (the
  * Hollywood Hills' palette), small variation from value noise, and the tile's land-use
  * areas painted over it (parks and lawns green, parking grey, water blue).
+ *
+ * `terrainSurfaces` is the same picture for the tyres: the ground surface per 8 m cell
+ * (grass, bare dirt where it's steep, and the land cover's own: sand in the desert, dirt in
+ * fields, forest floor under trees, paving on parking and plazas).
  */
 import type { TileData } from '@meridian/world-import/browser';
 import { HEIGHT_RES, TILE_SIZE } from '@meridian/world-import/browser';
@@ -107,6 +111,73 @@ export function terrainColours(tile: TileData, heights: ArrayLike<number>): Uint
       // Linear to sRGB bytes (the texture is a base colour, sampled as sRGB).
       for (let ch = 0; ch < 3; ch++) out[o + ch] = Math.round(255 * Math.min(1, Math.max(0, c[ch])) ** (1 / 2.2));
       out[o + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/** Surface ids (the vehicle model's `Surface`; see packages/physics). */
+const S = { concrete: 1, dirt: 4, grass: 5, sand: 6, forestFloor: 10 } as const;
+
+/** The ground surface of each land cover (what the tyres feel). */
+export const AREA_SURFACES: Record<string, number> = {
+  park: S.grass,
+  grass: S.grass,
+  sports: S.grass,
+  meadow: S.grass,
+  mixed: S.grass,
+  water: S.grass,
+  forest: S.forestFloor,
+  cropfield: S.dirt,
+  cornfield: S.dirt,
+  desert: S.sand,
+  parking: S.concrete,
+  plaza: S.concrete,
+  urban: S.concrete,
+};
+
+/** Cells per side of a tile's surface grid (8 m cells). */
+export const SURFACE_RES = 32;
+/** Slope (rise over run) from which open ground is bare dirt, as the colour map draws it. */
+const DIRT_SLOPE = 0.8;
+
+/**
+ * The ground surface per cell of a tile, `SURFACE_RES` x `SURFACE_RES` surface ids, row-major
+ * from the tile's -x, -z corner (the physics' `set_terrain_surfaces`): grass, dirt where it is
+ * steep, and each land-cover area's own surface over it (later areas win, as in the colour map).
+ */
+export function terrainSurfaces(tile: TileData, heights: ArrayLike<number>): Uint8Array {
+  const n = SURFACE_RES;
+  const out = new Uint8Array(n * n);
+  const step = TILE_SIZE / (HEIGHT_RES - 1);
+  const h = (i: number, j: number) =>
+    heights[Math.min(HEIGHT_RES - 1, Math.max(0, j)) * HEIGHT_RES + Math.min(HEIGHT_RES - 1, Math.max(0, i))];
+  const areas = tile.areas
+    .filter((a) => AREA_SURFACES[a.kind] !== undefined && a.outline.length >= 3)
+    .map((a) => {
+      const xs = a.outline.map((p) => p[0]);
+      const zs = a.outline.map((p) => p[1]);
+      return {
+        surface: AREA_SURFACES[a.kind],
+        poly: a.outline.map((p): [number, number] => [p[0], p[1]]),
+        box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)],
+      };
+    });
+  for (let row = 0; row < n; row++) {
+    for (let col = 0; col < n; col++) {
+      const fi = ((col + 0.5) / n) * (HEIGHT_RES - 1);
+      const fj = ((row + 0.5) / n) * (HEIGHT_RES - 1);
+      const [i, j] = [Math.floor(fi), Math.floor(fj)];
+      const dx = (h(i + 1, j) - h(i, j) + h(i + 1, j + 1) - h(i, j + 1)) / (2 * step);
+      const dz = (h(i, j + 1) - h(i, j) + h(i + 1, j + 1) - h(i + 1, j)) / (2 * step);
+      let surface: number = Math.hypot(dx, dz) > DIRT_SLOPE ? S.dirt : S.grass;
+      const x = tile.tx * TILE_SIZE + fi * step;
+      const z = tile.tz * TILE_SIZE + fj * step;
+      for (const a of areas) {
+        if (x < a.box[0] || x > a.box[2] || z < a.box[1] || z > a.box[3]) continue;
+        if (pointInPolygon(x, z, a.poly)) surface = a.surface;
+      }
+      out[row * n + col] = surface;
     }
   }
   return out;

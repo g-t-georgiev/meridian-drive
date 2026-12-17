@@ -5,6 +5,7 @@ import { MeshBuilder, tileHeightAt } from '../src/mesh-builder.ts';
 import {
   CLEARANCE,
   DECK_THICKNESS,
+  Earthworks,
   HEIGHT_RES,
   RoadNetwork,
   roadWidth,
@@ -12,7 +13,14 @@ import {
   type RoadEdgeInfo,
 } from '@meridian/world-import/browser';
 import { buildRoads, ROAD_LIFT } from '../src/roads.ts';
-import { terrainColours, TEXTURE_SIZE, valueNoise } from '../src/terrain-texture.ts';
+import {
+  AREA_SURFACES,
+  SURFACE_RES,
+  terrainColours,
+  terrainSurfaces,
+  TEXTURE_SIZE,
+  valueNoise,
+} from '../src/terrain-texture.ts';
 
 type Edge = Omit<RoadEdgeInfo, 'stations'>;
 const edge = (id: string, points: [number, number, number][], extra: Partial<Edge> = {}): Edge => ({
@@ -164,6 +172,36 @@ describe('road meshes', () => {
     expect(m.yellow.empty).toBe(false);
     expect(m.white.empty).toBe(false);
     expect(m.concrete.empty).toBe(true);
+  });
+
+  test('a banked road tilts across, and the ground shaped to it follows', () => {
+    const tile = flatTile();
+    const pts: [number, number, number][] = [
+      [20, 12, 128],
+      [200, 12, 128],
+    ];
+    tile.roads.push({ edge: 'r', points: pts });
+    const bank = 0.1; // radians, left edge up
+    const net = new RoadNetwork([edge('r', pts, { graded: true, bank: [bank, bank] })]);
+    expect(net.bankAt('r', 100, 128)).toBeCloseTo(bank);
+    const m = buildRoads(tile, net, tile.heights);
+    // Travel is +x, so left of travel is -z: the -z edge is higher by tan(bank) per metre.
+    const half = roadWidth(net.edge('r')!) / 2;
+    let [hi, lo] = [-Infinity, Infinity];
+    for (let i = 0; i < m.asphalt.positions.length; i += 3) {
+      const [y, z] = [m.asphalt.positions[i + 1], m.asphalt.positions[i + 2]];
+      const expected = 12 + Math.tan(bank) * (128 - z) + ROAD_LIFT;
+      expect(y).toBeCloseTo(expected, 4);
+      hi = Math.max(hi, y);
+      lo = Math.min(lo, y);
+    }
+    expect(hi - lo).toBeCloseTo(2 * half * Math.tan(bank), 4);
+    // Earthworks with the same banking put the ground just under both edges.
+    const works = new Earthworks([{ points: pts, halfWidth: half, bank: [bank, bank] }], () => 10);
+    for (const lat of [-half, 0, half]) {
+      const y = works.heightAt(100, 128 - lat);
+      expect(y).toBeCloseTo(12 + Math.tan(bank) * lat - 0.12, 4);
+    }
   });
 
   test('a road climbs over terrain that rises above its centreline', () => {
@@ -380,6 +418,33 @@ describe('ground', () => {
     const flat = at(30, 40);
     expect(steep[0] - steep[1]).toBeGreaterThanOrEqual(flat[0] - flat[1] - 2);
     expect(valueNoise(3, 4, 10)).toBe(valueNoise(3, 4, 10));
+  });
+
+  test('surfaces: land cover sets what the tyres feel, open ground is grass or dirt where steep', () => {
+    const tile = flatTile();
+    for (let j = 0; j < HEIGHT_RES; j++)
+      for (let i = 48; i < HEIGHT_RES; i++) tile.heights[j * HEIGHT_RES + i] = 10 + (i - 48) * 4;
+    const square = (id: string, kind: string, x0: number, z0: number) => ({
+      id,
+      kind: kind as TileData['areas'][number]['kind'],
+      outline: [
+        [x0, z0],
+        [x0 + 60, z0],
+        [x0 + 60, z0 + 60],
+        [x0, z0 + 60],
+      ] as [number, number][],
+    });
+    tile.areas.push(square('d', 'desert', 0, 0), square('f', 'forest', 0, 100), square('c', 'cropfield', 100, 0));
+    const s = terrainSurfaces(tile, tile.heights);
+    expect(s).toHaveLength(SURFACE_RES * SURFACE_RES);
+    const at = (x: number, z: number) => s[Math.floor(z / 8) * SURFACE_RES + Math.floor(x / 8)];
+    expect(at(20, 20)).toBe(6); // sand
+    expect(at(20, 120)).toBe(10); // forest floor
+    expect(at(120, 20)).toBe(4); // dirt (field)
+    expect(at(120, 120)).toBe(5); // open, flat: grass
+    expect(at(240, 120)).toBe(4); // open, steep: dirt
+    for (const kind of ['park', 'grass', 'water', 'parking', 'plaza', 'forest', 'sports'])
+      expect(AREA_SURFACES[kind]).toBeTypeOf('number');
   });
 });
 
