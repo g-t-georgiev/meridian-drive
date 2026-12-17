@@ -10,9 +10,12 @@ env:
   # No git hooks on CI runners (the prepare script runs vp config).
   VP_GIT_HOOKS: '0'
 
+# A pull request's new push cancels its older run. A push to dev or main
+# gets a group of its own (the commit), so every merge's run finishes and
+# each merge commit has its own result.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
