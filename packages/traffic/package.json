@@ -1,0 +1,21 @@
+{
+  "name": "@meridian/traffic",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ambient traffic: a lane graph built from the road graph, car-following (IDM), yielding at junctions, seeded spawning around the player, and the driver that steers a physics car along its lanes. Plain TypeScript, deterministic for a seed; no physics or rendering.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@meridian/world-import": "workspace:*"
+  },
+  "devDependencies": {
+    "@meridian/perf": "workspace:*",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0"
+  }
+}

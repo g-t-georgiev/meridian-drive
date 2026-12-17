@@ -28,6 +28,7 @@ import {
   RendererService,
   SceneService,
   TerrainService,
+  TrafficService,
 } from './components.ts';
 import { AudioControls, type VolumeState } from './audio/audio-controls.ts';
 import type { SoundBank, Trigger } from '@meridian/audio';
@@ -52,6 +53,7 @@ import {
   TerrainSystem,
 } from './systems.ts';
 import { TerrainStreamer } from './terrain.ts';
+import { TrafficDirector, TrafficSystem, type TrafficSettings } from './traffic/traffic-system.ts';
 import type { WorldSource } from './world-source.ts';
 
 const WHEEL_NODES = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'];
@@ -78,6 +80,8 @@ export interface GameOptions {
   quality?: { terrainFar: number; carLodScale: number };
   /** Races: this world's name and courses, where personal bests are kept, the race HUD and keys. */
   race?: { world: string; courses: Course[]; store: GhostStore; hud?: RaceHudSink; input?: InputSource };
+  /** Ambient traffic around the player; left out, the roads stay empty. */
+  traffic?: TrafficSettings;
 }
 
 const NEUTRAL = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shift: 0 };
@@ -94,6 +98,9 @@ export class Game implements RaceHost {
   /** Draw items systems add (race gates, the ghost car). */
   readonly scene = new Set<DrawItem>();
   race?: RaceDirector;
+  /** Ambient traffic, when on. */
+  traffic?: TrafficDirector;
+  private readonly trafficSettings?: TrafficSettings;
   private readonly module: PhysicsModule;
   private readonly carLodScale: number;
   readonly camera = new ChaseCamera();
@@ -142,9 +149,11 @@ export class Game implements RaceHost {
       this.services.provide(RaceService, this.race);
       if (options.race.hud) this.services.provide(RaceHudService, options.race.hud);
     }
+    this.trafficSettings = options.traffic;
     this.scheduler = new Scheduler(this.world, this.services, { tickRate: this.tickRate });
     this.scheduler.add(
       new PlayerInputSystem(),
+      new TrafficSystem(),
       new RaceInputSystem(),
       new CarInputSystem(),
       new PhysicsSystem(),
@@ -169,6 +178,13 @@ export class Game implements RaceHost {
     const y = (Number.isNaN(ground) ? spawn.position[1] : ground) + 0.7;
     game.player = await game.spawnCar(game.carSpec, [spawn.position[0], y, spawn.position[2]], spawn.yaw);
     game.world.add(game.player, PlayerControlled);
+    if (game.trafficSettings) {
+      // Traffic cars are the player's car (its physics and model), repainted.
+      const traffic = new TrafficDirector(options.world.roads, game.carSpec, game.trafficSettings);
+      if (game.renderer) await traffic.load(game.renderer, game.carLodScale);
+      game.traffic = traffic;
+      game.services.provide(TrafficService, traffic);
+    }
     return game;
   }
 
@@ -204,6 +220,8 @@ export class Game implements RaceHost {
   }
 
   async setupRace(points: [number, number][], x: number, z: number, yaw: number): Promise<void> {
+    // No traffic in a race: an attempt starts with the player's car alone, so it replays.
+    this.traffic?.clear(this.world, this.physics, this.scene);
     const anchors = new Float32Array(points.flat());
     // A fresh world: no history (bodies, contacts, tiles loaded on the way) leaks into the run.
     const physics = new this.module.Physics();

@@ -32,7 +32,8 @@ try {
   const errors: string[] = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${url}?world=test&offscreen`);
+  // The player's own drive, on an empty road (traffic is checked on the low tier below).
+  await page.goto(`${url}?world=test&offscreen&traffic=off`);
   await page.waitForFunction(() => (window.__game && window.__frames > 2) || window.__error, null, { timeout: 90_000 });
   const error = await page.evaluate(() => window.__error);
   if (error) throw new Error(`the game failed to start: ${error}`);
@@ -82,16 +83,18 @@ try {
     drawCalls: window.__game!.renderer!.stats.drawCalls,
     far: window.__game!.terrain.far,
     touchButtons: document.querySelectorAll('.touch button').length,
+    traffic: window.__game!.traffic?.traffic.cars.length ?? 0,
   }));
   console.log(
     `low tier: msaa ${low.samples}, draw calls ${low.drawCalls} (budget ${PERF_BUDGETS.low.drawCalls}), ` +
-      `terrain far ${low.far}, touch buttons ${low.touchButtons}`,
+      `terrain far ${low.far}, touch buttons ${low.touchButtons}, traffic cars ${low.traffic}`,
   );
   if (low.error) throw new Error(`the low tier failed to start: ${low.error}`);
   if (low.samples !== 1 || low.far !== 2) throw new Error('the low tier settings were not applied');
   if (low.drawCalls > PERF_BUDGETS.low.drawCalls)
     throw new Error(`${low.drawCalls} draw calls, over the low tier's ${PERF_BUDGETS.low.drawCalls}`);
   if (low.touchButtons < 5) throw new Error('the touch controls are missing on the low tier');
+  if (low.traffic < 5) throw new Error(`expected traffic on the low tier, got ${low.traffic} cars`);
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
 } catch (e) {
   failed = true;

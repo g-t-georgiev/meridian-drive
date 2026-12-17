@@ -16,6 +16,7 @@ import type { DriverControls, DriverInput } from './input.ts';
 import type { RaceDirector } from './race/director.ts';
 import type { RaceHudSink } from './race/race-hud.ts';
 import type { TerrainStreamer } from './terrain.ts';
+import type { TrafficDirector } from './traffic/traffic-system.ts';
 
 /** A car in the physics world: its id there. */
 export const CarBody = defineComponent('CarBody', { id: 'u32' });
@@ -62,6 +63,9 @@ export interface CarInputState {
 }
 export const CarInput = defineObject<CarInputState>('CarInput');
 
+/** An ambient traffic car: its id in the traffic model. */
+export const TrafficCarId = defineComponent('TrafficCarId', { id: 'u32' });
+
 /** Driven by the local player's controls. */
 export const PlayerControlled = defineTag('PlayerControlled');
 
@@ -102,5 +106,7 @@ export const RaceService = token<RaceDirector>('race');
 export const RaceHudService = token<RaceHudSink>('raceHud');
 /** Extra draw items systems add to the scene (race gates, the ghost car). */
 export const SceneService = token<Set<DrawItem>>('scene');
+/** Ambient traffic; absent with `?traffic=off`. */
+export const TrafficService = token<TrafficDirector>('traffic');
 /** Absent when running without a GPU (headless simulation). */
 export const RendererService = token<Renderer>('renderer');

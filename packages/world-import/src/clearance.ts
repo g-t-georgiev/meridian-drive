@@ -45,6 +45,8 @@ export interface RoadEdgeInfo {
   decks?: [number, number][];
   /** Banking per point, radians, positive raises the left edge (edited roads that set it). */
   bank?: number[];
+  /** Speed limit, m/s (from the graph; traffic defaults it by class when missing). */
+  speedLimit?: number;
 }
 
 export interface ClearanceClash {
@@ -118,6 +120,7 @@ export class RoadNetwork {
         points: e.points,
         ...(e.graded ? { graded: true, decks: e.decks } : {}),
         ...(e.bank ? { bank: e.bank } : {}),
+        ...(e.speedLimit ? { speedLimit: e.speedLimit } : {}),
       })),
     );
     net.solveClearance();

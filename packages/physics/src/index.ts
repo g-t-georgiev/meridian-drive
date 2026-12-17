@@ -62,6 +62,8 @@ export interface Physics {
   ground_height(x: number, z: number): number;
   spawn_car(specJson: string, x: number, y: number, z: number, yaw: number): number;
   remove_car(car: number): void;
+  /** Sets the car moving at `speed` m/s along its heading, its wheels rolling with it (no skid). */
+  set_car_speed(car: number, speed: number): void;
   set_input(car: number, throttle: number, brake: number, steer: number, handbrake: number, shift: number): void;
   set_input_wire(car: number, bytes: Uint8Array): void;
   set_weather(wetness: number): void;

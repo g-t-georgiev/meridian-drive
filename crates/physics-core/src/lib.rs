@@ -387,6 +387,25 @@ impl Simulation {
         self.cars.get_mut(id as usize)?.as_mut().map(|c| &mut c.vehicle)
     }
 
+    /// Sets a car moving at `speed` m/s along its heading (its forward axis flattened onto the
+    /// ground plane), every wheel rolling with it: a car taken over mid-drive (a traffic car
+    /// handed from the kinematic traffic model to the physics) starts without a skid.
+    pub fn set_car_speed(&mut self, id: CarId, speed: f32) {
+        let Some(car) = self.cars.get_mut(id as usize).and_then(Option::as_mut) else {
+            return;
+        };
+        let body = &mut self.world.bodies[car.body];
+        let f = body.rotation() * Vector::Z;
+        let flat = Vector::new(f.x, 0.0, f.z);
+        let dir = if flat.length() > 1e-3 { flat.normalize() } else { Vector::Z };
+        body.set_linvel(dir * speed, true);
+        body.set_angvel(Vector::ZERO, true);
+        let v = &mut car.vehicle;
+        for (w, spec) in v.wheels.iter_mut().zip(&v.spec.wheels) {
+            w.spin_rate = speed / spec.radius;
+        }
+    }
+
     /// Chassis state (centre of mass, rotation, velocities).
     pub fn chassis(&self, id: CarId) -> Option<ChassisState> {
         let car = self.cars.get(id as usize)?.as_ref()?;
@@ -519,6 +538,27 @@ mod tests {
         let s = sim.chassis(car).unwrap();
         assert!(s.position.z > 50.0 && s.position.x.abs() < 3.0, "went off line: {:?}", s.position);
         assert!(sim.vehicle(car).unwrap().drivetrain.gear >= 3);
+    }
+
+    #[test]
+    fn a_car_set_moving_rolls_on_without_a_skid() {
+        let (mut sim, car) = sim_with_car();
+        for _ in 0..TICK_RATE {
+            sim.step();
+        }
+        sim.set_car_speed(car, 15.0);
+        let mut worst_slip = 0.0f32;
+        for _ in 0..(TICK_RATE / 2) {
+            sim.set_input(car, DriverInput { throttle: 0.2, ..Default::default() });
+            sim.step();
+            let v = sim.vehicle(car).unwrap();
+            worst_slip = v.wheels.iter().fold(worst_slip, |m, w| m.max(w.slip_ratio.abs()));
+        }
+        let speed = sim.vehicle(car).unwrap().drivetrain.speed;
+        assert!((13.5..16.0).contains(&speed), "speed after half a second: {speed}");
+        assert!(worst_slip < 0.1, "slip ratio {worst_slip}");
+        let s = sim.chassis(car).unwrap();
+        assert!(s.position.x.abs() < 0.3, "drifted sideways: {:?}", s.position);
     }
 
     #[test]

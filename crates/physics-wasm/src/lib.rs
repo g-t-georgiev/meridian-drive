@@ -134,6 +134,11 @@ impl Physics {
         Ok(self.sim.spawn_car(spec, [x, y, z], yaw))
     }
 
+    /// Sets the car moving at `speed` m/s along its heading, its wheels rolling with it.
+    pub fn set_car_speed(&mut self, car: CarId, speed: f32) {
+        self.sim.set_car_speed(car, speed);
+    }
+
     pub fn remove_car(&mut self, car: CarId) {
         self.sim.remove_car(car);
     }
