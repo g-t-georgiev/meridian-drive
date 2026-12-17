@@ -41,7 +41,7 @@ Code: `packages/world-import/src/overlay.ts`; tests: `packages/world-import/test
 }
 ```
 
-Coordinates are world metres: x east, z south, y up, from the area's origin. Every edit has its own `id`. Edits name what they change by its stable id: roads `w<way>:<k>`, junctions `n<node>`, buildings and areas `w<way>` or `r<relation>`. Whatever an edit adds gets the id `x:<edit id>`, so later edits can refer to it.
+Coordinates are world metres: x east, z south, y up, from the area's origin. Every edit has its own `id`. Edits name what they change by its stable id: roads `w<way>:<k>`, junctions `n<node>`, buildings and areas `w<way>` or `r<relation>`. Whatever an edit adds gets the id `x:<edit id>`, so later edits can refer to it. A split makes the junction `x:<edit id>` and the roads `x:<edit id>:a` (from the old road's start) and `x:<edit id>:b` (to its end); a junction put on roads splits the k-th road into `x:<edit id>:<k>:a` and `:b`. The report's `created` lists what each edit added, and a later edit that names a split or removed road is orphaned with the edit that took it (`split by s1 into x:s1:a and x:s1:b`).
 
 | op                               | What it does                                                                                                                                                                                                                                                            |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -50,7 +50,9 @@ Coordinates are world metres: x east, z south, y up, from the area's origin. Eve
 | `removeArea`                     | Takes out an OSM area (park, parking, …).                                                                                                                                                                                                                               |
 | `removeRoad`                     | Takes out a road; junctions no road uses any more go with it.                                                                                                                                                                                                           |
 | `editRoad`                       | Changes a road's `attributes` (class, lanes, lane width, speed limit, surface, bridge, tunnel, layer, name) and/or its shape (`curve`).                                                                                                                                 |
-| `addJunction` / `moveJunction`   | Adds a junction, or moves one (every road meeting there moves its end with it).                                                                                                                                                                                         |
+| `addJunction` / `moveJunction`   | Adds a junction, or moves one (every road meeting there moves its end with it). With `on: [road ids]`, the roads are split at the new junction and meet there (a crossing made a junction); each must pass within 25 m of `pos`.                                        |
+| `splitRoad`                      | Splits road `target` in two at its point nearest `at`, with a junction there. The halves keep the road's attributes, profile and banking. Orphaned if the road no longer passes within 25 m of `at`.                                                                    |
+| `editRun`                        | One height `profile` across a run of connected roads (`roads`, in order along the run; s runs along the whole run). Each road gets its slice as its own profile, and `mode` as its earthworks. See [Road runs](#road-runs).                                             |
 | `addRoad`                        | A new road between two junctions (OSM or added) with a `curve` and `attributes`: crossroads, bridges, overpasses that aren't in the real world.                                                                                                                         |
 | `terrain`                        | Flattens `outline` to `height`, or raises / lowers it by `height`, fading out over `falloff` metres.                                                                                                                                                                    |
 
@@ -65,6 +67,16 @@ Edited and added roads are stored as control points, not as dense polylines: the
 The build warns (manifest `overlay.warnings`) when an edited profile is steeper than its class allows: 6 % motorway and trunk, 8 % primary and secondary, 12 % tertiary and residential, 15 % service, 20 % track. A smooth profile is steepest between its points, so it can exceed the grade its points suggest. The game's clearance rule still applies to every bridge deck, edited or not.
 
 Unedited OSM roads keep exactly the geometry they had: an empty overlay builds the same world as none.
+
+## Road runs
+
+OSM cuts a freeway into many short ways: a bridge over a street is often a 40 m way of its own between two approaches. The clearance rule keeps a deck's ends where they are, so a short deck can't rise enough at the road's grade, and the crossing stays short of headroom. The fix is one profile across the deck and its approaches: an `editRun`.
+
+- **The run** of a road (`packages/world-import/src/runs.ts`, `findRun`) follows it through its junctions while the way on is clear: the same road class, the direction of travel on one-way roads, and the straightest continuation, turning less than about 35 degrees. It stops after 4 km.
+- **The profile** is `[s, height]` points along the whole run. Each road gets its slice as its own profile, sampled every 10 m (and at every run point on it), so the roads meet without a kink. A road listed against its direction (`to` end first) takes its slice backwards.
+- **Clearance fixes.** The editor's **Fix** proposes the profile (`clearanceProfile`): the run's solved heights, raised to each crossing's need, easing back at 95 % of the class's grade with 30 m vertical curves, its ends kept, and never higher than leaves the decks over the run their own headroom. Bumps in the ground data fill in to the grade. The approaches are then embankments (or decks, where more than 4 m up), by the earthworks rules.
+
+`content/worlds/hollywood/edits.json` fixes Hollywood's 12 freeway clashes this way with five runs; built with it, the world has no clash and no grade warning.
 
 ## Editing in the editor
 

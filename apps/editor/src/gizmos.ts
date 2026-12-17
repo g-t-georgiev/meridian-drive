@@ -17,11 +17,15 @@ export interface GizmoState {
   ground: (x: number, z: number) => number;
   selected?: { points: V3[]; halfWidth: number; handles: V3[]; activeHandle?: number };
   hover?: { points: V3[]; halfWidth: number };
+  /** The other roads of the selected run. */
+  run?: { points: V3[]; halfWidth: number }[];
   clashes: { at: V3; headroom: number; deck?: V3[]; halfWidth: number }[];
   /** Polygons on the ground: land cover (painted and being drawn), footprints. */
   outlines: { points: P2[]; closed: boolean; colour: 'cover' | 'building' | 'draft' }[];
   /** A building to mark (hovered for deletion). */
   building?: { outline: P2[]; base: number; height: number };
+  /** Junctions the edits add (splits, junctions on roads): shown until a rebuild makes them real. */
+  junctions?: V3[];
 }
 
 const glow = (name: string, rgb: V3): Material => ({
@@ -117,6 +121,8 @@ export function gizmoGlb(s: GizmoState): Uint8Array | undefined {
   const meshes = MATERIALS.map(() => new MeshBuilder());
   const px = Math.max(0.05, s.mpp);
   if (s.hover) edges(meshes[M.hover], s.hover.points, s.hover.halfWidth + 2 * px, Math.max(0.2, 2 * px), 0.15 + 2 * px);
+  for (const r of s.run ?? [])
+    edges(meshes[M.select], r.points, r.halfWidth + 3 * px, Math.max(0.3, 3 * px), 0.2 + 3 * px);
   if (s.selected) {
     const sel = s.selected;
     edges(meshes[M.select], sel.points, sel.halfWidth + 3 * px, Math.max(0.3, 3 * px), 0.2 + 3 * px);
@@ -156,6 +162,11 @@ export function gizmoGlb(s: GizmoState): Uint8Array | undefined {
     if (o.colour === 'draft')
       for (const p of o.points)
         box(meshes[M.draft], [p[0], s.ground(p[0], p[1]) + 4 * px, p[1]], 4 * px, 4 * px, 4 * px);
+  }
+  for (const j of s.junctions ?? []) {
+    const size = Math.max(0.5, 6 * px);
+    box(meshes[M.active], [j[0], j[1] + size * 2, j[2]], size, size, size);
+    box(meshes[M.active], [j[0], j[1] + size / 2, j[2]], size * 0.25, size / 2, size * 0.25);
   }
   if (s.building) {
     const { outline, base, height } = s.building;

@@ -182,6 +182,64 @@ describe('editor session', () => {
     expect(s.clashes).toHaveLength(1);
   });
 
+  test('a short freeway bridge is fixed with one profile across its run', () => {
+    const fwy = { roadClass: 'motorway' as const, lanesForward: 3, lanesBackward: 0 };
+    const g = {
+      schemaVersion: 4,
+      junctions: [],
+      edges: [
+        edge('street', [
+          [-100, 0, 0],
+          [100, 0, 0],
+        ]),
+        edge(
+          'south',
+          [
+            [0, 0, -400],
+            [0, 0, -20],
+          ],
+          { ...fwy, from: 'a', to: 'b' },
+        ),
+        edge(
+          'deck',
+          [
+            [0, 0, -20],
+            [0, 0, 20],
+          ],
+          { ...fwy, from: 'b', to: 'c', bridge: true, layer: 1 },
+        ),
+        edge(
+          'north',
+          [
+            [0, 0, 20],
+            [0, 0, 400],
+          ],
+          { ...fwy, from: 'c', to: 'd' },
+        ),
+      ],
+    } as unknown as GraphFile;
+    const s = new EditorSession(g, new EditStore());
+    expect(s.clashes.map((c) => c.upper)).toEqual(['deck']);
+    const id = s.fixClash(s.clashes[0]);
+    expect(id).toBe('run-1');
+    expect(s.run!.map((r) => r.id)).toEqual(['south', 'deck', 'north']);
+    expect(s.clashes).toEqual([]);
+    expect([...s.edited].sort()).toEqual(['deck', 'north', 'south']);
+    // The approaches rise on embankments (graded roads), within the motorway grade.
+    const south = s.network.edge('south')!;
+    expect(south.graded).toBe(true);
+    for (let k = 1; k < south.points.length; k++) {
+      const ds = south.stations[k] - south.stations[k - 1];
+      if (ds > 0.5) expect(Math.abs(south.points[k][1] - south.points[k - 1][1]) / ds).toBeLessThan(0.061);
+    }
+    const p = s.profile()!;
+    expect(p.length).toBeCloseTo(800, 0);
+    // Alone, the deck shows its slice of the run's profile.
+    s.select('deck');
+    expect(s.profile()!.control.length).toBeGreaterThan(1);
+    expect(s.roadsNear(0, 1)).toEqual(['deck', 'street']);
+  });
+
   test('handles: ends stay on their junctions; insert, move and delete in between', () => {
     const s = new EditorSession(graph, new EditStore());
     s.selected = 'street';

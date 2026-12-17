@@ -10,6 +10,11 @@
  * - Select (S): click a road. Drag a handle's marker over the ground; drag its stem (or
  *   Shift+drag) to raise or lower the road there. Double-click the road to add a handle,
  *   right-click a handle to remove it. The profile under the view edits the height precisely.
+ * - Whole run (R, or the button by the selected road): the profile edits one height profile
+ *   across the road's run (its continuation through junctions). A clash's Fix button
+ *   proposes such a profile, lifting the approaches so the deck clears.
+ * - Split road (C): click a road to split it there. Junction (J): click where roads cross
+ *   to join them with a junction. Both take effect at the next rebuild.
  * - Land cover (L) / Add building (B): click corners on the ground, double-click or Enter to
  *   finish. Delete building (X): click one.
  * - Ctrl+Z / Ctrl+Y undo and redo; Ctrl+S saves `content/worlds/<area>/edits.json`.
@@ -45,7 +50,7 @@ import { centrelineOf, EditorSession } from './session.ts';
 import { httpFetcher, WorldStore } from './world-store.ts';
 
 type P2 = [number, number];
-type Tool = 'select' | 'landcover' | 'addBuilding' | 'deleteBuilding';
+type Tool = 'select' | 'split' | 'junction' | 'landcover' | 'addBuilding' | 'deleteBuilding';
 
 declare global {
   interface Window {
@@ -61,6 +66,7 @@ const base = new URL(`world/${encodeURIComponent(area)}/`, appBase).href;
 const api = new URL('api/', appBase).href;
 const gameUrl = import.meta.env.VITE_GAME_URL || 'http://localhost:5190/';
 
+const round1 = (v: number) => Math.round(v * 10) / 10;
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 const canvas = $<HTMLCanvasElement>('#view');
 const status = $<HTMLDivElement>('#status');
@@ -87,6 +93,12 @@ function editPoints(e: OverlayEdit, session: EditorSession): number[][] {
       const plan = e.op === 'editRoad' ? (e.curve?.plan ?? []) : [];
       return [...old, ...plan];
     }
+    case 'editRun':
+      return e.roads.flatMap((id) => session.centreline(id));
+    case 'splitRoad':
+      return [e.at];
+    case 'addJunction':
+      return [e.pos];
     default:
       return [];
   }
@@ -193,6 +205,11 @@ async function main(): Promise<void> {
         hover: hover
           ? { points: hover.points.map((p): Vec3 => [p[0], p[1], p[2]]), halfWidth: roadWidth(hover) / 2 }
           : undefined,
+        run: (session.run ?? []).flatMap((step) => {
+          const e = step.id === session.selected ? undefined : session.network.edge(step.id);
+          return e ? [{ points: e.points.map((p): Vec3 => [p[0], p[1], p[2]]), halfWidth: roadWidth(e) / 2 }] : [];
+        }),
+        junctions: preview.junctions.map(([x, z]): Vec3 => [x, ground(x, z), z]),
         clashes: session.clashes.map((c) => {
           const e = session.network.edge(c.upper);
           const deck = e?.points
@@ -367,7 +384,7 @@ async function main(): Promise<void> {
       }
       return;
     }
-    if (tool === 'select') {
+    if (tool === 'select' || tool === 'split') {
       const id = roadAt(e);
       if (id !== hoverRoad) {
         hoverRoad = id;
@@ -400,10 +417,21 @@ async function main(): Promise<void> {
     }
     if (g.button !== 0) return;
     if (tool === 'select') {
-      session.selected = roadAt(e);
+      session.select(roadAt(e));
       renderPanels();
       profile.show(session.profile());
       gizmoDirty = true;
+    } else if (tool === 'split') {
+      const [id, p] = [roadAt(e), groundAt(e)];
+      if (!id || !p) return flash('Click on a road to split it.');
+      edits.add({ op: 'splitRoad', id: edits.nextId('split'), target: id, at: [round1(p[0]), round1(p[2])] });
+      flash(`${id} will be split there. Rebuild to edit the two halves.`);
+    } else if (tool === 'junction') {
+      const p = groundAt(e);
+      const on = p ? session.roadsNear(p[0], p[2], 4) : [];
+      if (!p || !on.length) return flash('Click where roads cross (within 4 m of a road).');
+      edits.add({ op: 'addJunction', id: edits.nextId('junction'), pos: [round1(p[0]), round1(p[2])], on });
+      flash(`A junction on ${on.join(', ')}. Rebuild to see it.`);
     } else if (tool === 'landcover' || tool === 'addBuilding') {
       if (e.detail >= 2) finishPolygon();
       else {
@@ -440,13 +468,16 @@ async function main(): Promise<void> {
       void save();
     } else if (e.key === 'Escape') {
       drawing = [];
-      session.selected = undefined;
+      session.select(undefined);
       renderPanels();
       profile.show(undefined);
       gizmoDirty = true;
     } else if (e.key === 'Enter') finishPolygon();
     else if (e.key === 'Home') frameAll();
     else if (!ctrl && key === 's') setTool('select');
+    else if (!ctrl && key === 'c') setTool('split');
+    else if (!ctrl && key === 'j') setTool('junction');
+    else if (!ctrl && key === 'r' && session.selected) toggleRun();
     else if (!ctrl && key === 'l') setTool('landcover');
     else if (!ctrl && key === 'b') setTool('addBuilding');
     else if (!ctrl && key === 'x') setTool('deleteBuilding');
@@ -489,6 +520,8 @@ async function main(): Promise<void> {
     $<HTMLDivElement>('#tool-help').textContent = {
       select:
         "Click a road to select it. Drag a handle's white marker to move it over the ground; drag its stem (or Shift+drag) to raise or lower the road there. Double-click the road to add a handle, right-click a handle to remove it.",
+      split: 'Click a road where it should be split in two (a junction goes there). Rebuild to edit the halves.',
+      junction: 'Click where roads cross to join them with a junction (every road within 4 m is split there).',
       landcover: 'Click the corners of an area on the ground, double-click or Enter to finish.',
       addBuilding: 'Click the corners of a footprint on the ground, double-click or Enter to finish.',
       deleteBuilding: 'Click a building to remove it (zoom in to full detail first).',
@@ -531,6 +564,14 @@ async function main(): Promise<void> {
     $<HTMLButtonElement>('#rebuild').disabled = true;
   }
 
+  function toggleRun(): void {
+    if (session.run) session.select(session.selected);
+    else session.selectRun();
+    renderPanels();
+    profile.show(session.profile());
+    gizmoDirty = true;
+  }
+
   function renderPanels(): void {
     const sel = session.selected ? session.edge(session.selected) : undefined;
     const info = $<HTMLDivElement>('#road');
@@ -553,7 +594,9 @@ async function main(): Promise<void> {
         line(
           edit
             ? `edited (${edit.id}): ${session.handles().length} handles, ${edit.curve?.profile?.length ?? 0} height points`
-            : 'not edited',
+            : session.runEdit(sel.id)
+              ? `heights from its run (${session.runEdit(sel.id)!.id})`
+              : 'not edited',
         ),
       );
       if (edit?.curve?.profile?.length && !sel.bridge && !sel.tunnel) {
@@ -586,6 +629,28 @@ async function main(): Promise<void> {
           ),
         );
       }
+      const runButton = document.createElement('button');
+      runButton.id = 'run';
+      const run = session.run;
+      runButton.textContent = run ? 'Edit this road alone' : 'Edit the whole run (R)';
+      runButton.addEventListener('click', toggleRun);
+      info.append(runButton);
+      if (run) {
+        const runEdit = session.runEdit(sel.id);
+        const length = session.profile()?.length ?? 0;
+        info.append(
+          line(
+            `run of ${run.length} road${run.length === 1 ? '' : 's'}, ${length.toFixed(0)} m` +
+              (runEdit ? ` · edited (${runEdit.id}): ${runEdit.profile.length} height points` : ''),
+          ),
+        );
+        if (runEdit) {
+          const reset = document.createElement('button');
+          reset.textContent = 'Reset the run';
+          reset.addEventListener('click', () => edits.remove(runEdit.id));
+          info.append(reset);
+        }
+      }
       if (edit) {
         const reset = document.createElement('button');
         reset.textContent = 'Reset to OSM';
@@ -596,7 +661,14 @@ async function main(): Promise<void> {
     $<HTMLOListElement>('#edits').replaceChildren(
       ...edits.list.map((e) => {
         const li = document.createElement('li');
-        const what = 'target' in e ? `${e.op} ${e.target}` : 'kind' in e ? `${e.op} ${e.kind}` : e.op;
+        const what =
+          'target' in e
+            ? `${e.op} ${e.target}`
+            : 'kind' in e
+              ? `${e.op} ${e.kind}`
+              : 'roads' in e
+                ? `${e.op} of ${e.roads.length} roads`
+                : e.op;
         li.textContent = `${e.id}: ${what} `;
         const x = document.createElement('button');
         x.textContent = '×';
@@ -616,13 +688,26 @@ async function main(): Promise<void> {
         a.addEventListener('click', (ev) => {
           ev.preventDefault();
           camera.focus([c.at[0], c.at[1], c.at[2]], 90);
-          session.selected = c.upper;
+          session.select(c.upper);
           renderPanels();
           profile.show(session.profile());
           gizmoDirty = true;
           redraw();
         });
-        li.append(a);
+        const fix = document.createElement('button');
+        fix.textContent = 'Fix';
+        fix.title = 'One height profile across the deck and its approaches that clears this crossing';
+        fix.addEventListener('click', () => {
+          camera.focus([c.at[0], c.at[1], c.at[2]], 160);
+          const id = session.fixClash(c);
+          flash(
+            id
+              ? `${id}: the run of ${session.run?.length ?? 0} roads lifted to clear it`
+              : 'The run is too short to clear it.',
+          );
+          redraw();
+        });
+        li.append(a, ' ', fix);
         return li;
       }),
     );

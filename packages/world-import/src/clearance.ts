@@ -125,6 +125,11 @@ export class RoadNetwork {
     return this.edges.get(id);
   }
 
+  /** Every edge, solved. */
+  all(): IterableIterator<RoadEdgeInfo> {
+    return this.edges.values();
+  }
+
   get size(): number {
     return this.edges.size;
   }
