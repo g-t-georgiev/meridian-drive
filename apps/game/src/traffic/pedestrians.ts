@@ -52,6 +52,7 @@ import {
   RaceService,
   SceneService,
   TrafficService,
+  VoiceService,
 } from '../components.ts';
 import { headingOf } from '../systems.ts';
 
@@ -384,6 +385,17 @@ export class PedestrianSystem extends System {
       if (body === undefined) continue;
       const [ix, iz] = [-PED_MASS * hit.vx, -PED_MASS * hit.vz];
       physics.apply_car_impulse(body, ix, 0, iz, hit.x, groundAt(hit.x, hit.z) + 0.7, hit.z);
+    }
+    // What they cry out, bang and thud, for the voices.
+    const voices = services.tryGet(VoiceService)?.requests;
+    if (voices) {
+      const crowd = director.crowd;
+      for (const s of crowd.shouts) voices.push({ ...s, source: s.ped, y: groundAt(s.x, s.z) + 1.6 });
+      for (const b of crowd.bangs)
+        voices.push({ kind: 'bang', source: b.ped, x: b.x, y: groundAt(b.x, b.z) + 0.9, z: b.z });
+      for (const h of crowd.hits)
+        if (h.outcome !== 'stagger')
+          voices.push({ kind: 'thud', source: h.ped, x: h.x, y: groundAt(h.x, h.z) + 0.8, z: h.z });
     }
     for (const bang of director.crowd.bangs) {
       const body = bodyOf(bang.car);

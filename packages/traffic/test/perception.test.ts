@@ -148,6 +148,7 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
       const at = { ...crowd.position(ped) };
       const states: string[] = [];
       const hits: number[] = [];
+      const said: string[] = [];
       let obstacle = false;
       let x = at.x - 7;
       for (let k = 0; k < 120 * 40; k++) {
@@ -157,9 +158,10 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
         crowd.step(1 / 120, undefined, [car]);
         if (states.at(-1) !== ped.state) states.push(ped.state);
         hits.push(...crowd.hits.map((h) => h.ped));
+        for (const sh of crowd.shouts) if (sh.ped === ped.id) said.push(sh.kind);
         if (ped.state === 'down') obstacle ||= crowd.obstacles().length > 0;
       }
-      const out = { states, hits, obstacle, ped, hash: crowd.hash() };
+      const out = { states, hits, said, obstacle, ped, hash: crowd.hash() };
       crowd.perception.free();
       return out;
     };
@@ -179,6 +181,8 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
       expect(['shaking', 'rubbing', 'limping']).toContain(a.states[from + 3]);
       expect(a.ped.knock).toBeUndefined();
       expect(a.ped.lean).toBe(0);
+      // A scream as it is hit (after any as it dived), a groan or sigh as it is up.
+      expect(a.said.slice(-2)).toEqual(['scream', 'relieved']);
     }
     expect(knocked).toBeGreaterThan(4);
     // The car stopping right by it: it gets up fast and runs.
@@ -210,12 +214,14 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
       const states = new Map<number, Set<string>>();
       let bangs = 0;
       let incidents = 0;
+      const shouts = new Set<string>();
       let x = at.x - 7;
       for (let k = 0; k < 120 * 50; k++) {
         const moving = x < at.x + 5;
         if (moving) x += 14 / 120;
         crowd.step(1 / 120, { x: 0, z: 0 }, [{ id: 3, x, z: at.z, heading: Math.PI / 2, speed: moving ? 14 : 0 }]);
         bangs += crowd.bangs.length;
+        for (const sh of crowd.shouts) shouts.add(sh.kind);
         incidents = Math.max(incidents, crowd.incidents.length);
         for (const p of crowd.peds) {
           if (p.id === victim.id) continue;
@@ -224,23 +230,27 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
           states.set(p.id, set);
         }
       }
-      const out = { states, bangs, incidents, hash: crowd.hash(), crowd };
+      const out = { states, bangs, incidents, shouts, hash: crowd.hash(), crowd };
       crowd.perception.free();
       return out;
     };
     const seen = new Set<string>();
     let bangs = 0;
+    const said = new Set<string>();
     for (let seed = 1; seed <= 10; seed++) {
       const a = run(seed);
       expect(a.hash).toBe(run(seed).hash);
       if (!a.incidents) continue;
       for (const set of a.states.values()) for (const st of set) seen.add(st);
       bangs += a.bangs;
+      for (const k of a.shouts) said.add(k);
       // All over by the end: nobody still has a part, and the incident is gone.
       expect(a.crowd.incidents.length).toBe(0);
       expect(a.crowd.peds.every((p) => !p.bystander)).toBe(true);
     }
     for (const st of ['running', 'watching', 'kneeling', 'confronting', 'banging']) expect([...seen], st).toContain(st);
     expect(bangs).toBeGreaterThan(0);
+    // What they cry out (layer 5): screams on the knock, anger at the car, concern for the victim.
+    for (const k of ['scream', 'startled', 'angry', 'concerned']) expect([...said], k).toContain(k);
   });
 });

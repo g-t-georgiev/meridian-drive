@@ -31,9 +31,11 @@ import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
 import { FrameRateGovernor } from '@meridian/perf';
 import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
 import carSounds from '../../../content/audio/car.json' with { type: 'json' };
+import voiceSounds from '../../../content/audio/voices.json' with { type: 'json' };
 import heroCarSpec from '../../../crates/vehicle/cars/hero-gt.json?raw';
 import type { VolumeState } from './audio/audio-controls.ts';
-import { parseSoundBank } from '@meridian/audio';
+import { parseSoundBank, parseVoiceBank } from '@meridian/audio';
+import { WebVoiceOutput } from './audio/voices.ts';
 import { WebAudioOutput } from './audio/web-audio.ts';
 import { Game } from './game.ts';
 import { HudView } from './hud/hud-view.ts';
@@ -246,7 +248,10 @@ const SOUND_FILES = import.meta.glob<string>('../../../content/audio/**/*.{wav,o
 function startAudio(input: InputSource) {
   try {
     const bank = parseSoundBank(carSounds);
-    const sink = new WebAudioOutput(bank, (path) => SOUND_FILES[`../../../content/audio/${path}`] ?? path);
+    const resolve = (path: string) => SOUND_FILES[`../../../content/audio/${path}`] ?? path;
+    const sink = new WebAudioOutput(bank, resolve);
+    const voiceBank = parseVoiceBank(voiceSounds);
+    const voices = { bank: voiceBank, sink: new WebVoiceOutput(voiceBank, sink.context, sink.output, resolve) };
     // Browsers start audio only after a user gesture.
     const resume = () => sink.resume();
     for (const type of ['keydown', 'pointerdown'] as const) window.addEventListener(type, resume);
@@ -257,7 +262,7 @@ function startAudio(input: InputSource) {
       // A bad saved value: keep the default.
     }
     const onVolume = (v: VolumeState) => localStorage.setItem(VOLUME_KEY, JSON.stringify(v));
-    return { bank, sink, input, volume, onVolume };
+    return { bank, sink, input, volume, onVolume, voices };
   } catch (e) {
     console.warn('No sound:', e);
     return undefined;

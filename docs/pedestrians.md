@@ -55,10 +55,29 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
   - **While the car is about.** Witnesses mostly scatter, more the closer the car is: they run from it for 1.5 to 3 s. Some stop and watch; a few film, more of those on a phone.
   - **Once it has stopped or gone.** Those watching or filming take a second part, and new witnesses join. The weights depend on temperament (calm to hot-headed), distance and a seeded random factor.
     - **Help.** Mostly the calm and near. They hurry to the victim, kneel by it while it is down, stoop over it as it gets up, then go on.
-    - **Confront.** Only the hot-headed, and only with the car stopped. They stride to the car's nearest side, yell and gesture, and bang on it every 0.4 to 2 s. Each bang is a 120 N·s push down on the car's body (the sound comes with L5). They give up after 3 to 19 s, or when the car drives off.
+    - **Confront.** Only the hot-headed, and only with the car stopped. They stride to the car's nearest side, yell and gesture, and bang on it every 0.4 to 2 s. Each bang is a 120 N·s push down on the car's body (and a bang sound, L5). They give up after 3 to 19 s, or when the car drives off.
     - **Watch** for 6 to 15 s, **film** for 8 to 20 s, or **leave** (walk on, away from the scene).
   - **The end.** An incident ends 8 s after the victim is up (or at 90 s), and everyone in it walks on. A bystander a car comes at drops its part to get out of the way.
   - **The figure.** It stands still to watch. Filming is leaning back a touch. Kneeling lowers the figure and bends it over. Yelling is a quick wide sway and bounce, and a bang a lean into the car.
+- **Voices** (L5, built with synthetic placeholders; `content/audio/voices.json`, `packages/audio/src/voices.ts`).
+  - **What they cry out.** The crowd reports shouts each step:
+    - a scream when knocked down or diving;
+    - startled when jumping, running or staggered;
+    - angry on reaching a car to confront and at each bang;
+    - concerned on reaching someone down;
+    - relieved (a groan or sigh) on getting up, unless they run for it.
+      Bangs and knocks (not staggers) are reported as impacts: `bang` and `thud`.
+  - **Who says it how.** Each pedestrian has one of three voices (low, middle, high), picked from its id. The voice sets the pitch its lines play at, varied a little per line.
+  - **What is heard.** The director in `@meridian/audio`:
+    - drops what is out of each kind's range;
+    - keeps cooldowns per pedestrian and per kind, and a chance of saying it;
+    - never plays the same line twice running;
+    - plays at most 6 at once, the nearer first.
+      The game places each line in 3D (Web Audio panner, inverse distance), around the camera facing the car. Voices go through the car's master, so M and the volume keys work on them.
+  - **The sounds for now** are sfxr placeholders, made at load: wordless, voice-like tones. Nothing is downloaded or recorded.
+  - **The plan for sources.** Next, CC0 clips (once the list is approved). Later, our own recordings. Either goes in as `file` sources with their licence (and a credit in `DATA_SOURCES.md`), with no code change:
+    - in a kind's `lines`, played at each voice's pitch;
+    - or in `byVoice`, one voice's own recorded lines, played as recorded.
 - **Spawning.** Pedestrians appear on sidewalks around you (out of sight once started) and are dropped when far away.
 - **Level of detail.** Beyond 80 m they are stepped every 4th tick, with that tick's time. Only those within the tier's draw distance are drawn.
 - **Drawing.** One low-poly figure (legs, torso and arms, head and hands), repainted per look (six), so all of them draw as 3 instanced batches. A bob and a sway as they walk.
@@ -135,6 +154,7 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
   - Several voices, of different genders and ages, varied in pitch and timing.
 - **Playback.** Barks are placed in 3D, with cooldowns so they don't spam.
 - **Sources.** Recorded or generated speech with a clear licence (CC0, or our own), listed in `DATA_SOURCES.md`. No copyrighted lines, and mild language only (no slurs).
+- **Built** (see Voices above), with synthetic placeholders. Next come CC0 clips (once a list is approved), then our own recordings.
 
 ### L6: polish and variation
 
@@ -149,14 +169,15 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
 
 ## Where things are
 
-| File                                    | What                                          |
-| --------------------------------------- | --------------------------------------------- |
-| `packages/traffic/src/sidewalks.ts`     | Sidewalk graph: sidewalks, corners, crossings |
-| `packages/traffic/src/crowd.ts`         | Pedestrians: walking, crossing, reacting      |
-| `crates/traffic-core/src/perception.rs` | Perception: traits, noticing, threat (L1)     |
-| `crates/traffic-core/src/evasion.rs`    | Evasion: choosing a move and its way (L2)     |
-| `crates/traffic-core/src/contact.rs`    | Contact: knocks, throws and getting up (L3)   |
-| `crates/traffic-core/src/bystander.rs`  | Bystanders: witnessing, their parts (L4)      |
-| `packages/traffic/src/perception.ts`    | The game's view of perception and evasion     |
-| `apps/game/src/traffic/pedestrians.ts`  | Pedestrian entities, the figure, the systems  |
-| `apps/game/src/traffic/ped-debug.ts`    | The `?pedlab` perception overlay              |
+| File                                                                                         | What                                               |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `packages/traffic/src/sidewalks.ts`                                                          | Sidewalk graph: sidewalks, corners, crossings      |
+| `packages/traffic/src/crowd.ts`                                                              | Pedestrians: walking, crossing, reacting           |
+| `crates/traffic-core/src/perception.rs`                                                      | Perception: traits, noticing, threat (L1)          |
+| `crates/traffic-core/src/evasion.rs`                                                         | Evasion: choosing a move and its way (L2)          |
+| `crates/traffic-core/src/contact.rs`                                                         | Contact: knocks, throws and getting up (L3)        |
+| `crates/traffic-core/src/bystander.rs`                                                       | Bystanders: witnessing, their parts (L4)           |
+| `content/audio/voices.json`, `packages/audio/src/voices.ts`, `apps/game/src/audio/voices.ts` | Voices: the bank, its director, playing in 3D (L5) |
+| `packages/traffic/src/perception.ts`                                                         | The game's view of perception and evasion          |
+| `apps/game/src/traffic/pedestrians.ts`                                                       | Pedestrian entities, the figure, the systems       |
+| `apps/game/src/traffic/ped-debug.ts`                                                         | The `?pedlab` perception overlay                   |

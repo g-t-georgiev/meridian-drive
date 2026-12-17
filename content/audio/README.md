@@ -55,7 +55,23 @@ Surface names are the vehicle model's surfaces, in order of their ids: asphalt (
 
 Today the car's cues are all presets (the sounds from before version 2) and its race sounds are sfxr. Version 1 banks still load: they are migrated on load to the same sound.
 
+## `voices.json` (voice bank, schema version 1)
+
+Pedestrians' voices: what they cry out, and the sounds they make. The schema is `voice-bank.schema.json`, generated with the sound bank's. [docs/pedestrians.md](../../docs/pedestrians.md) (L5) has how they are used.
+
+- `voices`: the voice types, each with a `pitch` range: a pedestrian gets one voice and a pitch in that range.
+- `barks`: `scream`, `startled`, `angry`, `concerned` and `relieved`. Each has:
+  - `lines` (any sources), a `gain`, and a `range` in metres;
+  - a `cooldown` per pedestrian, and optionally a `kindCooldown` across everyone and a `chance` of being said;
+  - `jitter`, the pitch variation per line;
+  - `byVoice`, optional: one voice's own recorded lines, played as recorded.
+- `impacts`: `bang` (a fist on a car) and `thud` (a car hitting someone).
+- `maxVoices`: how many play at once. `refDistance`: within it, lines play at full volume.
+
+Every line today is an sfxr placeholder. To use a recording, replace a line with a `file` source with its `licence`, and credit it in DATA_SOURCES.md.
+
 ## In the game
 
+- Pedestrians' voices play through the same master, so mute and volume apply to them too.
 - **M** mutes and unmutes; **-** and **=** step the master volume. Both are kept between visits.
 - Browsers start audio only after a key press or a click, so the game's sound starts with your first input.

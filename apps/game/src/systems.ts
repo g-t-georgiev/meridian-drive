@@ -9,7 +9,7 @@
 import { indexOf, Phase, System, type Query, type SystemContext } from '@meridian/ecs';
 import { CAR_HEADER, WHEEL_FIELDS } from '@meridian/physics';
 import { fromTRS, mat4, quatFromAxisAngle, quatMultiply, worldMatrices, type Quat } from '@meridian/render';
-import { bankMix, carSignals, type BankMix, type SignalValues } from '@meridian/audio';
+import { bankMix, carSignals, type BankMix, type SignalValues, type VoicePlay } from '@meridian/audio';
 import { audioInput } from './audio/car-input.ts';
 import { hudReadout, nextLevel, type HudReadout } from './hud/readout.ts';
 import {
@@ -29,6 +29,7 @@ import {
   TerrainService,
   SoundTriggersService,
   TrafficCarId,
+  VoiceService,
 } from './components.ts';
 
 /** Samples the local controls into the player's car input. */
@@ -316,5 +317,34 @@ export class AudioSystem extends System {
     this.signals = carSignals(bank, audioInput(t.state, t.drive));
     this.last = bankMix(bank, this.signals);
     sink.apply(this.last);
+  }
+}
+
+/**
+ * Pedestrians' voices (Audio phase): the tick's requests (shouts, bangs, knocks), picked by
+ * the voice bank's director (cooldowns, range, how many at once) and played around the
+ * listener, the camera, facing the player's car.
+ */
+export class VoiceSystem extends System {
+  readonly phase = Phase.Audio;
+  readonly order = 2;
+  private time = 0;
+  /** What was played last frame (for tests and tools). */
+  last: VoicePlay[] = [];
+
+  update({ world, services, dt }: SystemContext): void {
+    const voices = services.tryGet(VoiceService);
+    if (!voices) return;
+    this.time += dt;
+    const camera = services.get(CameraService).position;
+    const player = world.query([Pose, PlayerControlled]).entities[0];
+    const pose = world.store(Pose);
+    const i = player !== undefined ? indexOf(player) : -1;
+    let [fx, fz] = i >= 0 ? [pose.x[i] - camera[0], pose.z[i] - camera[2]] : [0, 1];
+    const n = Math.hypot(fx, fz) || 1;
+    [fx, fz] = [fx / n, fz / n];
+    voices.sink.listen(camera[0], camera[1], camera[2], fx, fz);
+    this.last = voices.director.pick(voices.requests.drain(), this.time, camera[0], camera[2]);
+    for (const p of this.last) voices.sink.play(p);
   }
 }

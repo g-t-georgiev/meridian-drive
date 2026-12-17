@@ -2,8 +2,11 @@ import { Scheduler, Services, World } from '@meridian/ecs';
 import { TELEMETRY_HEADER, TELEMETRY_WHEEL_FIELDS } from '@meridian/physics';
 import { expect, test } from 'vite-plus/test';
 import carSounds from '../../../content/audio/car.json' with { type: 'json' };
+import voiceSounds from '../../../content/audio/voices.json' with { type: 'json' };
 import { AudioControls } from '../src/audio/audio-controls.ts';
-import { parseSoundBank } from '@meridian/audio';
+import { parseSoundBank, parseVoiceBank, VoiceDirector, type VoicePlay } from '@meridian/audio';
+import { VoiceRequests } from '../src/audio/voices.ts';
+import { ChaseCamera } from '../src/chase-camera.ts';
 import { SoundTriggers } from '../src/audio/triggers.ts';
 import {
   AudioControlsService,
@@ -11,10 +14,13 @@ import {
   CarBody,
   CarTelemetry,
   PlayerControlled,
+  CameraService,
+  Pose,
   SoundTriggersService,
+  VoiceService,
 } from '../src/components.ts';
 import type { InputSource } from '../src/input.ts';
-import { AudioSystem } from '../src/systems.ts';
+import { AudioSystem, VoiceSystem } from '../src/systems.ts';
 
 const bank = parseSoundBank(carSounds);
 
@@ -92,4 +98,49 @@ test("the audio system sends the player car's mix to the sink, plays triggered e
   down.add('KeyM');
   scheduler.frame(1 / 60);
   expect(volumes.at(-1)).toEqual([0.5, true]);
+});
+
+test('the voice system plays what the director picks, around the camera facing the car', () => {
+  const world = new World();
+  const services = new Services();
+  const played: VoicePlay[] = [];
+  const heard: number[][] = [];
+  const voices = parseVoiceBank(voiceSounds);
+  const requests = new VoiceRequests();
+  const camera = new ChaseCamera();
+  camera.position = [0, 2, -6];
+  services.provide(CameraService, camera).provide(VoiceService, {
+    director: new VoiceDirector(voices),
+    sink: { length: () => 1, play: (p) => played.push(p), listen: (...a) => heard.push(a) },
+    requests,
+  });
+  const e = world.create();
+  world.add(e, Pose, {
+    x: 0,
+    y: 0,
+    z: 0,
+    qx: 0,
+    qy: 0,
+    qz: 0,
+    qw: 1,
+    px: 0,
+    py: 0,
+    pz: 0,
+    pqx: 0,
+    pqy: 0,
+    pqz: 0,
+    pqw: 1,
+  });
+  world.add(e, PlayerControlled);
+  const scheduler = new Scheduler(world, services).add(new VoiceSystem());
+  requests.push({ kind: 'scream', source: 1, x: 3, y: 1.6, z: 4 });
+  requests.push({ kind: 'bang', source: 2, x: 1, y: 0.9, z: 2 });
+  requests.push({ kind: 'scream', source: 3, x: 500, y: 1.6, z: 0 }); // out of earshot
+  scheduler.frame(1 / 60);
+  // The nearest first.
+  expect(played.map((p) => p.kind)).toEqual(['bang', 'scream']);
+  expect(heard[0]).toEqual([0, 2, -6, 0, 1]);
+  // Requests are used up.
+  scheduler.frame(1 / 60);
+  expect(played).toHaveLength(2);
 });
