@@ -9,9 +9,15 @@ Ambient traffic drives the roads around you in free roam. Races have their own t
 
 How many cars there are, and how many of the nearest are driven in the physics, come from the quality tier ([perf-budgets.md](perf-budgets.md)): 80 and 8 on high, 60 and 6 on medium, 25 and 3 on low. Low also keeps them within 260 m instead of 380 m.
 
+## Where it runs
+
+The traffic model is written in Rust (`crates/traffic-core`). The game runs it in WebAssembly, in the same module as the physics (`TrafficSim` in `crates/physics-wasm`). `packages/traffic` gives the game a view of it: `Traffic`, with one `TrafficCar` object per car while that car lives, updated after each step. An engine can link the crate natively.
+
+It is in Rust for determinism across browsers. Its maths is IEEE arithmetic and `libm`. A browser's own `Math.sin`, `cos`, `atan2` and `hypot` may round differently from engine to engine, and the model doesn't use them. So race traffic, and a ghost driven through it, replay bit for bit in any browser and natively. CI checks this (see [Determinism](#determinism)).
+
 ## The lane graph
 
-`packages/traffic/src/lanes.ts` builds the lanes from the road graph:
+`crates/traffic-core/src/lanes.rs` builds the lanes from the road graph:
 
 - **Road lanes.** Every motorway to residential road gets one lane per lane it has, each way. Forward lanes run from the road's start to its end, backward lanes the other way, both on the right of the divider. Service roads and tracks stay empty. A lane stops 8 m short of each junction (at most a third of the road), so a turn through the junction has room.
 - **Connectors.** Through each junction, every lane coming in joins every other road going out, by a smooth curve. It joins the lane at the same position from the divider, or the outermost one there is. A dead end gets a U-turn.
@@ -22,9 +28,9 @@ Hollywood has 2,753 road lanes and 4,134 connectors through 901 junctions.
 
 ## Driving
 
-`packages/traffic/src/traffic.ts`, one step per 120 Hz tick:
+`crates/traffic-core/src/traffic.rs`, one step per 120 Hz tick:
 
-- **Following.** Each car's acceleration comes from the Intelligent Driver Model (`idm.ts`: 1.4 m/s² up, 2.2 m/s² comfortable braking, 2.5 m gap, 1.3 s headway). It brakes for the nearest car ahead along its planned lanes, your car when it is in one of those lanes, and, at a junction it may not enter yet, the stop line. It wants its own pace (85 to 108 % of the limit), eased down ahead of bends and slower lanes.
+- **Following.** Each car's acceleration comes from the Intelligent Driver Model (`idm.rs`: 1.4 m/s² up, 2.2 m/s² comfortable braking, 2.5 m gap, 1.3 s headway). It brakes for the nearest car ahead along its planned lanes, your car when it is in one of those lanes, and, at a junction it may not enter yet, the stop line. It wants its own pace (85 to 108 % of the limit), eased down ahead of bends and slower lanes.
 - **Yielding.** A car asks to enter a junction once it is within braking distance of it. Each step takes the requests in priority order: the higher road class first, then the nearer car, then the older one. A request is granted when its connector conflicts with none already held, and none asked for by a car ahead of it in that order. A granted car holds its connector until it is through. A car that has waited 12 s goes first.
 - **Turns.** Each car plans 220 m ahead, picking at each junction: straight on three times as likely as a turn, a U-turn only at a dead end.
 - **Spawning.** At the start, cars appear anywhere within the tier's radius (380 m, 260 m on low). After that they appear between 160 m and that radius, out of sight, at least 30 m from another car in the lane. They are dropped 60 m beyond it, at a dead end, or when stuck for a minute more than 100 m away.
@@ -61,9 +67,11 @@ The same pieces carry over to races with other players. The traffic is a pure fu
 
 The model uses a seeded generator (mulberry32) and fixed orders: cars by id, requests by priority, lanes by id. The same seed, with the same focus and obstacles each step, gives the same traffic. In the game, two runs with the same seed and driving give the same traffic and the same physics state hash (`apps/game/test/traffic.test.ts`).
 
+Across platforms: `traffic_core::scenario::reference_hash` runs 80 cars on an 8 × 8 grid for 60 s. Around them, a player car laps a block, with a keep-clear zone ahead of it and its two nearest cars driven as physical ones. CI's determinism matrix runs that scenario natively (`cargo run --release -p traffic-core --example traffic-reference`) and in WebAssembly (`packages/physics` `hashes:wasm`), and requires the same hash.
+
 ## Cost
 
-0.13 ms a step for 60 cars in Hollywood on a desktop: about 0.26 ms of a 60 Hz frame, against a budget of 1 ms (`trafficMs`). The physical cars' physics counts in the physics budget. `packages/traffic/test` checks a step of the medium tier's 60 cars on a grid against the budget.
+0.1 ms a step for 60 cars in Hollywood on a desktop (in WebAssembly, copying the cars' state out included): about 0.2 ms of a 60 Hz frame, against a budget of 1 ms (`trafficMs`). The physical cars' physics counts in the physics budget. `packages/traffic/test` checks a step of the medium tier's 60 cars on a grid against the budget.
 
 ## Pedestrians
 
@@ -73,11 +81,14 @@ Pedestrians walk the sidewalks around the player: see [pedestrians.md](pedestria
 
 | File                                      | What                                             |
 | ----------------------------------------- | ------------------------------------------------ |
-| `packages/traffic/src/lanes.ts`           | Lane graph: lanes, connectors, conflicts, speeds |
-| `packages/traffic/src/idm.ts`             | Car-following model                              |
-| `packages/traffic/src/traffic.ts`         | Traffic: following, yielding, plans, spawning    |
+| `crates/traffic-core/src/lanes.rs`        | Lane graph: lanes, connectors, conflicts, speeds |
+| `crates/traffic-core/src/idm.rs`          | Car-following model                              |
+| `crates/traffic-core/src/traffic.rs`      | Traffic: following, yielding, plans, spawning    |
+| `crates/traffic-core/src/scenario.rs`     | Test grids, the cross-platform reference run     |
+| `crates/physics-wasm/src/traffic.rs`      | `TrafficSim`: the model in the WASM module       |
+| `packages/traffic/src/traffic.ts`         | The game's view of the model: cars, steps        |
 | `packages/traffic/src/driver.ts`          | Drives a physics car along its lanes             |
-| `packages/traffic/src/rng.ts`             | Seeded random numbers                            |
+| `packages/traffic/src/rng.ts`             | Seeded random numbers (the crowd's)              |
 | `packages/traffic/src/sidewalks.ts`       | Sidewalk graph: sidewalks, corners, crossings    |
 | `packages/traffic/src/crowd.ts`           | Pedestrians: walking, crossing, reacting         |
 | `apps/game/src/traffic/pedestrians.ts`    | Pedestrian entities, the figure, the systems     |

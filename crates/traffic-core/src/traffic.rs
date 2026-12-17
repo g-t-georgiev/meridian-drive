@@ -237,6 +237,8 @@ impl Traffic {
         for id in gone {
             self.remove(id);
         }
+        // Who is where now (the cars moved, and some are gone): where new ones may appear.
+        self.build_occupancy();
         if let Some(f) = focus
             && (!self.started || self.tick.is_multiple_of(SPAWN_EVERY))
         {

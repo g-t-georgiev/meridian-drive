@@ -319,3 +319,15 @@ fn a_physical_car_follows_its_position_onto_the_next_lane() {
     assert_eq!(t.graph.lanes[c.lane()].kind, LaneKind::Connector);
     assert!(c.off_lane < 0.05);
 }
+
+#[test]
+fn cars_dropped_in_a_step_do_not_upset_spawning_in_it() {
+    let mut t = Traffic::new(grid(8, 120.0), TrafficOptions::new(11, 60));
+    for tick in 0..120 * 60 {
+        // The focus sweeps across the grid and back, fast: cars behind it drop out every few steps.
+        let x = 960.0 * (0.5 + 0.5 * (tick as f64 / 300.0).sin());
+        t.step(1.0 / 120.0, Some((x, 480.0)), &[]);
+        no_overlaps(&t);
+    }
+    assert!(t.cars.len() > 30);
+}
