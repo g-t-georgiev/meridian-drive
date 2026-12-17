@@ -4,6 +4,7 @@
  * the in-memory store.
  */
 import type { Ghost } from './ghost.ts';
+import { openDatabase, storeRequest } from '../storage.ts';
 
 export interface GhostStore {
   load(key: string): Promise<Ghost | undefined>;
@@ -26,37 +27,20 @@ export class MemoryGhostStore implements GhostStore {
   }
 }
 
-const DB = 'meridian-drive';
-const STORE = 'ghosts';
-
 export class IndexedDbGhostStore implements GhostStore {
   private readonly db: Promise<IDBDatabase>;
 
   constructor(factory: IDBFactory = indexedDB) {
-    this.db = new Promise((resolve, reject) => {
-      const req = factory.open(DB, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
-    });
-  }
-
-  private async request<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest): Promise<T> {
-    const db = await this.db;
-    return new Promise((resolve, reject) => {
-      const req = run(db.transaction(STORE, mode).objectStore(STORE));
-      req.onsuccess = () => resolve(req.result as T);
-      req.onerror = () => reject(req.error ?? new Error('IndexedDB request failed'));
-    });
+    this.db = openDatabase(factory);
   }
 
   async load(key: string): Promise<Ghost | undefined> {
-    const g = await this.request<Ghost | undefined>('readonly', (s) => s.get(key));
+    const g = await storeRequest<Ghost | undefined>(this.db, 'ghosts', 'readonly', (s) => s.get(key));
     return g?.version === 1 ? g : undefined;
   }
 
   async save(key: string, ghost: Ghost): Promise<void> {
-    await this.request('readwrite', (s) => s.put(ghost, key));
+    await storeRequest(this.db, 'ghosts', 'readwrite', (s) => s.put(ghost, key));
   }
 }
 

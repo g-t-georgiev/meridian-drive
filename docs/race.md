@@ -14,6 +14,8 @@ When a race starts, the car is put on the start line and held on its brakes for 
 
 `?race=<id>` starts that course as the game opens. `?course=<course JSON>` adds a course (in place of a saved one with the same id) and starts it; the editor's **Race here** uses it, so a course can be raced before it is saved.
 
+Courses can also be raced as **events**, for medals, from start markers in free roam: see [events.md](events.md).
+
 Personal bests are kept in the browser's IndexedDB. There is one per world, course and car (the car is identified by a hash of its spec), so a changed car starts a new table.
 
 ## Courses

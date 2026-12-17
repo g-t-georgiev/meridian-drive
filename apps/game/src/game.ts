@@ -5,7 +5,7 @@
  */
 import { indexOf, Scheduler, Services, World, type Entity } from '@meridian/ecs';
 import type { AssistLevel, Physics, PhysicsModule } from '@meridian/physics';
-import { findNode, loadGltf, Renderer, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
+import { findNode, loadGltf, Renderer, worldMatrices, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
 import { carModelGlbs } from './car-model.ts';
 import { ChaseCamera } from './chase-camera.ts';
 import {
@@ -28,6 +28,8 @@ import {
   RendererService,
   SceneService,
   TerrainService,
+  EventsHudService,
+  EventsService,
   PedestrianService,
   RaceTrafficService,
   TrafficService,
@@ -42,6 +44,11 @@ import type { HudSink } from './hud/hud-view.ts';
 import type { Course } from './race/course.ts';
 import { RaceDirector, type RaceHost } from './race/director.ts';
 import type { GhostStore } from './race/ghost-store.ts';
+import type { EventDef } from '@meridian/world-import/browser';
+import { EventDirector } from './events/director.ts';
+import type { EventsHudSink } from './events/events-hud.ts';
+import type { ProgressStore } from './events/progress.ts';
+import { EventMarkerSystem, EventsHudSystem, EventSystem, markerGlb } from './events/systems.ts';
 import { raceTrafficSettings, type RaceTraffic } from './race/race-traffic.ts';
 import type { RaceHudSink } from './race/race-hud.ts';
 import { GhostRenderSystem, RaceControlsSystem, RaceHudSystem, RaceInputSystem, RaceSystem } from './race/systems.ts';
@@ -91,6 +98,8 @@ export interface GameOptions {
   race?: { world: string; courses: Course[]; store: GhostStore; hud?: RaceHudSink; input?: InputSource };
   /** Ambient traffic around the player; left out, the roads stay empty. */
   traffic?: TrafficSettings;
+  /** Events (with races): this world's event files, where progress is kept, their screens. */
+  events?: { events: EventDef[]; store: ProgressStore; hud?: EventsHudSink };
   /** Pedestrians on the sidewalks around the player; left out, there are none. */
   pedestrians?: PedestrianSettings;
 }
@@ -111,6 +120,9 @@ export class Game implements RaceHost {
   race?: RaceDirector;
   /** Ambient traffic, when on. */
   traffic?: TrafficDirector;
+  /** Events, when the game has races. */
+  events?: EventDirector;
+  private readonly markers = new EventMarkerSystem();
   /** Pedestrians, when on. */
   pedestrians?: PedestrianDirector;
   private readonly pedestrianSettings?: PedestrianSettings;
@@ -173,6 +185,11 @@ export class Game implements RaceHost {
       this.race = new RaceDirector(this, options.race.store, options.race.world, options.race.courses);
       this.services.provide(RaceService, this.race);
       if (options.race.hud) this.services.provide(RaceHudService, options.race.hud);
+      if (options.events) {
+        this.events = new EventDirector(this.race, options.events.store, options.events.events);
+        this.services.provide(EventsService, this.events);
+        if (options.events.hud) this.services.provide(EventsHudService, options.events.hud);
+      }
     }
     this.trafficSettings = options.traffic;
     this.pedestrianSettings = options.pedestrians;
@@ -185,7 +202,9 @@ export class Game implements RaceHost {
       new CarInputSystem(),
       new PhysicsSystem(),
       new RaceSystem(),
+      new EventSystem(),
       new GhostRenderSystem(),
+      this.markers,
       new TerrainSystem(),
       new CarRenderSystem(),
       new PedestrianRenderSystem(),
@@ -193,6 +212,7 @@ export class Game implements RaceHost {
       this.audioSystem,
       this.hudSystem,
       new RaceHudSystem(),
+      new EventsHudSystem(),
     );
     if (options.race?.input) this.scheduler.add(new RaceControlsSystem(options.race.input));
   }
@@ -213,6 +233,7 @@ export class Game implements RaceHost {
       game.traffic = traffic;
       game.services.provide(TrafficService, traffic);
     }
+    if (game.events && game.renderer) await game.loadMarkers(game.renderer, game.events);
     if (game.pedestrianSettings && !options.world.noTraffic) {
       const peds = new PedestrianDirector(options.world.roads, game.pedestrianSettings);
       if (game.renderer) await peds.load(game.renderer);
@@ -222,6 +243,27 @@ export class Game implements RaceHost {
       if (game.traffic) game.traffic.extraObstacles = () => peds.crowd.obstacles();
     }
     return game;
+  }
+
+  /** The events' start markers: a model per event type, a draw item per event. */
+  private async loadMarkers(renderer: Renderer, events: EventDirector): Promise<void> {
+    const models = new Map<string, DrawItem['model']>();
+    for (const { event } of events.entries) {
+      let model = models.get(event.type);
+      if (!model) {
+        const asset = await loadGltf(markerGlb(event.type));
+        // The beam is see-through (screen-door), the ring solid.
+        for (const m of asset.materials) if (m.name === 'beam') m.opacity = 0.45;
+        model = await renderer.createModel(asset);
+        models.set(event.type, model);
+      }
+      this.markers.items.set(event.id, {
+        model,
+        matrices: worldMatrices(model.asset),
+        inProbes: false,
+        castShadow: false,
+      });
+    }
   }
 
   /** Adds a car to physics and the world, drawn with the model its spec names. */

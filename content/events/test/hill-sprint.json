@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "hill-sprint",
+  "name": "Test hill sprint",
+  "description": "Up the test road through three arches.",
+  "world": "test",
+  "type": "race",
+  "course": "hill-sprint",
+  "traffic": "light",
+  "medals": { "gold": 14, "silver": 16, "bronze": 19 }
+}

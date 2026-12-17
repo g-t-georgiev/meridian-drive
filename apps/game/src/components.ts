@@ -18,6 +18,8 @@ import type { RaceHudSink } from './race/race-hud.ts';
 import type { TerrainStreamer } from './terrain.ts';
 import type { TrafficDirector } from './traffic/traffic-system.ts';
 import type { PedestrianDirector } from './traffic/pedestrians.ts';
+import type { EventDirector } from './events/director.ts';
+import type { EventsHudSink } from './events/events-hud.ts';
 
 /** A car in the physics world: its id there. */
 export const CarBody = defineComponent('CarBody', { id: 'u32' });
@@ -123,6 +125,10 @@ export const RaceHudService = token<RaceHudSink>('raceHud');
 export const SceneService = token<Set<DrawItem>>('scene');
 /** Ambient traffic; absent with `?traffic=off`. */
 export const TrafficService = token<TrafficDirector>('traffic');
+/** This world's events and the player's progress; absent without races. */
+export const EventsService = token<EventDirector>('events');
+/** Where the events list, the marker prompt and medals are drawn; absent when headless. */
+export const EventsHudService = token<EventsHudSink>('eventsHud');
 /** Pedestrians; absent with `?peds=off`. */
 export const PedestrianService = token<PedestrianDirector>('pedestrians');
 /** A race's own traffic, while its course has some (always provided; empty otherwise). */
