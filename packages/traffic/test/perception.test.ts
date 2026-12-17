@@ -253,4 +253,51 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
     // What they cry out (layer 5): screams on the knock, anger at the car, concern for the victim.
     for (const k of ['scream', 'startled', 'angry', 'concerned']) expect([...said], k).toContain(k);
   });
+  test("staged, a pedestrian stands where it is put: frozen in a car's path it is knocked down; free, it gets out of the way", () => {
+    let knocked = 0;
+    let dodged = 0;
+    for (let seed = 1; seed <= 8; seed++)
+      for (const frozen of [4, 0]) {
+        const crowd = new Crowd(new SidewalkGraph(street()), { seed, density: 4, radius: 400 });
+        crowd.perception = new Perception(mod, seed);
+        crowd.step(1 / 120, { x: 0, z: 0 });
+        const ped = crowd.peds[0];
+        // In the road, 30 m ahead of a car doing 14 m/s.
+        crowd.stage(ped, 30, 4, frozen);
+        const p = crowd.position(ped);
+        expect([p.x, p.z]).toEqual([30, 4]);
+        if (frozen) expect(ped.state).toBe('freezing');
+        let x = 0;
+        let hit = false;
+        for (let k = 0; k < 120 * 4; k++) {
+          x += 14 / 120;
+          crowd.step(1 / 120, undefined, [{ id: 3, x, z: 4, heading: Math.PI / 2, speed: 14 }]);
+          hit ||= crowd.hits.some((h) => h.ped === ped.id && h.outcome !== 'stagger');
+        }
+        if (frozen) knocked += hit ? 1 : 0;
+        else dodged += hit ? 0 : 1;
+        crowd.perception.free();
+      }
+    expect(knocked).toBe(8);
+    expect(dodged).toBeGreaterThan(4);
+  });
+
+  test('pedestrians on a phone walk slower', () => {
+    const crowd = new Crowd(new SidewalkGraph(street()), { seed: 3, density: 40, radius: 400 });
+    crowd.perception = new Perception(mod, 3);
+    crowd.step(1 / 120, { x: 0, z: 0 });
+    const on = crowd.peds.filter((p) => p.phone);
+    expect(on.length).toBeGreaterThan(2);
+    expect(on.length).toBeLessThan(crowd.peds.length / 2);
+    for (const p of crowd.peds) expect(p.phone).toBe(crowd.perception.traits(p.id).onPhone);
+    // Over a second, each walks its pace, at 0.8 of it on a phone (on its links, before any turn).
+    const before = new Map(crowd.peds.map((p) => [p.id, p.s]));
+    for (let k = 0; k < 120; k++) crowd.step(1 / 120, { x: 0, z: 0 });
+    for (const p of crowd.peds) {
+      const moved = Math.abs(p.s - before.get(p.id)!);
+      if (p.state !== 'walking' || moved < 0.5) continue;
+      expect(moved).toBeCloseTo(p.pace * (p.phone ? 0.8 : 1), 1);
+    }
+    crowd.perception.free();
+  });
 });

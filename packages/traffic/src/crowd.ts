@@ -182,6 +182,11 @@ export interface Bystanding extends Part {
   said: boolean;
 }
 
+/** Standing about (waiting, watching): the idle sway and glances, radians of stride a second. */
+const IDLE_RATE = 0.9;
+/** On a phone, it walks at this share of its pace. */
+const PHONE_PACE = 0.8;
+
 /** A bang shows (leaning into it) this long, seconds. */
 const BANG_SHOWN = 0.3;
 
@@ -280,6 +285,8 @@ export class Pedestrian {
   limp = 0;
   /** Its part as a bystander, if it has one. */
   bystander?: Bystanding;
+  /** Looking at a phone (from its traits): it walks slower, head down. */
+  phone = false;
 
   constructor(id: number, link: number, dir: 1 | -1, s: number, pace: number, look: number) {
     this.id = id;
@@ -502,11 +509,15 @@ export class Crowd {
     ped.oz *= back;
     if (ped.state === 'waiting') {
       if (this.clear_(ped.link, vehicles)) ped.state = 'walking';
-      else return;
+      else {
+        // Shifting its weight, looking about.
+        ped.stride += IDLE_RATE * dt;
+        return;
+      }
     }
     if (ped.limp > 0) ped.limp = Math.max(0, ped.limp - dt);
     if (ped.state === 'walking' || ped.state === 'limping') ped.state = ped.limp > 0 ? 'limping' : 'walking';
-    let left = ped.pace * (ped.limp > 0 ? LIMP_PACE : 1) * dt;
+    let left = ped.pace * (ped.limp > 0 ? LIMP_PACE : 1) * (ped.phone ? PHONE_PACE : 1) * dt;
     ped.stride += left * 2.6;
     for (let hop = 0; hop < 3 && left > 0; hop++) {
       const l = this.graph.links[ped.link];
@@ -780,6 +791,7 @@ export class Crowd {
       case 'watch':
       case 'film':
         ped.state = b.role === 'film' ? 'filming' : 'watching';
+        ped.stride += IDLE_RATE * dt;
         if (b.at >= b.duration) this.released(ped);
         return;
       case 'help': {
@@ -811,6 +823,26 @@ export class Crowd {
       }
       default:
         this.released(ped);
+    }
+  }
+
+  /**
+   * Puts a pedestrian at (x, z), for the lab and tests: on its way again from there, or
+   * `frozen` (not seeing anything) for that many seconds.
+   */
+  stage(ped: Pedestrian, x: number, z: number, frozen = 0): void {
+    const p = this.position(ped, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+    ped.ox += x - p.x;
+    ped.oz += z - p.z;
+    ped.knock = undefined;
+    ped.bystander = undefined;
+    ped.lift = 0;
+    ped.lean = 0;
+    ped.evasion = undefined;
+    ped.state = 'walking';
+    if (frozen > 0) {
+      const still = { move: 'freeze' as const, car: -1, dirX: 0, dirZ: 0, delay: 0, speed: 0, distance: 0 };
+      this.startEvasion(ped, { ...still, hold: frozen, lift: 0 });
     }
   }
 
@@ -1033,7 +1065,9 @@ export class Crowd {
       const dir: 1 | -1 = this.rng.next() < 0.5 ? 1 : -1;
       const pace = this.rng.range(1.1, 1.6);
       const look = this.rng.int(LOOKS);
-      this.peds.push(new Pedestrian(this.nextId++, link, dir, s, pace, look));
+      const ped = new Pedestrian(this.nextId++, link, dir, s, pace, look);
+      ped.phone = this.perception?.traits(ped.id).onPhone ?? false;
+      this.peds.push(ped);
     }
   }
 }

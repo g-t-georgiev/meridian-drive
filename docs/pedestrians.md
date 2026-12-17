@@ -8,6 +8,8 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
   - **Crossings.** Where three or more roads meet, and at dead ends, each road gets a crossing. At a junction of four or more roads with a main road (tertiary or above), the crossings have walk signals: two phases, opposite legs together, 20 s each.
   - Hollywood has 1,739 sidewalks.
 - **Walking** (`crowd.ts`). Each pedestrian walks at its own pace (1.1 to 1.6 m/s) and picks a way at each node: rarely straight back, a crossing less often than staying on its side.
+  - **Its own walk** (L6). Someone on a phone walks at 0.8 of their pace with their head down. An amble sways more; a brisk walk bobs more and leans into it.
+  - **Standing about** (L6). Waiting to cross, watching or filming, they shift their weight and now and then glance aside (not while waiting on a phone).
 - **Crossing.** A pedestrian waits at the kerb until the signal shows walk (if there is one) and no vehicle within 45 m would reach the crossing within 5 s. While it is on a crossing, it is an obstacle for traffic, which stops for it (but doesn't swerve or honk at it).
 - **Reacting to cars.** In the game they perceive cars and evade them (below). Without the perception (the crowd model alone, in tests), a simpler rule applies: a vehicle coming at it within 14 m, faster than 3 m/s, makes it step back from the road (up to 2.5 m), and over 10 m/s it runs. The fright lasts 1.5 s, then it walks back onto its path.
 - **Perception** (L1 of [the plan](#reacting-to-cars-the-plan), built). Every pedestrian within 60 m of a moving or honking car works out each step what it has noticed of the cars, and the threat each poses. It runs in the Rust core (`crates/traffic-core/src/perception.rs`, in the physics WASM module), so it is the same in every browser.
@@ -17,6 +19,7 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
   - **Threat.** The time to collision assumes the car keeps its course and the pedestrian stands still: it is the time until the car's path is within 1.6 m. The margin is that time less the reaction time still to come (negative: too late). The scare (0 to 1) grows with the closing speed (most at 15 m/s) and with how soon (nothing beyond 4 s). A near miss, its path within 4.5 m, scares half as much at most. A horn adds 0.2.
   - **Cost.** 160 pedestrians among a few cars take under 0.1 ms per step.
   - **`?pedlab`** doubles the pedestrians and draws their perception over the game (`?peddebug` draws it alone): each view cone (drawn up to 10 m), a line to each car seen or heard, coloured green to red by scare, and labels with the traits and the top threat.
+  - **The lab's keys** (L6), to play-test without hunting for someone. **P** puts the nearest pedestrian 30 m ahead in the car's path, frozen for 4 s (a knock-down and its bystanders). **O** puts one there walking (they get out of the way). Each takes the nearest within 250 m.
 - **Evasion** (L2, built; `crates/traffic-core/src/evasion.rs`). Once a pedestrian has reacted to a car that scares it (0.15 or more) and whose path comes at it or near it, it picks one move:
   - **The moves.** Freeze, step back, sidestep, run, jump or dive. Each is scored by its preference, which depends on the scare, the pedestrian's agility and the time it has, times how well it clears the car's path in that time (squared). A random factor of 0.7 to 1.3 is applied, so pedestrians in the same spot don't all do the same.
   - **Typical outcomes.**
@@ -160,6 +163,7 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
 
 - More animation variants.
 - Tuning from play-tests.
+- **Built:** each pedestrian's own walk, slower and head down on a phone, idle weight shifts and glances, and the lab's P and O keys (see above). Next is tuning from play-tests with those keys, and limb animation once the figure has a rig.
 
 ### Tests, for every layer
 
@@ -180,4 +184,4 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
 | `content/audio/voices.json`, `packages/audio/src/voices.ts`, `apps/game/src/audio/voices.ts` | Voices: the bank, its director, playing in 3D (L5) |
 | `packages/traffic/src/perception.ts`                                                         | The game's view of perception and evasion          |
 | `apps/game/src/traffic/pedestrians.ts`                                                       | Pedestrian entities, the figure, the systems       |
-| `apps/game/src/traffic/ped-debug.ts`                                                         | The `?pedlab` perception overlay                   |
+| `apps/game/src/traffic/ped-debug.ts`                                                         | The `?pedlab` perception overlay and its keys      |
