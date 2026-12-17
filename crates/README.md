@@ -22,7 +22,7 @@
   - `ground_height(x, z)` gives the static ground under a point.
   - Boxes and triangle meshes stay for ramps, bridges and other structures.
 - **Engine-agnostic vehicle.** `physics-core` hands the vehicle a `ChassisState` and a `ChassisQuery` (suspension ray casts) and applies the forces it returns. A cheaper far-traffic model can sit behind the same interface later.
-- **Car data** lives in JSON (`vehicle/cars/*.json`) with a `schema_version` (`CAR_SCHEMA_VERSION`, now 1; `spec::migrate` steps older files up, newer ones are refused), SI units, car frame Y up, +Z forward, +X left (glTF), origin at the centre of mass. Wheel names match the `wheel_FL`.. nodes of the model. `overrides` holds per-engine extras (for example an `unreal` block) and is ignored here.
+- **Car data** lives in JSON (`vehicle/cars/*.json`) with a `schema_version` (`CAR_SCHEMA_VERSION`, now 1; `spec::migrate` steps older files up, newer ones are refused), SI units, car frame Y up, +Z forward, +X left (glTF), origin at the centre of mass. Wheel names match the `wheel_FL`.. nodes of the model. `overrides` holds per-engine extras (for example an `unreal` block) and is ignored here. Two cars ship: `sample-coupe.json` (the reference for every determinism hash; tyre temperature and wear stay off) and `hero-gt.json`, the game's hero car (see [docs/hero-car.md](../docs/hero-car.md)).
 - **Determinism.** Rapier's `enhanced-determinism`, `libm` for trig, no fast-math, fixed substeps. CI runs a reference scenario natively and in WASM and requires the same state hash. Unreal (Chaos) runs through `vehicle-ffi` are **not** expected to hash-match the server, so no shared replay or anti-cheat format may assume cross-engine equality (see [vehicle/README.md](vehicle/README.md)).
 - **Surface ids** 0–9 are a stable, append-only table (see [vehicle/README.md](vehicle/README.md)).
 
@@ -30,12 +30,12 @@
 
 ```
 cargo test                                   # native tests
-cargo run --release -p physics-core --example reference > target/native-reference.txt
+cargo run --release -p physics-core --example physics-reference > target/native-reference.txt
 cargo run --release -p physics-core --example handling > target/native-handling.txt
 bun run --filter @meridian/physics build:wasm   # needs the wasm32 target and wasm-bindgen-cli 0.2.130
 bun run --filter @meridian/physics test:wasm
 cargo build -p vehicle-ffi --profile ffi     # the C library (target/ffi), header in vehicle-ffi/include
-cargo run -p vehicle-ffi --profile ffi --example reference   # FFI reference hash (tests/smoke.c prints the same)
+cargo run -p vehicle-ffi --profile ffi --example vehicle-reference   # FFI reference hash (tests/smoke.c prints the same)
 ```
 
 ## Known gaps (next steps)

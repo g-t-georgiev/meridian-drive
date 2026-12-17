@@ -112,8 +112,10 @@ export function writeGlb(root: WriterNode, materials: Material[], textures: Writ
     meshes,
     materials: materials.map((m) => ({
       name: m.name,
+      alphaMode: (m.opacity ?? 1) < 1 ? 'BLEND' : undefined,
       pbrMetallicRoughness: {
-        baseColorFactor: m.baseColor,
+        baseColorFactor:
+          (m.opacity ?? 1) < 1 ? [m.baseColor[0], m.baseColor[1], m.baseColor[2], m.opacity] : m.baseColor,
         metallicFactor: m.metallic,
         roughnessFactor: m.roughness,
         baseColorTexture: info(m.baseColorTexture),

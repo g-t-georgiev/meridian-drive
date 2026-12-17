@@ -184,3 +184,28 @@ fn streaming_follows_the_car_without_bumps() {
     assert!(a.2 < 3.0, "{}", a.2);
     assert_ne!(hash, a.0);
 }
+
+#[test]
+fn tile_meshes_sit_on_the_terrain_and_unload_with_their_tile() {
+    let mut sim = Simulation::new();
+    let mut src = Analytic { height: slope, fetched: 0 };
+    sim.stream_terrain(&TerrainRings { near: 0, far: 0 }, &[[10.0, 10.0]], &mut src);
+    // A 6 m wide road strip 6 cm above the slope, along z through the tile.
+    let mut vertices = Vec::new();
+    for z in [0.0f32, 256.0] {
+        for x in [7.0f32, 13.0] {
+            vertices.extend_from_slice(&[x, slope(x, z) + 0.06, z]);
+        }
+    }
+    sim.add_tile_mesh(TileKey::new(0, 0), &vertices, &[0, 2, 1, 1, 2, 3], Surface::Concrete).unwrap();
+    let (h, surface) = sim.ground_height(10.0, 100.0).unwrap();
+    assert_eq!(surface, Surface::Concrete);
+    assert!((h - (slope(10.0, 100.0) + 0.06)).abs() < 2e-3, "{h}");
+    // Off the strip it's the terrain again.
+    assert_eq!(sim.ground_height(50.0, 100.0).unwrap().1, Surface::Asphalt);
+    assert!(sim.add_tile_mesh(TileKey::new(0, 0), &vertices, &[0, 2, 9], Surface::Concrete).is_err());
+    // Streaming away unloads the tile's meshes with it.
+    sim.stream_terrain(&TerrainRings { near: 0, far: 0 }, &[[1000.0, 1000.0]], &mut src);
+    assert_eq!(sim.remove_tile_meshes(TileKey::new(0, 0)), 0);
+    assert!(sim.ground_height(10.0, 100.0).is_none());
+}

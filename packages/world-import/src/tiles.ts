@@ -1,6 +1,8 @@
 import type { Vec2 } from './projection.ts';
 
 export const TILE_SIZE = 256;
+/** Heightfield samples per tile side (65 = 64 cells of 4 m on a 256 m tile, shared borders). */
+export const HEIGHT_RES = 65;
 
 export interface TileKey {
   tx: number;

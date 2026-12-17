@@ -1,7 +1,7 @@
 //! JavaScript bindings. The game and the Node server load the same `.wasm`.
 
 use physics_core::{CarId, Lod, Simulation, TerrainRings, TileKey};
-use vehicle::{CarSpec, DriverInput, Surface};
+use vehicle::{AssistLevel, AssistLevels, CarSpec, DriverInput, Surface};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -14,6 +14,15 @@ pub struct Physics {
 /// slip angle, in-contact flag, surface id.
 pub const CAR_HEADER: usize = 13;
 pub const WHEEL_FIELDS: usize = 7;
+
+/// Floats in `car_telemetry` before the wheels: throttle and brake as applied, the ABS, TCS
+/// and ESC levels (0 off, 1 low, 2 high), whether each acted on the last substep (0 / 1),
+/// idle and redline rpm, and the number of forward gears.
+pub const TELEMETRY_HEADER: usize = 11;
+/// Floats per wheel in `car_telemetry`: slip ratio, slip angle (rad), load (N), tread
+/// surface and carcass temperature (°C), wear (0 new .. 1 worn), drive torque (N·m),
+/// in-contact flag and surface id.
+pub const TELEMETRY_WHEEL_FIELDS: usize = 9;
 
 #[wasm_bindgen]
 impl Physics {
@@ -60,6 +69,26 @@ impl Physics {
         self.sim
             .insert_terrain_tile(TileKey::new(tx, tz), lod, heights, res, Surface::from_id(surface))
             .map_err(|e| JsError::new(&e))
+    }
+
+    /// Adds a static mesh (roads, bridge decks, walls) to tile (tx, tz): `vertices` as
+    /// x, y, z triples in world metres, `indices` as triangles. It stays until
+    /// `remove_tile_meshes` for that tile.
+    pub fn add_tile_mesh(
+        &mut self,
+        tx: i32,
+        tz: i32,
+        vertices: &[f32],
+        indices: &[u32],
+        surface: u8,
+    ) -> Result<(), JsError> {
+        self.sim
+            .add_tile_mesh(TileKey::new(tx, tz), vertices, indices, Surface::from_id(surface))
+            .map_err(|e| JsError::new(&e))
+    }
+
+    pub fn remove_tile_meshes(&mut self, tx: i32, tz: i32) -> usize {
+        self.sim.remove_tile_meshes(TileKey::new(tx, tz))
     }
 
     pub fn remove_terrain_tile(&mut self, tx: i32, tz: i32) -> bool {
@@ -152,6 +181,52 @@ impl Physics {
             ]);
         }
         out
+    }
+
+    /// The car's driving telemetry as flat floats (see TELEMETRY_HEADER /
+    /// TELEMETRY_WHEEL_FIELDS), for the HUD; empty for an unknown car.
+    pub fn car_telemetry(&self, car: CarId) -> Vec<f32> {
+        let Some(v) = self.sim.vehicle(car) else {
+            return Vec::new();
+        };
+        let mut out = Vec::with_capacity(TELEMETRY_HEADER + v.wheels.len() * TELEMETRY_WHEEL_FIELDS);
+        let (d, a) = (&v.drivetrain, &v.assists);
+        out.extend_from_slice(&[
+            d.throttle,
+            d.brake,
+            a.levels.abs as u8 as f32,
+            a.levels.tcs as u8 as f32,
+            a.levels.esc as u8 as f32,
+            a.active.abs as u8 as f32,
+            a.active.tcs as u8 as f32,
+            a.active.esc as u8 as f32,
+            v.spec.engine.idle_rpm,
+            v.spec.engine.redline_rpm,
+            v.spec.gearbox.ratios.len() as f32,
+        ]);
+        for w in &v.wheels {
+            out.extend_from_slice(&[
+                w.slip_ratio,
+                w.slip_angle,
+                w.load,
+                w.tyre.surface_temp,
+                w.tyre.core_temp,
+                w.tyre.wear,
+                w.drive_torque,
+                w.in_contact as u8 as f32,
+                w.surface as f32,
+            ]);
+        }
+        out
+    }
+
+    /// Sets the car's driver assists, each 0 (off), 1 (low) or 2 (high).
+    pub fn set_assists(&mut self, car: CarId, abs: u32, tcs: u32, esc: u32) -> Result<(), JsError> {
+        let level = |id| AssistLevel::from_id(id).ok_or_else(|| JsError::new("assist levels are 0, 1 or 2"));
+        let levels = AssistLevels { abs: level(abs)?, tcs: level(tcs)?, esc: level(esc)? };
+        let v = self.sim.vehicle_mut(car).ok_or_else(|| JsError::new("no such car"))?;
+        v.assists.levels = levels;
+        Ok(())
     }
 
     /// Hex hash of every car's state, for determinism checks.

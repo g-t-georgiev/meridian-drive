@@ -1,0 +1,223 @@
+import { describe, expect, test } from 'vite-plus/test';
+import { coursePoints, crossesGate, gateSequence, parseCourse, type Course } from '../src/race/course.ts';
+import {
+  decodeInput,
+  encodeInput,
+  GhostRecorder,
+  ghostPose,
+  INPUT_BYTES,
+  KEYFRAME_EVERY,
+  KEYFRAME_FLOATS,
+} from '../src/race/ghost.ts';
+import { MemoryGhostStore, bestKey } from '../src/race/ghost-store.ts';
+import { raceReadout } from '../src/race/race-hud.ts';
+import { formatDelta, formatTime, Race } from '../src/race/race.ts';
+import { RaceRun } from '../src/race/run.ts';
+import testCourse from '../../../content/races/test/hill-sprint.json' with { type: 'json' };
+import mulholland from '../../../content/races/hollywood/mulholland-sprint.json' with { type: 'json' };
+import boulevard from '../../../content/races/hollywood/boulevard-sprint.json' with { type: 'json' };
+
+const straight = (kind: 'sprint' | 'circuit' = 'sprint', laps = 1): Course =>
+  parseCourse({
+    schemaVersion: 1,
+    id: 'straight',
+    name: 'Straight',
+    world: 'test',
+    kind,
+    laps,
+    start: { at: [0, 0], yaw: 0 },
+    gates: [
+      { at: [0, 10], heading: 0, width: 10 },
+      { at: [0, 20], heading: 0, width: 10 },
+      { at: [0, 30], heading: 0, width: 10 },
+    ],
+  });
+
+describe('courses', () => {
+  test('the shipped courses parse', () => {
+    for (const c of [testCourse, mulholland, boulevard]) expect(parseCourse(c).gates.length).toBeGreaterThan(0);
+  });
+
+  test('bad courses are refused with what is wrong', () => {
+    const ok = { ...straight() } as Record<string, unknown>;
+    expect(() => parseCourse({ ...ok, schemaVersion: 2 })).toThrow(/schemaVersion 2/);
+    expect(() => parseCourse({ ...ok, id: 'Bad Id' })).toThrow(/id/);
+    expect(() => parseCourse({ ...ok, kind: 'loop' })).toThrow(/kind/);
+    expect(() => parseCourse({ ...ok, gates: [{ at: [0, 1], heading: 0, width: -1 }] })).toThrow(/gate 0/);
+    expect(() => parseCourse({ ...ok, kind: 'circuit', laps: 0 })).toThrow(/laps/);
+  });
+
+  test('a gate counts only when crossed forwards and within its width', () => {
+    const g = { at: [0, 10] as [number, number], heading: 0, width: 10 };
+    expect(crossesGate(g, [0, 9], [0, 11])).toBe(true);
+    expect(crossesGate(g, [0, 11], [0, 9])).toBe(false);
+    expect(crossesGate(g, [6, 9], [6, 11])).toBe(false);
+    expect(crossesGate(g, [4, 9], [4, 11])).toBe(true);
+    expect(crossesGate(g, [0, 8], [0, 9])).toBe(false);
+    // A gate heading east (+X).
+    const east = { at: [10, 0] as [number, number], heading: Math.PI / 2, width: 10 };
+    expect(crossesGate(east, [9, 1], [11, 1])).toBe(true);
+    expect(crossesGate(east, [9, 7], [11, 7])).toBe(false);
+  });
+
+  test('a circuit ends each lap at its first gate', () => {
+    const seq = gateSequence(straight('circuit', 2));
+    expect(seq.map((s) => s.index)).toEqual([1, 2, 0, 1, 2, 0]);
+    expect(seq.filter((s) => s.lapEnd).map((s) => s.lap)).toEqual([0, 1]);
+  });
+
+  test('course points cover the course every 100 m at most', () => {
+    const pts = coursePoints(parseCourse(mulholland));
+    for (let i = 1; i < pts.length; i++)
+      expect(Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])).toBeLessThanOrEqual(100.01);
+  });
+});
+
+/** Drives a race along +z at `speed` m per tick. */
+function drive(race: Race, speed: number, maxTicks = 10_000) {
+  let z = 0;
+  const events = [];
+  for (let t = 0; t < maxTicks && race.phase !== 'finished'; t++) {
+    const moving = race.phase === 'running' && race.ticks >= race.countdownTicks;
+    const next = moving ? z + speed : z;
+    events.push(...race.step([0, z], [0, next]).map((e) => ({ ...e, t })));
+    z = next;
+  }
+  return events;
+}
+
+describe('race rules', () => {
+  test('a countdown, then splits and the finish, timed in ticks', () => {
+    const race = new Race(straight(), 120);
+    expect(race.phase).toBe('countdown');
+    expect(race.countdown).toBe(3);
+    const events = drive(race, 0.5);
+    expect(events.slice(0, 4).map((e) => e.kind)).toEqual(['countdown', 'countdown', 'countdown', 'go']);
+    expect(events.filter((e) => e.kind === 'gate').map((e) => e.split!.ticks)).toEqual([20, 40, 60]);
+    expect(events[events.length - 1].kind).toBe('finish');
+    expect(race.time).toBe(0.5);
+    expect(race.phase).toBe('finished');
+  });
+
+  test('splits compare with the best run; laps are timed', () => {
+    const race = new Race(straight('circuit', 2), 120, [10, 20, 30, 40, 50, 60]);
+    // Circuit: gates 1, 2, then gate 0 ends the lap; drive back and forth isn't needed:
+    // feed crossings directly.
+    for (let t = 0; t < race.countdownTicks; t++) race.step([0, 0], [0, 0]);
+    const cross = (z: number) => race.step([0, z - 0.1], [0, z + 0.1]);
+    for (let t = 0; t < 9; t++) cross(0);
+    expect(cross(20)[0].split!.delta).toBe(0);
+    for (let t = 0; t < 14; t++) cross(0);
+    const lap = cross(30);
+    expect(lap[0].split!.delta).toBe(5);
+    for (let t = 0; t < 4; t++) cross(0);
+    expect(cross(10).map((e) => e.kind)).toEqual(['gate', 'lap']);
+    expect(race.laps).toEqual([30]);
+  });
+
+  test('times format as m:ss.mmm', () => {
+    expect(formatTime(5.25)).toBe('5.250');
+    expect(formatTime(65.5)).toBe('1:05.500');
+    expect(formatDelta(-0.1234)).toBe('-0.123');
+    expect(formatDelta(1)).toBe('+1.000');
+  });
+});
+
+describe('ghosts', () => {
+  test('inputs round-trip through the wire form like the simulation', () => {
+    const bytes = encodeInput({ throttle: 0.5, brake: 1, steer: -0.25, handbrake: 0, shift: -1 });
+    expect([...bytes]).toEqual([128, 255, 0, ...new Uint8Array(new Int16Array([-8192]).buffer), 255]);
+    const back = decodeInput(bytes);
+    expect(back.shift).toBe(-1);
+    expect(back.steer).toBeCloseTo(-0.25, 4);
+    // Quantised once, the value stays put.
+    expect([...encodeInput(back)]).toEqual([...bytes]);
+    for (let s = -1; s <= 1; s += 0.013) {
+      const once = encodeInput({ throttle: (s + 1) / 2, brake: 0, steer: s, handbrake: 0, shift: 0 });
+      expect([...encodeInput(decodeInput(once))]).toEqual([...once]);
+    }
+  });
+
+  test('recording keeps every input, the assists and a keyframe every few ticks', () => {
+    const rec = new GhostRecorder();
+    rec.setAssists(1, 1, 1);
+    for (let t = 0; t < 10; t++) {
+      rec.input({ throttle: 1, brake: 0, steer: 0, handbrake: 0, shift: 0 });
+      if (t === 5) rec.setAssists(0, 1, 1);
+      rec.endTick([t, 0, 0, 0, 0, 0, 1]);
+    }
+    const g = rec.finish({ course: 'c', car: 'x', ticks: 10, splits: [10], tickRate: 120, countdownTicks: 0 });
+    expect(g.inputs.length).toBe(10 * INPUT_BYTES);
+    expect(g.keyframes.length).toBe(Math.ceil(10 / KEYFRAME_EVERY) * KEYFRAME_FLOATS);
+    expect(g.assists).toEqual([
+      [0, 1, 1, 1],
+      [5, 0, 1, 1],
+    ]);
+    // Poses interpolate between keyframes (x = tick here).
+    expect(ghostPose(g, 2)!.position[0]).toBeCloseTo(2);
+    expect(ghostPose(g, 6.5)!.position[0]).toBeCloseTo(6.5);
+    expect(ghostPose(g, 100)).toBeUndefined();
+  });
+
+  test('a run holds the car during the countdown and records a ghost at the finish', () => {
+    const course = straight();
+    const run = new RaceRun(course, 120, 'car');
+    const go = { throttle: 1, brake: 0, steer: 0, handbrake: 0, shift: 0 };
+    let z = 0;
+    while (run.recording) {
+      run.assists(2, 2, 2);
+      const bytes = run.input(go);
+      const from = [0, z];
+      if (bytes[0] === 255) z += 0.5;
+      else expect(bytes[1]).toBe(255);
+      run.afterStep(from, [0, z], [0, 0, z, 0, 0, 0, 1]);
+    }
+    expect(run.ghost!.ticks).toBe(60);
+    expect(run.ghost!.inputs.length).toBe((run.race.countdownTicks + 60) * INPUT_BYTES);
+    expect(run.improved).toBe(true);
+    // Replaying it gives back the same bytes and the same time.
+    const replay = new RaceRun(course, 120, 'car', run.ghost, run.ghost);
+    z = 0;
+    // The car's assists, as a replay sets them.
+    let car: [number, number, number] = [0, 0, 0];
+    while (replay.recording) {
+      car = replay.assists(...car) ?? car;
+      const bytes = replay.input({ throttle: 0, brake: 0, steer: 0, handbrake: 0, shift: 0 });
+      const from = [0, z];
+      if (bytes[0] === 255) z += 0.5;
+      replay.afterStep(from, [0, z], [0, 0, z, 0, 0, 0, 1]);
+    }
+    expect([...replay.ghost!.inputs]).toEqual([...run.ghost!.inputs]);
+    expect(replay.ghost!.assists).toEqual(run.ghost!.assists);
+    expect(replay.ghost!.ticks).toBe(60);
+  });
+
+  test('personal bests are stored per world, course and car', async () => {
+    const store = new MemoryGhostStore();
+    const run = new RaceRun(straight(), 120, 'car');
+    expect(await store.load(bestKey('test', 'straight', 'car'))).toBeUndefined();
+    const rec = new GhostRecorder();
+    const g = rec.finish({ course: 'straight', car: 'car', ticks: 1, splits: [], tickRate: 120, countdownTicks: 0 });
+    await store.save(bestKey('test', 'straight', 'car'), g);
+    expect((await store.load(bestKey('test', 'straight', 'car')))?.ticks).toBe(1);
+    expect(run.best).toBeUndefined();
+  });
+});
+
+describe('race HUD', () => {
+  test('idle, countdown, running and finished readouts', () => {
+    const course = straight();
+    const director = { courses: [course], events: [], course: undefined, run: undefined, result: undefined };
+    expect(raceReadout(director)).toMatchObject({ active: false, hint: 'R race: Straight' });
+    const run = new RaceRun(course, 120, 'car');
+    const live = { ...director, course, run };
+    expect(raceReadout(live).lights).toBe('3');
+    for (let t = 0; t < run.race.countdownTicks; t++) run.afterStep([0, 0], [0, 0], [0, 0, 0, 0, 0, 0, 1]);
+    expect(raceReadout(live)).toMatchObject({ lights: 'GO', time: '0.000', gates: '0/3' });
+    const done = {
+      ...live,
+      result: { course: 'straight', time: 1.5, best: 2, improved: true },
+    };
+    expect(raceReadout(done).result).toMatchObject({ time: '1.500', delta: '-0.500', improved: true });
+  });
+});

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "boulevard-sprint",
+  "name": "Hollywood Boulevard sprint",
+  "world": "hollywood",
+  "kind": "sprint",
+  "laps": 1,
+  "start": {
+    "at": [-121.4, 937.9],
+    "yaw": 1.5681
+  },
+  "gates": [
+    {
+      "at": [198.6, 937.3],
+      "heading": 1.5781,
+      "width": 24
+    },
+    {
+      "at": [498.6, 934.8],
+      "heading": 1.5812,
+      "width": 24
+    },
+    {
+      "at": [798.6, 932.1],
+      "heading": 1.5837,
+      "width": 24
+    },
+    {
+      "at": [1098.6, 929.8],
+      "heading": 1.5795,
+      "width": 24
+    },
+    {
+      "at": [1285.9, 927.8],
+      "heading": 1.5751,
+      "width": 24
+    }
+  ]
+}

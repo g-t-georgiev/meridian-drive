@@ -197,6 +197,12 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let normalTexel = textureSample(normalTex, normalSmp, in.uv).xyz;
   let occlusionTexel = textureSample(occlusionTex, occlusionSmp, in.uv).r;
   let emissiveTexel = textureSample(emissiveTex, emissiveSmp, in.uv).rgb;
+  // See-through materials (opacity < 1): screen-door dithering with a 4x4 Bayer pattern.
+  if (draw.maps.z > 0.0) {
+    let p = vec2u(in.position.xy) % vec2u(4u);
+    let bayer = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+    if ((bayer[p.y * 4u + p.x] + 0.5) / 16.0 < draw.maps.z) { discard; }
+  }
 
   // Normal mapping through the TBN (glTF: bitangent = cross(normal, tangent) * w).
   var ng = normalize(in.normal);

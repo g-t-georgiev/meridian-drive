@@ -23,6 +23,13 @@ export type Surface = (typeof Surface)[keyof typeof Surface];
 /** Layout of `car_state`: 13 header floats, then 7 per wheel. */
 export const CAR_HEADER = 13;
 export const WHEEL_FIELDS = 7;
+/** Layout of `car_telemetry`: 11 header floats, then 9 per wheel. */
+export const TELEMETRY_HEADER = 11;
+export const TELEMETRY_WHEEL_FIELDS = 9;
+
+/** Assist levels: off, low (lets the car slide more), high. */
+export const AssistLevel = { off: 0, low: 1, high: 2 } as const;
+export type AssistLevel = (typeof AssistLevel)[keyof typeof AssistLevel];
 
 export interface Physics {
   readonly tick: number;
@@ -42,6 +49,9 @@ export interface Physics {
   /** Terrain tile as a heightfield: res x res heights, row-major from the tile's -x, -z corner. */
   add_terrain_tile(tx: number, tz: number, heights: Float32Array, res: number, coarse: boolean, surface: Surface): void;
   remove_terrain_tile(tx: number, tz: number): boolean;
+  /** Static mesh owned by a tile (roads, decks, walls): world-space xyz triples and triangle indices. */
+  add_tile_mesh(tx: number, tz: number, vertices: Float32Array, indices: Uint32Array, surface: Surface): void;
+  remove_tile_meshes(tx: number, tz: number): number;
   /** Streaming plan for car positions (x0, z0, x1, z1, ...): triples (op, tx, tz), op 0 unload, 1 full, 2 coarse. */
   terrain_plan(xz: Float32Array, near: number, far: number): Int32Array;
   /** Static ground height under (x, z), NaN where there is none. */
@@ -53,6 +63,9 @@ export interface Physics {
   set_weather(wetness: number): void;
   step(): void;
   car_state(car: number): Float32Array;
+  /** Driving telemetry (see TELEMETRY_HEADER and `decodeTelemetry`). */
+  car_telemetry(car: number): Float32Array;
+  set_assists(car: number, abs: AssistLevel, tcs: AssistLevel, esc: AssistLevel): void;
   state_hash(): string;
   free(): void;
 }
@@ -84,6 +97,61 @@ export interface CarState {
   }[];
 }
 
+/** Telemetry decoded from `car_telemetry`. */
+export interface CarTelemetryData {
+  throttle: number;
+  brake: number;
+  assists: { abs: AssistLevel; tcs: AssistLevel; esc: AssistLevel };
+  /** Which assists acted on the last substep. */
+  active: { abs: boolean; tcs: boolean; esc: boolean };
+  idleRpm: number;
+  redlineRpm: number;
+  gears: number;
+  wheels: {
+    slipRatio: number;
+    /** rad */
+    slipAngle: number;
+    /** N */
+    load: number;
+    /** °C */
+    surfaceTemp: number;
+    coreTemp: number;
+    /** 0 new .. 1 worn out */
+    wear: number;
+    /** N·m */
+    driveTorque: number;
+    inContact: boolean;
+    surface: number;
+  }[];
+}
+
+export function decodeTelemetry(f: Float32Array): CarTelemetryData {
+  const wheels: CarTelemetryData['wheels'] = [];
+  for (let o = TELEMETRY_HEADER; o + TELEMETRY_WHEEL_FIELDS <= f.length; o += TELEMETRY_WHEEL_FIELDS) {
+    wheels.push({
+      slipRatio: f[o],
+      slipAngle: f[o + 1],
+      load: f[o + 2],
+      surfaceTemp: f[o + 3],
+      coreTemp: f[o + 4],
+      wear: f[o + 5],
+      driveTorque: f[o + 6],
+      inContact: f[o + 7] === 1,
+      surface: f[o + 8],
+    });
+  }
+  return {
+    throttle: f[0],
+    brake: f[1],
+    assists: { abs: f[2] as AssistLevel, tcs: f[3] as AssistLevel, esc: f[4] as AssistLevel },
+    active: { abs: f[5] === 1, tcs: f[6] === 1, esc: f[7] === 1 },
+    idleRpm: f[8],
+    redlineRpm: f[9],
+    gears: f[10],
+    wheels,
+  };
+}
+
 export function decodeCarState(f: Float32Array): CarState {
   const wheels: CarState['wheels'] = [];
   for (let o = CAR_HEADER; o + WHEEL_FIELDS <= f.length; o += WHEEL_FIELDS) {
@@ -110,17 +178,19 @@ export function decodeCarState(f: Float32Array): CarState {
 
 /**
  * Loads and instantiates the module. `wasm` is the compiled bytes (Node, workers) or left
- * out in the browser. `moduleUrl` points at the wasm-bindgen JS glue.
+ * out in the browser. `moduleUrl` points at the wasm-bindgen JS glue. A bundled app passes
+ * `wasmUrl` (e.g. `import url from '@meridian/physics/pkg/physics_wasm_bg.wasm?url'`): the
+ * bundler moves the files, so the glue can't find the `.wasm` next to itself.
  */
 export async function loadPhysics(
-  options: { wasm?: BufferSource; moduleUrl?: string | URL } = {},
+  options: { wasm?: BufferSource; moduleUrl?: string | URL; wasmUrl?: string | URL } = {},
 ): Promise<PhysicsModule> {
   const url = options.moduleUrl ?? new URL('../pkg/physics_wasm.js', import.meta.url);
   const glue = (await import(url.toString())) as PhysicsModule & {
-    default(init?: { module_or_path?: BufferSource }): Promise<unknown>;
+    default(init?: { module_or_path?: BufferSource | string | URL }): Promise<unknown>;
     initSync(init: { module: BufferSource }): unknown;
   };
   if (options.wasm) glue.initSync({ module: options.wasm });
-  else await glue.default();
+  else await glue.default(options.wasmUrl ? { module_or_path: options.wasmUrl } : undefined);
   return glue;
 }

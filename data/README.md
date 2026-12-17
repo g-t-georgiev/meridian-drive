@@ -20,3 +20,5 @@ Each area file gives the import origin, its half-size in metres and the Overpass
 Overpass is a shared public service and is sometimes at capacity: the script retries with backoff. For heavy use, run a local Overpass instance.
 
 Licences: OSM data is ODbL, and the imported world is a derivative database. See [DATA_SOURCES.md](../DATA_SOURCES.md) for the credits the game must show and what share-alike asks of us.
+
+Edits on top of an area's OSM data (land cover, road shapes and heights, new roads and bridges, terrain) live in `content/worlds/<area>/edits.json`; see [docs/hybrid-maps.md](../docs/hybrid-maps.md).

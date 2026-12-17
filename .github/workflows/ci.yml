@@ -50,7 +50,7 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - name: Native reference hash
-        run: cargo run --release --locked -p physics-core --example reference > target/native-reference.txt
+        run: cargo run --release --locked -p physics-core --example physics-reference > target/native-reference.txt
       - name: Native handling scenarios (skidpad, step steer, braking, jump)
         run: cargo run --release --locked -p physics-core --example handling > target/native-handling.txt
       - uses: voidzero-dev/setup-vp@v1.22.1
@@ -62,6 +62,10 @@ jobs:
       - run: vp run --filter @meridian/physics build:wasm
       - name: WASM tests (incl. bit-for-bit match with native)
         run: vp run --filter @meridian/physics test:wasm
+      - name: A race ghost replays to the same physics state (game client on the WASM build)
+        run: vp test run apps/game/test/race-replay.test.ts
+        env:
+          REQUIRE_WASM: '1'
       - name: Vehicle FFI library (header must be up to date)
         run: |
           cargo build --locked -p vehicle-ffi --profile ffi
@@ -71,7 +75,7 @@ jobs:
           gcc -std=c11 -O2 -ffp-contract=off -Wall -Werror -I crates/vehicle-ffi/include crates/vehicle-ffi/tests/smoke.c \
             -L target/ffi -lmeridian_vehicle -lm -o target/ffi-smoke
           LD_LIBRARY_PATH=target/ffi ./target/ffi-smoke crates/vehicle/cars/sample-coupe.json > target/ffi-c.txt
-          cargo run --locked -p vehicle-ffi --profile ffi --example reference > target/ffi-native.txt
+          cargo run --locked -p vehicle-ffi --profile ffi --example vehicle-reference > target/ffi-native.txt
           cat target/ffi-c.txt target/ffi-native.txt
           diff target/ffi-c.txt target/ffi-native.txt
       - name: Determinism matrix (native, WASM in Node, FFI from Rust and from C)
@@ -102,18 +106,37 @@ jobs:
   render-smoke:
     name: Render smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+      # The game smoke test drives the car, so it needs the physics WASM module.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
       - uses: voidzero-dev/setup-vp@v1.22.1
         with:
           node-version-file: .nvmrc
           cache: true
           run-install: false
       - run: vp install --frozen-lockfile
+      # The runner image's Microsoft apt source sometimes returns 403; we need nothing from it,
+      # so drop it before apt runs, and an outside outage can't fail this job.
+      - name: Drop the runner's Microsoft apt source
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list* /etc/apt/sources.list.d/microsoft*.sources
       - run: vp -C apps/sandbox exec playwright install --with-deps chromium
       - name: Render the placeholder car in headless Chromium (WebGPU on SwiftShader)
         run: vp run --filter @meridian/sandbox smoke
+      - run: vp run --filter @meridian/physics build:wasm
+      - name: Drive the game on the generated test world (headless Chromium, WebGPU on SwiftShader)
+        run: vp run --filter @meridian/game smoke
+      - name: First download within its 50 MB budget (game build; docs/perf-budgets.md)
+        run: vp run --filter @meridian/game budget
+      - name: Open the world editor on a generated world, zoom in and edit a road (headless Chromium, WebGPU on SwiftShader)
+        run: vp run --filter @meridian/editor smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:

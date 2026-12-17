@@ -1,0 +1,103 @@
+// Builds the game, opens it in headless Chromium with WebGPU on SwiftShader on the
+// generated test world (no imported data needed), holds the throttle for four seconds of
+// simulation time and checks that the car drives forward on the streamed terrain, frames
+// render and nothing logs an error. Then opens it again on the phone tier (`quality=low`) and
+// checks the tier's settings and its draw-call budget, and that the touch controls show.
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { build, preview } from 'vite-plus';
+import { PERF_BUDGETS } from '../../../packages/perf/src/budgets.ts';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+await build({ root, logLevel: 'error' });
+const server = await preview({ root, logLevel: 'error', preview: { port: 0 } });
+const url = server.resolvedUrls!.local[0];
+
+// SwiftShader (software Vulkan) is what CI's Linux runners have. `SMOKE_GPU=1` uses the
+// machine's own GPU instead (Windows and macOS have no SwiftShader WebGPU adapter).
+const browser = await chromium.launch({
+  args: process.env.SMOKE_GPU
+    ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist']
+    : [
+        '--enable-unsafe-webgpu',
+        '--enable-features=Vulkan',
+        '--use-angle=swiftshader',
+        '--use-webgpu-adapter=swiftshader',
+        '--ignore-gpu-blocklist',
+      ],
+});
+let failed = false;
+try {
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  const errors: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${url}?world=test&offscreen`);
+  await page.waitForFunction(() => (window.__game && window.__frames > 2) || window.__error, null, { timeout: 90_000 });
+  const error = await page.evaluate(() => window.__error);
+  if (error) throw new Error(`the game failed to start: ${error}`);
+
+  const start = await page.evaluate(() => ({ tick: window.__game!.scheduler.tick, ...window.__game!.playerState }));
+  await page.keyboard.down('ArrowUp');
+  // Simulation time, not wall time: software rendering is slow and the scheduler caps the
+  // ticks per frame, so wait for the ticks themselves.
+  await page.waitForFunction((t0) => window.__game!.scheduler.tick >= t0 + 4 * 120, start.tick, {
+    timeout: 180_000,
+  });
+  await page.keyboard.up('ArrowUp');
+  const end = await page.evaluate(() => ({
+    tick: window.__game!.scheduler.tick,
+    frames: window.__frames,
+    tiles: window.__game!.terrain.stats,
+    ...window.__game!.playerState,
+  }));
+  const moved = Math.hypot(end.position[0] - start.position[0], end.position[2] - start.position[2]);
+  console.log(
+    `ticks ${end.tick - start.tick}, frames ${end.frames}, speed ${end.speed.toFixed(1)} m/s, gear ${end.gear}, ` +
+      `moved ${moved.toFixed(1)} m, terrain ${end.tiles.full} full / ${end.tiles.loaded} tiles, console errors ${errors.length}`,
+  );
+  if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
+  if (!(end.speed > 5)) throw new Error(`the car didn't get going: ${end.speed} m/s`);
+  if (!(moved > 5)) throw new Error(`the car didn't move: ${moved} m`);
+  if (end.tiles.full !== 9) throw new Error(`expected 9 full-resolution terrain tiles, got ${end.tiles.full}`);
+
+  // Draw calls against the tier's budget (desktop tiers first, on this page).
+  const medium = await page.evaluate(() => window.__game!.renderer!.stats.drawCalls);
+  if (medium > PERF_BUDGETS.medium.drawCalls)
+    throw new Error(`${medium} draw calls, over the medium tier's ${PERF_BUDGETS.medium.drawCalls}`);
+
+  // The phone tier, in a fresh page (software rendering keeps the first one too busy to
+  // navigate away promptly).
+  await page.close();
+  const phone = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  phone.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  phone.on('pageerror', (e) => errors.push(e.message));
+  await phone.goto(`${url}?world=test&offscreen&quality=low`, { waitUntil: 'commit', timeout: 90_000 });
+  await phone.waitForFunction(() => (window.__game && window.__frames > 5) || window.__error, null, {
+    timeout: 90_000,
+  });
+  const low = await phone.evaluate(() => ({
+    error: window.__error,
+    samples: window.__game!.renderer!.sampleCount,
+    drawCalls: window.__game!.renderer!.stats.drawCalls,
+    far: window.__game!.terrain.far,
+    touchButtons: document.querySelectorAll('.touch button').length,
+  }));
+  console.log(
+    `low tier: msaa ${low.samples}, draw calls ${low.drawCalls} (budget ${PERF_BUDGETS.low.drawCalls}), ` +
+      `terrain far ${low.far}, touch buttons ${low.touchButtons}`,
+  );
+  if (low.error) throw new Error(`the low tier failed to start: ${low.error}`);
+  if (low.samples !== 1 || low.far !== 2) throw new Error('the low tier settings were not applied');
+  if (low.drawCalls > PERF_BUDGETS.low.drawCalls)
+    throw new Error(`${low.drawCalls} draw calls, over the low tier's ${PERF_BUDGETS.low.drawCalls}`);
+  if (low.touchButtons < 5) throw new Error('the touch controls are missing on the low tier');
+  if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
+} catch (e) {
+  failed = true;
+  console.error(e);
+} finally {
+  await browser.close();
+  await server.close();
+}
+process.exit(failed ? 1 : 0);

@@ -5,8 +5,11 @@ export interface GpuContext {
   device: GPUDevice;
   context: GPUCanvasContext;
   format: GPUTextureFormat;
-  /** Resizes the drawing buffer to the canvas's CSS size times the pixel ratio (capped). */
-  resize(): void;
+  /**
+   * Resizes the drawing buffer to the canvas's CSS size times the pixel ratio (capped),
+   * times `scale` (dynamic resolution; the browser scales the image up to the canvas).
+   */
+  resize(scale?: number): void;
 }
 
 export class WebGpuUnavailableError extends Error {}
@@ -27,8 +30,8 @@ export async function initWebGpu(
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'opaque' });
   const maxRatio = options.maxPixelRatio ?? 2;
-  const resize = () => {
-    const ratio = Math.min(window.devicePixelRatio || 1, maxRatio);
+  const resize = (scale = 1) => {
+    const ratio = Math.min(window.devicePixelRatio || 1, maxRatio) * scale;
     const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
     const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== w || canvas.height !== h) {

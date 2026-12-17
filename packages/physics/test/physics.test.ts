@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { decodeCarState, loadPhysics, Surface } from '../src/index.ts';
+import { AssistLevel, decodeCarState, decodeTelemetry, loadPhysics, Surface } from '../src/index.ts';
 
 const wasm = readFileSync(new URL('../pkg/physics_wasm_bg.wasm', import.meta.url));
 const mod = await loadPhysics({ wasm });
@@ -20,6 +20,23 @@ test('a car spawns, settles and drives forward under throttle', () => {
   assert.ok(s.speed > 15, `speed ${s.speed}`);
   assert.ok(s.position[2] > 20);
   assert.equal(p.tick, 720);
+  p.free();
+});
+
+test('telemetry reports loads, assists and tyre state, and assists can change', () => {
+  const p = new mod.Physics();
+  p.add_ground(500, Surface.Asphalt);
+  const car = p.spawn_car(mod.sample_car_json(), 0, 0.5, 0, 0);
+  for (let i = 0; i < 120; i++) p.step();
+  const t = decodeTelemetry(p.car_telemetry(car));
+  assert.equal(t.wheels.length, 4);
+  const load = t.wheels.reduce((sum, w) => sum + w.load, 0);
+  assert.ok(load > 9000 && load < 20000, `total load ${load} N`);
+  assert.ok(t.redlineRpm > t.idleRpm && t.gears >= 4);
+  p.set_assists(car, AssistLevel.high, AssistLevel.low, AssistLevel.off);
+  assert.deepEqual(decodeTelemetry(p.car_telemetry(car)).assists, { abs: 2, tcs: 1, esc: 0 });
+  assert.throws(() => p.set_assists(car, 3 as AssistLevel, 0, 0), /0, 1 or 2/);
+  assert.equal(p.car_telemetry(999).length, 0);
   p.free();
 });
 
@@ -56,7 +73,9 @@ test('handling scenarios match the native build bit for bit', (t) => {
 test('WASM matches the native build bit for bit', (t) => {
   const golden = new URL('../../../target/native-reference.txt', import.meta.url);
   if (!existsSync(golden))
-    return t.skip('run `cargo run --release -p physics-core --example reference > target/native-reference.txt` first');
+    return t.skip(
+      'run `cargo run --release -p physics-core --example physics-reference > target/native-reference.txt` first',
+    );
   assert.equal(mod.reference_scenario_hash(), readFileSync(golden, 'utf8').trim());
 });
 

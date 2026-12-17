@@ -1,0 +1,85 @@
+name: Play-test preview
+
+# Builds the game from dev and publishes it to GitHub Pages, so the latest dev build can be
+# played from any device with WebGPU. The Hollywood world is git-ignored, so it comes from a
+# release asset (see apps/game/README.md, "Play-test preview"). Without the asset the
+# preview falls back to the generated test world.
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  WORLD_RELEASE: world-hollywood-v1
+  WORLD_ASSET: hollywood.tar.gz
+
+jobs:
+  build:
+    name: Build the game
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: voidzero-dev/setup-vp@v1.22.1
+        with:
+          node-version-file: .nvmrc
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run --filter @meridian/physics build:wasm
+      - name: Fetch the world data
+        id: world
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download "$WORLD_RELEASE" --pattern "$WORLD_ASSET" --dir "$RUNNER_TEMP"; then
+            echo "default=hollywood" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Release $WORLD_RELEASE has no $WORLD_ASSET; the preview uses the generated test world."
+            echo "default=test" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build
+        env:
+          GAME_BASE: /${{ github.event.repository.name }}/
+          VITE_DEFAULT_WORLD: ${{ steps.world.outputs.default }}
+        run: vp run --filter @meridian/game build
+      - name: Add the world data
+        if: steps.world.outputs.default == 'hollywood'
+        run: |
+          mkdir -p apps/game/dist/world
+          tar -xzf "$RUNNER_TEMP/$WORLD_ASSET" -C apps/game/dist/world
+          test -f apps/game/dist/world/hollywood/manifest.json
+      - name: First download within its 50 MB budget (game build plus the world's first load)
+        run: vp run --filter @meridian/game budget
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: apps/game/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
