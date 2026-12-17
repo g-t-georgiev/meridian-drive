@@ -12,6 +12,7 @@ import {
   AudioControlsService,
   AudioService,
   SoundTriggersService,
+  VoiceService,
   CameraService,
   CarBody,
   CarInput,
@@ -35,7 +36,8 @@ import {
   TrafficService,
 } from './components.ts';
 import { AudioControls, type VolumeState } from './audio/audio-controls.ts';
-import type { SoundBank, Trigger } from '@meridian/audio';
+import { VoiceDirector, type SoundBank, type Trigger, type VoiceBank } from '@meridian/audio';
+import { VoiceRequests, type VoiceSink } from './audio/voices.ts';
 import { SoundTriggers } from './audio/triggers.ts';
 import type { AudioSink } from './audio/web-audio.ts';
 import type { DriverControls, InputSource } from './input.ts';
@@ -54,6 +56,7 @@ import type { RaceHudSink } from './race/race-hud.ts';
 import { GhostRenderSystem, RaceControlsSystem, RaceHudSystem, RaceInputSystem, RaceSystem } from './race/systems.ts';
 import {
   AudioSystem,
+  VoiceSystem,
   CarInputSystem,
   ChaseCameraSystem,
   CarRenderSystem,
@@ -91,6 +94,8 @@ export interface GameOptions {
     input: InputSource;
     volume: VolumeState;
     onVolume?: (v: VolumeState) => void;
+    /** Pedestrians' voices; left out, they are silent. */
+    voices?: { bank: VoiceBank; sink: VoiceSink };
   };
   /** Quality settings the simulation side needs (terrain reach, car detail distances). */
   quality?: { terrainFar: number; carLodScale: number };
@@ -145,6 +150,7 @@ export class Game implements RaceHost {
   private readonly cameraSystem = new ChaseCameraSystem();
   readonly hudSystem = new HudSystem();
   readonly audioSystem = new AudioSystem();
+  readonly voiceSystem = new VoiceSystem();
   private readonly cars: DrawItem[] = [];
   player: Entity = -1;
 
@@ -180,6 +186,11 @@ export class Game implements RaceHost {
         .provide(AudioService, { bank: options.audio.bank, sink: options.audio.sink })
         .provide(AudioControlsService, controls)
         .provide(SoundTriggersService, new SoundTriggers());
+      const voices = options.audio.voices;
+      if (voices) {
+        const director = new VoiceDirector(voices.bank, (set, line) => voices.sink.length(set, line));
+        this.services.provide(VoiceService, { director, sink: voices.sink, requests: new VoiceRequests() });
+      }
     }
     if (options.race) {
       this.race = new RaceDirector(this, options.race.store, options.race.world, options.race.courses);
@@ -210,6 +221,7 @@ export class Game implements RaceHost {
       new PedestrianRenderSystem(),
       this.cameraSystem,
       this.audioSystem,
+      this.voiceSystem,
       this.hudSystem,
       new RaceHudSystem(),
       new EventsHudSystem(),

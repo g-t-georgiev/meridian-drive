@@ -149,6 +149,22 @@ export interface Bang {
   z: number;
 }
 
+/**
+ * What a pedestrian cries out (layer 5): the game's voices decide whether it is heard and
+ * how it sounds. A scream when knocked down or diving; startled when jumping, running or
+ * staggering; angry at a car it confronts (and at each bang); concerned on reaching someone
+ * down; relieved on getting up (unless it runs).
+ */
+export const SHOUT_KINDS = ['scream', 'startled', 'angry', 'concerned', 'relieved'] as const;
+export type ShoutKind = (typeof SHOUT_KINDS)[number];
+
+export interface Shout {
+  ped: number;
+  kind: ShoutKind;
+  x: number;
+  z: number;
+}
+
 /** A pedestrian's part in an incident. */
 export interface Bystanding extends Part {
   incident: number;
@@ -162,6 +178,8 @@ export interface Bystanding extends Part {
   second: boolean;
   /** Seconds since its last bang. */
   banged: number;
+  /** Whether it has said its piece on arriving. */
+  said: boolean;
 }
 
 /** A bang shows (leaning into it) this long, seconds. */
@@ -300,6 +318,8 @@ export class Crowd {
   readonly bangs: Bang[] = [];
   /** Knock-downs bystanders are reacting to. */
   readonly incidents: Incident[] = [];
+  /** What pedestrians cried out in the last step. */
+  readonly shouts: Shout[] = [];
   private nextIncident = 1;
 
   constructor(graph: SidewalkGraph, options: CrowdOptions) {
@@ -322,6 +342,7 @@ export class Crowd {
     this.time += dt;
     this.hits.length = 0;
     this.bangs.length = 0;
+    this.shouts.length = 0;
     const gone: Pedestrian[] = [];
     for (const ped of this.peds) {
       const p = this.position(ped);
@@ -543,6 +564,8 @@ export class Crowd {
     ped.bystander = undefined;
     ped.evasion = { ...e, t: 0, moved: 0 };
     ped.state = MOVE_STATE[e.move];
+    if (e.move === 'dive') this.shout(ped, 'scream');
+    else if (e.move === 'jump' || e.move === 'run') this.shout(ped, 'startled');
     if (e.move !== 'freeze') [ped.awayX, ped.awayZ] = [e.dirX, e.dirZ];
   }
 
@@ -682,7 +705,17 @@ export class Crowd {
       return;
     }
     const bang = part.role === 'confront' ? perception.nextBang(ped.id) : 0;
-    ped.bystander = { ...part, incident: inc.id, phase: 'waiting', t: 0, at: 0, bang, second, banged: BANG_SHOWN };
+    ped.bystander = {
+      ...part,
+      incident: inc.id,
+      phase: 'waiting',
+      t: 0,
+      at: 0,
+      bang,
+      second,
+      banged: BANG_SHOWN,
+      said: false,
+    };
   }
 
   /** A bystander's step: a moment to react, then going to where its part is, then playing it. */
@@ -734,6 +767,9 @@ export class Crowd {
       if (d < 0.3) {
         b.phase = 'at';
         b.at = 0;
+        // A word on arriving (once: not again if it has to move up).
+        if (!b.said) this.shout(ped, b.role === 'help' ? 'concerned' : 'angry');
+        b.said = true;
       }
       return;
     }
@@ -763,6 +799,7 @@ export class Crowd {
         b.bang -= dt;
         if (b.bang <= 0) {
           this.bangs.push({ ped: ped.id, car: inc.car, x: face[0], z: face[1] });
+          this.shout(ped, 'angry');
           b.bang = this.perception?.nextBang(ped.id) ?? 1;
           b.banged = 0;
         }
@@ -775,6 +812,12 @@ export class Crowd {
       default:
         this.released(ped);
     }
+  }
+
+  /** Cries out (where it is). */
+  private shout(ped: Pedestrian, kind: ShoutKind): void {
+    const p = this.position(ped);
+    this.shouts.push({ ped: ped.id, kind, x: p.x, z: p.z });
   }
 
   /** Faces a point (standing). */
@@ -798,6 +841,7 @@ export class Crowd {
     [ped.awayX, ped.awayZ] = [p.dx, p.dz];
     const pitch = (ped.lean * Math.PI) / 2;
     ped.knock = { ...k, phase: 'thrown', t: 0, y: ped.lift, pitch, from: 0 };
+    this.shout(ped, k.outcome === 'stagger' ? 'startled' : 'scream');
     ped.state = k.outcome === 'stagger' ? 'staggering' : 'knocked';
     this.hits.push({
       ped: ped.id,
@@ -889,6 +933,8 @@ export class Crowd {
       ped.lean = 0;
       k.phase = 'after';
       k.t = 0;
+      // Up: a groan or a sigh, unless it runs for it (startled, as it goes).
+      if (g.recovery !== 'flee') this.shout(ped, 'relieved');
       if (g.recovery === 'flee') {
         // Away from the car, as fast as it can.
         const p = this.position(ped, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });

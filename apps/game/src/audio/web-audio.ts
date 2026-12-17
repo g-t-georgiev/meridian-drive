@@ -142,6 +142,11 @@ export class WebAudioOutput implements AudioSink {
     this.master.gain.setTargetAtTime(muted ? 0 : volume, this.context.currentTime, GLIDE);
   }
 
+  /** Where the sounds mix, before the volume: other players (the voices) play into it. */
+  get output(): AudioNode {
+    return this.master;
+  }
+
   /** Browsers start audio only after a user gesture: call from a key or pointer handler. */
   resume(): void {
     if (this.context.state === 'suspended') void this.context.resume();

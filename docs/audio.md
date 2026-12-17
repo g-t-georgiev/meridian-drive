@@ -22,6 +22,7 @@ race events ──► triggers ──► bank events ──► one-shots
 | `sfxr.ts`       | Renders sfxr / jsfxr parameters, with seeded noise; `importSfxr` reads a jsfxr export                                                                           |
 | `wav.ts`        | WAV decode (PCM 8–32-bit, float, `smpl` loop points) and encode; `importWav`                                                                                    |
 | `sources.ts`    | `renderSource`: any made source (graph, preset, sfxr) to samples                                                                                                |
+| `voices.ts`     | Pedestrians' voice bank (`parseVoiceBank`, `voiceBankJsonSchema`) and the `VoiceDirector`: what is heard, with what line and pitch (docs/pedestrians.md, L5)    |
 
 In the game:
 
