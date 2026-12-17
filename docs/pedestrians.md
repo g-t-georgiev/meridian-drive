@@ -23,7 +23,7 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
 
 ## Reacting to cars: the plan
 
-Georgi decided how pedestrians and cars should meet. It is planned as its own PR, `feat/pedestrian-reactions`, after the traffic core moves to Rust. Ideally the pedestrians' decisions go in the same Rust crate, so they are deterministic too.
+Georgi decided how pedestrians and cars should meet. It is the agreed plan and will be built after the traffic core moves to Rust, as `feat/pedestrian-reactions`. If it is large, it will be split into two PRs: (A) dodging, hits and getting up; (B) the crowd's reactions and voice barks. Ideally the pedestrians' decisions go in the same Rust crate, so they are deterministic too.
 
 - **Perception.** Each pedestrian has traits, seeded per pedestrian:
   - a reaction time of 0.2 to 1.2 s;
@@ -51,6 +51,23 @@ Georgi decided how pedestrians and cars should meet. It is planned as its own PR
   - A slide or tumble from the impulse.
   - Getting up shaken afterwards is still Georgi's call.
   - No gore and no blood.
+- **After a hit.** The pedestrian is knocked down, then gets up. How long they stay down and how they get up vary every time, and the hit's severity (its impulse) sets the time on the ground.
+  - If the car is still close, they get up fast and run or walk away quickly, afraid of being hit again.
+  - If the car is at a safe distance, they get up calmly: they shake the dust off, rub an arm or limp, depending on how bad the hit was.
+- **Bystanders.**
+  - If the car stays close or keeps moving, most pedestrians nearby scatter.
+  - If the car stops, the bystanders react in different ways:
+    - some come to help the victim: they kneel and help them up;
+    - some come at the car angrily: they yell, gesture and bang on it (a hit on the hood or a window, as a small impulse with a sound);
+    - others film or watch.
+  - The mix is weighted by each pedestrian's temperament (a seeded trait) and some randomness, with several variants of each, so nothing repeats.
+- **Voice barks.** A data-driven voice bank in `content/audio`:
+  - Categories: scream, startled, angry ("Get out of here!", "What are you doing?!"), concerned or helping, relieved.
+  - Voices: several voices, of different genders and ages, varied in pitch and timing.
+  - Playback: placed in 3D, with cooldowns so they don't spam.
+  - Sources: recorded or generated speech with a clear licence (CC0, or our own), listed in `DATA_SOURCES.md`. No copyrighted lines.
+  - Language: mild only, no slurs.
+- **Tests** for the state changes: down, getting up, fleeing, helping, confronting, watching.
 - **Determinism.** Everything comes from seeds, so it can work in races and replays later.
 - **Level of detail.** Only pedestrians near fast cars run the full model.
 - **Tests.**
