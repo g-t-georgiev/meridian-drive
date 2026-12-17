@@ -5,11 +5,12 @@
  * systems (race/systems.ts); this holds what they share.
  */
 import { loadGltf, worldMatrices, type DrawItem, type Renderer } from '@meridian/render';
-import { coursePoints, type Course } from './course.ts';
+import type { RouteRoads } from '@meridian/world-import/browser';
+import { coursePoints, RoutePath, type Course } from './course.ts';
 import { carId, type Ghost } from './ghost.ts';
 import { bestKey, type GhostStore } from './ghost-store.ts';
 import { formatTime, type RaceEvent } from './race.ts';
-import type { Trigger } from '@meridian/audio';
+import { TRIGGERS, type Trigger } from '@meridian/audio';
 import { gatesGlb, GHOST_OPACITY, nextGateGlb } from './race-scene.ts';
 import { RaceRun } from './run.ts';
 
@@ -35,6 +36,10 @@ export interface RaceHost {
   ghostGlb(): Uint8Array;
   /** The physics state hash now. */
   stateHash(): string;
+  /** The world's roads (for a course's route), if it has any. */
+  readonly roads?: RouteRoads;
+  /** Puts the player's car back at (x, z) facing `yaw`, standing still (a reset to a gate). */
+  placeCar(x: number, z: number, yaw: number): void;
 }
 
 export interface RaceResult {
@@ -42,6 +47,8 @@ export interface RaceResult {
   time: number;
   best?: number;
   improved: boolean;
+  /** A countdown race lost: the clock ran out. */
+  timedOut?: boolean;
 }
 
 export class RaceDirector {
@@ -59,6 +66,8 @@ export class RaceDirector {
   /** Draw items while a course is set up: its gates, the next-gate marker and the ghost. */
   gates?: DrawItem;
   marker?: DrawItem;
+  /** The marker model's width (it is scaled to each gate's). */
+  markerWidth = 1;
   ghost?: DrawItem;
   private starting = false;
   /** Bumped on every start, so a slow start that was overtaken drops its result. */
@@ -104,11 +113,24 @@ export class RaceDirector {
       await this.setGhost(best);
       await this.host.setupRace(coursePoints(course), course.start.at[0], course.start.at[1], course.start.yaw);
       if (generation !== this.generation) return;
-      this.run = new RaceRun(course, this.host.tickRate, this.car, best, replay);
+      this.run = new RaceRun(course, this.host.tickRate, this.car, best, replay, this.route(course));
       this.events.length = 0;
     } finally {
       this.starting = false;
     }
+  }
+
+  /** The course's route on this world's roads, if it has one and its roads are all here. */
+  private route(course: Course): RoutePath | undefined {
+    if (!course.route?.length || !this.host.roads) return undefined;
+    const path = new RoutePath(this.host.roads, course.route);
+    if (path.missing.length || path.empty) {
+      console.warn(
+        `Course ${course.id}: route roads not in this world (${path.missing.join(', ')}); no off-route reset`,
+      );
+      return undefined;
+    }
+    return path;
   }
 
   /** Plays a recorded run back on its course (it must be this world's). */
@@ -140,8 +162,18 @@ export class RaceDirector {
   onEvents(events: RaceEvent[]): void {
     if (!events.length) return;
     this.events.push(...events);
-    for (const e of events) this.host.sound?.(e.kind);
+    for (const e of events) if ((TRIGGERS as readonly string[]).includes(e.kind)) this.host.sound?.(e.kind as Trigger);
+    for (const e of events) if (e.reset) this.host.placeCar(e.reset.at[0], e.reset.at[1], e.reset.yaw);
     const run = this.run;
+    if (run && events.some((e) => e.kind === 'timeout')) {
+      this.result = {
+        course: run.race.course.id,
+        time: run.race.raceTicks / run.race.tickRate,
+        improved: false,
+        timedOut: true,
+      };
+      return;
+    }
     if (!run?.ghost || !events.some((e) => e.kind === 'finish')) return;
     run.ghost.hash = this.host.stateHash();
     // A replay only shows the result; it never replaces the best run.
@@ -181,6 +213,7 @@ export class RaceDirector {
     for (const item of [this.gates, this.marker]) if (item) this.drop(item);
     this.gates = await this.model(gatesGlb(course, (x, z) => this.host.groundHeight(x, z)));
     const width = Math.max(...course.gates.map((g) => g.width));
+    this.markerWidth = width;
     this.marker = await this.model(nextGateGlb(width));
     for (const item of [this.gates, this.marker]) if (item) this.host.scene.add(item);
   }

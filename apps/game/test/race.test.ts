@@ -40,7 +40,7 @@ describe('courses', () => {
 
   test('bad courses are refused with what is wrong', () => {
     const ok = { ...straight() } as Record<string, unknown>;
-    expect(() => parseCourse({ ...ok, schemaVersion: 2 })).toThrow(/schemaVersion 2/);
+    expect(() => parseCourse({ ...ok, schemaVersion: 3 })).toThrow(/schemaVersion 3/);
     expect(() => parseCourse({ ...ok, id: 'Bad Id' })).toThrow(/id/);
     expect(() => parseCourse({ ...ok, kind: 'loop' })).toThrow(/kind/);
     expect(() => parseCourse({ ...ok, gates: [{ at: [0, 1], heading: 0, width: -1 }] })).toThrow(/gate 0/);

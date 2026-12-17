@@ -1,26 +1,61 @@
 /**
- * A race course: content JSON (`content/races/<world>/<id>.json`, schemaVersion 1) with a
- * start pose and an ordered list of gates. A sprint ends at its last gate; a circuit's lap
- * ends back through its first gate (put it at the start line), `laps` times.
+ * A race course: content JSON (`content/races/<world>/<id>.json`, schemaVersion 2; version 1
+ * files are migrated on load) with a start pose and an ordered list of gates. A sprint ends at
+ * its last gate; a circuit's lap ends back through its first gate (put it at the start line),
+ * `laps` times.
  *
  * A gate is a line across the road: its centre, the heading a car crosses it on (radians
  * about +Y, 0 = towards +Z, as the game's yaw) and its width. A car passes it when its
  * centre moves from behind the line to in front of it, within the width, during one tick.
+ * Its kind says how it looks and counts:
+ *
+ * - `checkpoint` (the default): an arch; passed in order, with a split.
+ * - `sector`: invisible; a split where the car crosses it, never required (passing a later
+ *   gate first skips it, without a split).
+ * - `bonus`: an arch in gold; in a countdown race it adds `bonus` seconds to the clock.
+ * - `slalom`: a pole at `at`; the car must pass on its `side` (the gate line runs from the
+ *   pole `width` metres out that side).
+ * - `pair`: two cones `width` apart (a narrow gate), passed between them.
+ *
+ * A course may give `countdown` seconds: the clock counts down from it instead of up, bonus
+ * gates add to it, and the race is lost when it runs out. A course may also keep its `route`,
+ * the road chain it follows (road graph edge ids in driving order): a car that leaves it for
+ * `offRoute.seconds`, or by more than `offRoute.metres`, is put back at its last gate.
  */
 
-export const COURSE_SCHEMA_VERSION = 1;
+export const COURSE_SCHEMA_VERSION = 2;
+
+export type GateKind = 'checkpoint' | 'sector' | 'bonus' | 'slalom' | 'pair';
+export const GATE_KINDS: readonly GateKind[] = ['checkpoint', 'sector', 'bonus', 'slalom', 'pair'];
 
 export interface Gate {
-  /** Centre, world metres (x east, z south). */
+  /** Centre (a slalom gate: the pole), world metres (x east, z south). */
   at: [number, number];
   /** Direction of travel through the gate, radians about +Y (0 = +Z). */
   heading: number;
-  /** Width of the gate, metres. */
+  /** Width of the gate, metres (a slalom gate: how far out from the pole it counts). */
   width: number;
+  /** How it looks and counts (default `checkpoint`). */
+  kind?: GateKind;
+  /** A `bonus` gate: seconds it adds in a countdown race. */
+  bonus?: number;
+  /** A `slalom` gate: the side of the pole to pass on, as the driver sees it. */
+  side?: 'left' | 'right';
 }
 
+/** How far a car may stray from a course's route before it is put back at its last gate. */
+export interface OffRoute {
+  /** Off the road for this long, seconds. */
+  seconds: number;
+  /** Or this far from it at once, metres. */
+  metres: number;
+}
+
+/** Off-route limits when a course gives none: 4 s off the road, or 30 m from it. */
+export const DEFAULT_OFF_ROUTE: OffRoute = { seconds: 4, metres: 30 };
+
 export interface Course {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: string;
   name: string;
   /** The world it runs in (`?world=` name). */
@@ -28,23 +63,42 @@ export interface Course {
   kind: 'sprint' | 'circuit';
   /** Laps (circuits only; sprints are 1). */
   laps: number;
-  /** Where the car waits for the countdown. */
+  /** Where the car waits for the start lights. */
   start: { at: [number, number]; yaw: number };
   gates: Gate[];
+  /** A countdown race: seconds on the clock at the green light. */
+  countdown?: number;
+  /** The road chain the course follows: road graph edge ids, in driving order. */
+  route?: string[];
+  /** Limits for leaving the route (defaults `DEFAULT_OFF_ROUTE`). */
+  offRoute?: OffRoute;
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const point = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(finite);
 
-/** Validates course JSON; throws with what's wrong. */
+/** A gate's kind (`checkpoint` when it gives none). */
+export const gateKind = (g: Gate): GateKind => g.kind ?? 'checkpoint';
+
+/**
+ * A course file in an older schema brought up to this one. Version 1 had no gate kinds,
+ * countdown or route: its gates are checkpoints.
+ */
+export function migrateCourse(json: unknown): unknown {
+  const c = json as { schemaVersion?: unknown } | null;
+  if (c && typeof c === 'object' && c.schemaVersion === 1) return { ...c, schemaVersion: 2 };
+  return json;
+}
+
+/** Validates course JSON (migrating older versions); throws with what's wrong. */
 export function parseCourse(json: unknown): Course {
-  const c = json as Partial<Course>;
+  const c = migrateCourse(json) as Partial<Course>;
   const fail = (what: string): never => {
     throw new Error(`course ${typeof c?.id === 'string' ? c.id : '?'}: ${what}`);
   };
   if (!c || typeof c !== 'object') fail('expected an object');
   if (c.schemaVersion !== COURSE_SCHEMA_VERSION)
-    fail(`schemaVersion ${String(c.schemaVersion)} is not supported (expected ${COURSE_SCHEMA_VERSION})`);
+    fail(`schemaVersion ${String(c.schemaVersion)} is not supported (expected 1 or ${COURSE_SCHEMA_VERSION})`);
   if (typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(c.id)) fail('id must be lower-case words with dashes');
   if (typeof c.name !== 'string' || !c.name) fail('needs a name');
   if (typeof c.world !== 'string' || !c.world) fail('needs a world');
@@ -57,13 +111,30 @@ export function parseCourse(json: unknown): Course {
   c.gates!.forEach((g, i) => {
     if (!g || !point(g.at) || !finite(g.heading) || !finite(g.width) || g.width <= 0)
       fail(`gate ${i} needs at [x, z], heading and a positive width`);
+    if (g.kind !== undefined && !GATE_KINDS.includes(g.kind))
+      fail(`gate ${i}: kind must be one of ${GATE_KINDS.join(', ')}`);
+    if (g.kind === 'bonus' && (!finite(g.bonus) || g.bonus <= 0)) fail(`gate ${i}: a bonus gate needs bonus seconds`);
+    if (g.kind === 'slalom' && g.side !== 'left' && g.side !== 'right')
+      fail(`gate ${i}: a slalom gate needs side "left" or "right"`);
   });
+  // The finish line (a circuit's first gate, a sprint's last) is always a gate to pass.
+  const finish = c.kind === 'circuit' ? c.gates![0] : c.gates![c.gates!.length - 1];
+  if (gateKind(finish) === 'sector') fail('the finish gate cannot be a sector gate');
+  if (c.countdown !== undefined && (!finite(c.countdown) || c.countdown <= 0))
+    fail('countdown must be a positive number of seconds');
+  if (c.route !== undefined && (!Array.isArray(c.route) || !c.route.every((r) => typeof r === 'string' && r)))
+    fail('route must be a list of road ids');
+  if (
+    c.offRoute !== undefined &&
+    (!finite(c.offRoute?.seconds) || !finite(c.offRoute?.metres) || c.offRoute.seconds <= 0 || c.offRoute.metres <= 0)
+  )
+    fail('offRoute needs positive seconds and metres');
   return { ...(c as Course), laps: laps! };
 }
 
 /**
  * Whether moving from `a` to `b` (x, z) passes through the gate forwards. Crossing it
- * backwards, or beside it, doesn't count.
+ * backwards, or beside it, doesn't count; a slalom gate counts only on its side of the pole.
  */
 export function crossesGate(g: Gate, a: readonly number[], b: readonly number[]): boolean {
   const [fx, fz] = [Math.sin(g.heading), Math.cos(g.heading)];
@@ -73,8 +144,9 @@ export function crossesGate(g: Gate, a: readonly number[], b: readonly number[])
   if (!(da < 0 && db >= 0)) return false;
   const t = da / (da - db);
   const [x, z] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  // Distance from the centre along the gate line (perpendicular to travel).
+  // Distance from the centre along the gate line, positive to the driver's left.
   const side = (x - g.at[0]) * fz - (z - g.at[1]) * fx;
+  if (gateKind(g) === 'slalom') return g.side === 'left' ? side >= 0 && side <= g.width : side <= 0 && side >= -g.width;
   return Math.abs(side) <= g.width / 2;
 }
 

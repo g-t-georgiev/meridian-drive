@@ -406,6 +406,24 @@ impl Simulation {
         }
     }
 
+    /// Puts a car at `position` facing `yaw`, standing still with its wheels stopped (a race
+    /// resets a car that left the course to its last gate). Its gear, assists and input stay.
+    pub fn place_car(&mut self, id: CarId, position: [f32; 3], yaw: f32) {
+        let Some(car) = self.cars.get_mut(id as usize).and_then(Option::as_mut) else {
+            return;
+        };
+        let body = &mut self.world.bodies[car.body];
+        body.set_position(
+            Pose::from_parts(Vector::new(position[0], position[1], position[2]), Rotation::from_rotation_y(yaw)),
+            true,
+        );
+        body.set_linvel(Vector::ZERO, true);
+        body.set_angvel(Vector::ZERO, true);
+        for w in &mut car.vehicle.wheels {
+            w.spin_rate = 0.0;
+        }
+    }
+
     /// Chassis state (centre of mass, rotation, velocities).
     pub fn chassis(&self, id: CarId) -> Option<ChassisState> {
         let car = self.cars.get(id as usize)?.as_ref()?;
@@ -559,6 +577,27 @@ mod tests {
         assert!(worst_slip < 0.1, "slip ratio {worst_slip}");
         let s = sim.chassis(car).unwrap();
         assert!(s.position.x.abs() < 0.3, "drifted sideways: {:?}", s.position);
+    }
+
+    #[test]
+    fn a_placed_car_stands_where_it_was_put() {
+        let (mut sim, car) = sim_with_car();
+        sim.set_input(car, DriverInput { throttle: 1.0, steer: 0.4, ..Default::default() });
+        for _ in 0..(TICK_RATE * 3) {
+            sim.step();
+        }
+        sim.set_input(car, DriverInput::default());
+        let y = sim.chassis(car).unwrap().position.y;
+        sim.place_car(car, [5.0, y + 0.05, 40.0], std::f32::consts::FRAC_PI_2);
+        for _ in 0..TICK_RATE {
+            sim.step();
+        }
+        let s = sim.chassis(car).unwrap();
+        assert!((s.position.x - 5.0).abs() < 0.3 && (s.position.z - 40.0).abs() < 0.3, "moved: {:?}", s.position);
+        // Facing +X: its forward axis (+Z in the car) turned a quarter left.
+        let f = s.rotation.rotate(vehicle::Vec3::new(0.0, 0.0, 1.0));
+        assert!(f.x > 0.95, "facing {f:?}");
+        assert!(sim.vehicle(car).unwrap().drivetrain.speed.abs() < 0.2);
     }
 
     #[test]

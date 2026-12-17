@@ -100,6 +100,10 @@ export class Game implements RaceHost {
   race?: RaceDirector;
   /** Ambient traffic, when on. */
   traffic?: TrafficDirector;
+  /** The world's road network (races follow their routes on it). */
+  get roads(): WorldSource['roads'] {
+    return this.source.roads;
+  }
   private readonly trafficSettings?: TrafficSettings;
   private readonly module: PhysicsModule;
   private readonly carLodScale: number;
@@ -266,6 +270,23 @@ export class Game implements RaceHost {
   ghostGlb(): Uint8Array {
     const { lods } = carModelGlbs(this.carSpec);
     return lods[Math.min(1, lods.length - 1)];
+  }
+
+  placeCar(x: number, z: number, yaw: number): void {
+    const physics = this.physics;
+    const i = indexOf(this.player);
+    const id = this.world.store(CarBody).id[i];
+    const ground = physics.ground_height(x, z);
+    const y = (Number.isNaN(ground) ? 0 : ground) + 0.7;
+    physics.place_car(id, x, y, z, yaw);
+    // Both poses: no interpolated streak (and no gate crossed) from where the car was.
+    const [qy, qw] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
+    const p = this.world.store(Pose);
+    [p.x[i], p.y[i], p.z[i], p.qx[i], p.qy[i], p.qz[i], p.qw[i]] = [x, y, z, 0, qy, 0, qw];
+    [p.px[i], p.py[i], p.pz[i], p.pqx[i], p.pqy[i], p.pqz[i], p.pqw[i]] = [x, y, z, 0, qy, 0, qw];
+    const telemetry = this.world.get(this.player, CarTelemetry)!;
+    telemetry.state = physics.car_state(id);
+    telemetry.drive = physics.car_telemetry(id);
   }
 
   endRace(): void {
