@@ -27,10 +27,16 @@
  *   by the hit's severity, then gets up: fast and running when the car is still close; calmly
  *   otherwise, then shaking the dust off, rubbing an arm, or limping. Each knock is reported in
  *   `hits` for the step (the game pushes the car back). Down, it is an obstacle for traffic.
+ * - **Bystanders** (layer 4). A knock down makes an `Incident`. Those who witness it take a
+ *   part: with the car close or moving, most scatter, some watch or film; once the car has
+ *   stopped by the one it knocked down, the rest help it up, come at the car (banging on it:
+ *   `bangs`), watch, film or walk off.
  *
  * Deterministic for a seed and the same focus and vehicles each step.
  */
 import type {
+  Part,
+  Scene,
   Evasion,
   GetUp,
   Knock,
@@ -106,7 +112,71 @@ export type PedState =
   /** After a knock: shaking the dust off, rubbing an arm, limping. */
   | 'shaking'
   | 'rubbing'
-  | 'limping';
+  | 'limping'
+  /** Bystanders. */
+  | 'watching'
+  | 'filming'
+  | 'kneeling'
+  | 'helping'
+  | 'confronting'
+  | 'banging';
+
+/** A car knocking someone down, and what bystanders make of it. */
+export interface Incident {
+  id: number;
+  /** The pedestrian knocked down, and the car that did it. */
+  victim: number;
+  car: number;
+  /** Where. */
+  x: number;
+  z: number;
+  /** Seconds since. */
+  age: number;
+  /** Seconds the car has stood still near the victim; stopped once it has for `STOPPED_AFTER`. */
+  still: number;
+  /** The car still about, stopped by the victim, or gone (driven off). */
+  scene: Scene;
+  /** Seconds since the victim was back on its feet (or gone). */
+  over: number;
+}
+
+/** A bystander banging on a car, as reported for a step. */
+export interface Bang {
+  ped: number;
+  car: number;
+  /** Where on the car (the side nearest the bystander). */
+  x: number;
+  z: number;
+}
+
+/** A pedestrian's part in an incident. */
+export interface Bystanding extends Part {
+  incident: number;
+  phase: 'waiting' | 'going' | 'at';
+  /** Seconds since it took the part (and since it arrived). */
+  t: number;
+  at: number;
+  /** Seconds to its next bang on the car (confronting). */
+  bang: number;
+  /** Whether it has had its second part (once the car stopped). */
+  second: boolean;
+  /** Seconds since its last bang. */
+  banged: number;
+}
+
+/** A bang shows (leaning into it) this long, seconds. */
+const BANG_SHOWN = 0.3;
+
+/** A car standing this long by the one it knocked down has stopped, seconds. */
+export const STOPPED_AFTER = 1.5;
+/** Near the victim for that: metres. */
+const STOPPED_WITHIN = 25;
+/** Further than this from the victim, the car has gone: metres. */
+const GONE_BEYOND = 40;
+/** An incident ends this long after the victim is up, seconds. */
+const INCIDENT_AFTER = 8;
+/** Witnesses are looked for every this many steps. */
+const RECRUIT_EVERY = 10;
 
 /** A car knocking a pedestrian, as reported for a step. */
 export interface Hit {
@@ -190,6 +260,8 @@ export class Pedestrian {
   knock?: Knocked;
   /** Seconds left limping. */
   limp = 0;
+  /** Its part as a bystander, if it has one. */
+  bystander?: Bystanding;
 
   constructor(id: number, link: number, dir: 1 | -1, s: number, pace: number, look: number) {
     this.id = id;
@@ -224,6 +296,11 @@ export class Crowd {
   private readonly perceived: PerceivedCar[] = [];
   /** The knocks of the last step. */
   readonly hits: Hit[] = [];
+  /** Bystanders banging on cars in the last step. */
+  readonly bangs: Bang[] = [];
+  /** Knock-downs bystanders are reacting to. */
+  readonly incidents: Incident[] = [];
+  private nextIncident = 1;
 
   constructor(graph: SidewalkGraph, options: CrowdOptions) {
     this.graph = graph;
@@ -244,6 +321,7 @@ export class Crowd {
     this.tick++;
     this.time += dt;
     this.hits.length = 0;
+    this.bangs.length = 0;
     const gone: Pedestrian[] = [];
     for (const ped of this.peds) {
       const p = this.position(ped);
@@ -253,7 +331,14 @@ export class Crowd {
         continue;
       }
       let step = dt;
-      if (d > this.nearRadius && !ped.evasion && !ped.knock && ped.state !== 'running' && ped.state !== 'stepping') {
+      if (
+        d > this.nearRadius &&
+        !ped.evasion &&
+        !ped.knock &&
+        !ped.bystander &&
+        ped.state !== 'running' &&
+        ped.state !== 'stepping'
+      ) {
         // Far away: every FAR_EVERY steps, with the time since.
         const owed = (this.far.get(ped.id) ?? 0) + dt;
         if ((this.tick + ped.id) % FAR_EVERY !== 0) {
@@ -267,7 +352,10 @@ export class Crowd {
     }
     for (const ped of gone) this.remove(ped);
     if (focus && (!this.started || this.tick % SPAWN_EVERY === 0)) this.spawn(focus);
-    if (this.perception) this.perceive(this.perception, dt, vehicles);
+    if (this.perception) {
+      this.perceive(this.perception, dt, vehicles);
+      this.witness(this.perception, dt, vehicles);
+    }
   }
 
   /** Layer 1: the threats each pedestrian near a moving or honking vehicle perceives. */
@@ -311,7 +399,7 @@ export class Crowd {
   position(ped: Pedestrian, out: WalkPoint = this.point): WalkPoint {
     this.graph.links[ped.link].pointAt(ped.s, out);
     if (ped.dir < 0) [out.dx, out.dz] = [-out.dx, -out.dz];
-    if (ped.knock || (ped.evasion ? ped.evasion.move !== 'freeze' : ped.state === 'running'))
+    if (ped.knock || ped.bystander || (ped.evasion ? ped.evasion.move !== 'freeze' : ped.state === 'running'))
       [out.dx, out.dz] = [ped.awayX, ped.awayZ];
     out.x += ped.ox;
     out.z += ped.oz;
@@ -364,6 +452,10 @@ export class Crowd {
   private move(ped: Pedestrian, dt: number, vehicles: readonly Vehicle[]): void {
     if (ped.knock) {
       this.knocked(ped, ped.knock, dt, vehicles);
+      return;
+    }
+    if (ped.bystander) {
+      this.bystand(ped, ped.bystander, dt, vehicles);
       return;
     }
     if (ped.evasion) {
@@ -447,6 +539,8 @@ export class Crowd {
 
   /** Starts an evasion (from the perception). */
   private startEvasion(ped: Pedestrian, e: Evasion): void {
+    // Getting out of a car's way comes before any part it had.
+    ped.bystander = undefined;
     ped.evasion = { ...e, t: 0, moved: 0 };
     ped.state = MOVE_STATE[e.move];
     if (e.move !== 'freeze') [ped.awayX, ped.awayZ] = [e.dirX, e.dirZ];
@@ -503,6 +597,197 @@ export class Crowd {
     const l = this.graph.links[ped.link];
     const entry = ped.dir > 0 ? ped.s === 0 : ped.s === l.length;
     ped.state = l.kind === 'crossing' && entry ? 'waiting' : 'walking';
+  }
+
+  /**
+   * Bystanders: new knock-downs make incidents; each incident follows its car (stopped by the
+   * victim or not) and ends a while after the victim is up; witnesses take their parts (a
+   * second one once the car has stopped).
+   */
+  private witness(perception: Perception, dt: number, vehicles: readonly Vehicle[]): void {
+    for (const h of this.hits) {
+      if (h.outcome === 'stagger') continue;
+      const inc = { id: this.nextIncident++, victim: h.ped, car: h.car, x: h.x, z: h.z, age: 0, still: 0, over: 0 };
+      this.incidents.push({ ...inc, scene: 'car-about' });
+    }
+    const p: WalkPoint = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
+    // A copy: ended incidents are taken out as it goes.
+    for (const inc of this.incidents.slice()) {
+      inc.age += dt;
+      const victim = this.peds.find((q) => q.id === inc.victim);
+      if (victim) {
+        this.position(victim, p);
+        [inc.x, inc.z] = [p.x, p.z];
+      }
+      const car = vehicles.find((v, i) => (v.id ?? i) === inc.car);
+      const away = car ? Math.hypot(car.x - inc.x, car.z - inc.z) : Infinity;
+      inc.still = away < STOPPED_WITHIN && Math.abs(car!.speed) < 0.8 ? inc.still + dt : 0;
+      // Once stopped or gone, it stays so (a car driving off after stopping: still the scene
+      // the bystanders took their parts in).
+      const was = inc.scene;
+      if (inc.scene === 'car-about' && inc.still >= STOPPED_AFTER) inc.scene = 'stopped';
+      if (inc.scene === 'car-about' && away > GONE_BEYOND) inc.scene = 'gone';
+      const settled = was !== inc.scene;
+      if (!victim || !victim.knock) inc.over += dt;
+      if (inc.over > INCIDENT_AFTER || inc.age > 90) {
+        this.incidents.splice(this.incidents.indexOf(inc), 1);
+        for (const q of this.peds) if (q.bystander?.incident === inc.id) this.released(q);
+        continue;
+      }
+      if (!settled && (this.tick + inc.id) % RECRUIT_EVERY !== 0) continue;
+      for (const ped of this.peds) {
+        if (ped.id === inc.victim || ped.knock || ped.evasion) continue;
+        const b = ped.bystander;
+        // Once the car stops or goes, those watching or filming take a second part; others join.
+        const settledNow = inc.scene !== 'car-about';
+        if (b && (b.incident !== inc.id || b.second || !settledNow || (b.role !== 'watch' && b.role !== 'film')))
+          continue;
+        if (!b && ped.state !== 'walking' && ped.state !== 'waiting' && ped.state !== 'limping') continue;
+        this.position(ped, p);
+        if (!b && !perception.witnesses(ped.id, p.x, p.z, Math.atan2(p.dx, p.dz), inc.x, inc.z)) continue;
+        const toCar = car ? Math.hypot(car.x - p.x, car.z - p.z) : Infinity;
+        const part = perception.bystander(ped.id, Math.hypot(inc.x - p.x, inc.z - p.z), toCar, inc.scene);
+        this.takePart(ped, inc, part, perception, car, !!b);
+      }
+    }
+  }
+
+  /** Takes a bystander's part in an incident. */
+  private takePart(
+    ped: Pedestrian,
+    inc: Incident,
+    part: Part,
+    perception: Perception,
+    car: Vehicle | undefined,
+    second: boolean,
+  ): void {
+    if (part.role === 'scatter') {
+      // Away from the car, as fast as it can.
+      const p = this.position(ped, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+      let [dx, dz] = car ? [p.x - car.x, p.z - car.z] : [p.x - inc.x, p.z - inc.z];
+      const n = Math.hypot(dx, dz) || 1;
+      [dx, dz] = [dx / n, dz / n];
+      ped.bystander = undefined;
+      const run = { move: 'run' as const, car: inc.car, dirX: dx, dirZ: dz, delay: part.delay, speed: part.speed };
+      this.startEvasion(ped, { ...run, distance: part.speed * part.duration, hold: 0, lift: 0 });
+      return;
+    }
+    if (part.role === 'leave') {
+      // On its way, away from the scene.
+      this.released(ped);
+      const l = this.graph.links[ped.link];
+      const w = l.pointAt(ped.s, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+      const away = (w.x - inc.x) * w.dx + (w.z - inc.z) * w.dz;
+      ped.dir = away >= 0 ? 1 : -1;
+      return;
+    }
+    const bang = part.role === 'confront' ? perception.nextBang(ped.id) : 0;
+    ped.bystander = { ...part, incident: inc.id, phase: 'waiting', t: 0, at: 0, bang, second, banged: BANG_SHOWN };
+  }
+
+  /** A bystander's step: a moment to react, then going to where its part is, then playing it. */
+  private bystand(ped: Pedestrian, b: Bystanding, dt: number, vehicles: readonly Vehicle[]): void {
+    b.t += dt;
+    const inc = this.incidents.find((i) => i.id === b.incident);
+    if (!inc) {
+      this.released(ped);
+      return;
+    }
+    const p = this.position(ped, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+    const car = vehicles.find((v, i) => (v.id ?? i) === inc.car);
+    // Where its part is: by the victim, by the car, or here (watching).
+    let target: [number, number] | undefined;
+    let face: [number, number] = [inc.x, inc.z];
+    if (b.role === 'help') {
+      // Beside the victim, on its own side.
+      const [dx, dz] = [p.x - inc.x, p.z - inc.z];
+      const n = Math.hypot(dx, dz) || 1;
+      target = [inc.x + (dx / n) * 0.9, inc.z + (dz / n) * 0.9];
+    } else if (b.role === 'confront') {
+      if (!car || Math.abs(car.speed) > 1.5) {
+        // The car is off: it has had its say.
+        this.released(ped);
+        return;
+      }
+      // At the car's side nearest to it.
+      const [fx, fz] = [Math.sin(car.heading), Math.cos(car.heading)];
+      const side = (p.x - car.x) * fz - (p.z - car.z) * fx >= 0 ? 1 : -1;
+      const along = Math.max(-1.6, Math.min(1.6, (p.x - car.x) * fx + (p.z - car.z) * fz));
+      target = [car.x + fx * along + fz * side * 1.6, car.z + fz * along - fx * side * 1.6];
+      face = [car.x + fx * along, car.z + fz * along];
+    }
+    if (b.phase === 'waiting') {
+      ped.state = b.role === 'film' ? 'filming' : 'watching';
+      this.faceTo(ped, p, face);
+      if (b.t >= b.delay) b.phase = target ? 'going' : 'at';
+      return;
+    }
+    if (b.phase === 'going' && target) {
+      const [dx, dz] = [target[0] - p.x, target[1] - p.z];
+      const d = Math.hypot(dx, dz);
+      const by = Math.min(d, b.speed * dt);
+      ped.ox += (dx / (d || 1)) * by;
+      ped.oz += (dz / (d || 1)) * by;
+      [ped.awayX, ped.awayZ] = [dx / (d || 1), dz / (d || 1)];
+      ped.stride += by * 2.6;
+      ped.state = b.role === 'help' ? 'walking' : 'confronting';
+      if (d < 0.3) {
+        b.phase = 'at';
+        b.at = 0;
+      }
+      return;
+    }
+    b.at += dt;
+    this.faceTo(ped, p, face);
+    const victim = this.peds.find((q) => q.id === inc.victim);
+    switch (b.role) {
+      case 'watch':
+      case 'film':
+        ped.state = b.role === 'film' ? 'filming' : 'watching';
+        if (b.at >= b.duration) this.released(ped);
+        return;
+      case 'help': {
+        // Kneeling by it while it is down, helping it up, then done.
+        const k = victim?.knock;
+        if (!k || k.phase === 'after') {
+          this.released(ped);
+          return;
+        }
+        ped.state = k.phase === 'rising' ? 'helping' : 'kneeling';
+        if (target && Math.hypot(target[0] - p.x, target[1] - p.z) > 1.5) b.phase = 'going';
+        return;
+      }
+      case 'confront': {
+        // Yelling and gesturing, banging on the car now and then (a moment of 'banging' each).
+        ped.stride += dt * 8;
+        b.bang -= dt;
+        if (b.bang <= 0) {
+          this.bangs.push({ ped: ped.id, car: inc.car, x: face[0], z: face[1] });
+          b.bang = this.perception?.nextBang(ped.id) ?? 1;
+          b.banged = 0;
+        }
+        b.banged += dt;
+        ped.state = b.banged < BANG_SHOWN ? 'banging' : 'confronting';
+        if (target && Math.hypot(target[0] - p.x, target[1] - p.z) > 2) b.phase = 'going';
+        if (b.at >= b.duration) this.released(ped);
+        return;
+      }
+      default:
+        this.released(ped);
+    }
+  }
+
+  /** Faces a point (standing). */
+  private faceTo(ped: Pedestrian, p: { x: number; z: number }, [x, z]: [number, number]): void {
+    const [dx, dz] = [x - p.x, z - p.z];
+    const n = Math.hypot(dx, dz);
+    if (n > 0.1) [ped.awayX, ped.awayZ] = [dx / n, dz / n];
+  }
+
+  /** Done with its part: on its way again. */
+  private released(ped: Pedestrian): void {
+    ped.bystander = undefined;
+    if (!ped.knock && !ped.evasion) ped.state = ped.limp > 0 ? 'limping' : 'walking';
   }
 
   /** A car has knocked it (from the perception): thrown, or staggering. */

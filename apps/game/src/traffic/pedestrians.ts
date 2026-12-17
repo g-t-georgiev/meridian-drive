@@ -27,7 +27,16 @@ import {
   type Quat,
   type Renderer,
 } from '@meridian/render';
-import { Crowd, LOOKS, PED_MASS, Perception, SidewalkGraph, type Pedestrian, type Vehicle } from '@meridian/traffic';
+import {
+  Crowd,
+  LOOKS,
+  PED_MASS,
+  Perception,
+  type PedState,
+  SidewalkGraph,
+  type Pedestrian,
+  type Vehicle,
+} from '@meridian/traffic';
 import { MeshBuilder, type V3 } from '@meridian/world-render';
 import type { RoadNetwork } from '@meridian/world-import/browser';
 import {
@@ -274,8 +283,7 @@ export class PedestrianDirector {
     figure.stride = ped.stride;
     figure.lift = ped.lift;
     figure.lean = ped.lean;
-    figure.gait =
-      ped.state === 'shaking' ? 'shake' : ped.state === 'rubbing' ? 'rub' : ped.state === 'limping' ? 'limp' : 'walk';
+    figure.gait = GAITS[ped.state] ?? 'walk';
     const show = !player || Math.hypot(p.x - player.x, p.z - player.z) < this.drawRadius;
     if (show !== figure.shown) {
       if (show) scene.add(figure.item);
@@ -285,8 +293,23 @@ export class PedestrianDirector {
   }
 }
 
+/** The gait of each state that has its own. */
+const GAITS: Partial<Record<PedState, Gait>> = {
+  shaking: 'shake',
+  rubbing: 'rub',
+  limping: 'limp',
+  watching: 'still',
+  filming: 'film',
+  kneeling: 'kneel',
+  helping: 'help',
+  confronting: 'gesture',
+  banging: 'bang',
+};
+
 /** The player's car's id as a vehicle pedestrians perceive (traffic cars use their own ids, from 1). */
 export const PLAYER_VEHICLE = 0;
+/** A bystander's fist on a car, N·s (down, on its bodywork). */
+const BANG_IMPULSE = 120;
 /** A horn is heard for this long after it sounds, seconds. */
 const HORN_HEARD = 0.6;
 
@@ -344,16 +367,28 @@ export class PedestrianSystem extends System {
     const physics = services.get(PhysicsService);
     director.tick(world, physics, scene, dt, this.vehicles);
     // Each knock pushes back on the car that did it (if it is in the physics).
+    // Each knock pushes back on the car that did it, and each bang on a car pushes it a little
+    // (if it is in the physics).
+    const bodyOf = (id: number) => {
+      const car = id === PLAYER_VEHICLE ? undefined : traffic?.traffic.cars.find((c) => c.id === id);
+      const e =
+        id === PLAYER_VEHICLE ? world.query([PlayerControlled, CarBody]).entities[0] : car && traffic?.entityOf(car);
+      return e !== undefined && world.has(e, CarBody) ? world.store(CarBody).id[indexOf(e)] : undefined;
+    };
+    const groundAt = (x: number, z: number) => {
+      const g = physics.ground_height(x, z);
+      return Number.isFinite(g) ? g : 0;
+    };
     for (const hit of director.crowd.hits) {
-      const car = hit.car === PLAYER_VEHICLE ? undefined : traffic?.traffic.cars.find((c) => c.id === hit.car);
-      const player = hit.car === PLAYER_VEHICLE;
-      const e = player ? world.query([PlayerControlled, CarBody]).entities[0] : car && traffic?.entityOf(car);
-      if (e === undefined || !world.has(e, CarBody)) continue;
-      const body = world.store(CarBody).id[indexOf(e)];
-      const g = physics.ground_height(hit.x, hit.z);
-      const y = (Number.isFinite(g) ? g : 0) + 0.7;
+      const body = bodyOf(hit.car);
+      if (body === undefined) continue;
       const [ix, iz] = [-PED_MASS * hit.vx, -PED_MASS * hit.vz];
-      physics.apply_car_impulse(body, ix, 0, iz, hit.x, y, hit.z);
+      physics.apply_car_impulse(body, ix, 0, iz, hit.x, groundAt(hit.x, hit.z) + 0.7, hit.z);
+    }
+    for (const bang of director.crowd.bangs) {
+      const body = bodyOf(bang.car);
+      if (body !== undefined)
+        physics.apply_car_impulse(body, 0, -BANG_IMPULSE, 0, bang.x, groundAt(bang.x, bang.z) + 0.9, bang.z);
     }
   }
 }
@@ -364,7 +399,9 @@ export class PedestrianSystem extends System {
  * - **walk**: an even bob and a little sway;
  * - **shake**: shaking the dust off, a quick wide sway, no bob;
  * - **rub**: bent a little over an arm, a small rocking;
- * - **limp**: a dip on one step, and a lurch to that side.
+ * - **limp**: a dip on one step, and a lurch to that side;
+ * - bystanders: **still** (watching), **film** (a phone held up), **kneel** (by someone down),
+ *   **help** (bent over someone getting up), **gesture** (yelling at a car), **bang** (on it).
  */
 export function gaitPose(gait: Gait, stride: number): { bob: number; sway: number; lean: number } {
   const s = Math.sin(stride);
@@ -373,6 +410,22 @@ export function gaitPose(gait: Gait, stride: number): { bob: number; sway: numbe
       return { bob: 0, sway: Math.sin(stride * 2.5) * 0.12, lean: 0.05 };
     case 'rub':
       return { bob: 0, sway: s * 0.03, lean: 0.14 };
+    case 'still':
+      return { bob: 0, sway: s * 0.01, lean: 0 };
+    case 'film':
+      // Holding a phone up: leaning back a touch, steady.
+      return { bob: 0, sway: 0, lean: -0.04 };
+    case 'kneel':
+      // Down on a knee by someone: lowered and bent over.
+      return { bob: -0.45, sway: 0, lean: 0.3 };
+    case 'help':
+      // Bent over someone getting up.
+      return { bob: -0.1, sway: 0, lean: 0.25 };
+    case 'gesture':
+      // Arms going: a quick, wide sway and a bounce.
+      return { bob: Math.abs(Math.sin(stride * 1.7)) * 0.04, sway: Math.sin(stride * 1.3) * 0.1, lean: 0.06 };
+    case 'bang':
+      return { bob: -0.05, sway: 0, lean: 0.3 };
     case 'limp':
       return { bob: Math.abs(s) * 0.05 - (s > 0 ? s * 0.06 : 0), sway: s > 0 ? s * 0.1 : s * 0.03, lean: 0.04 };
     default:

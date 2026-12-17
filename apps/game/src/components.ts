@@ -74,7 +74,7 @@ export const PedestrianId = defineComponent('PedestrianId', { id: 'u32' });
 
 /** How a pedestrian is drawn: the figure, its draw item, its walk phase and whether it is shown. */
 /** A pedestrian figure's gait. */
-export type Gait = 'walk' | 'shake' | 'rub' | 'limp';
+export type Gait = 'walk' | 'shake' | 'rub' | 'limp' | 'still' | 'film' | 'kneel' | 'help' | 'gesture' | 'bang';
 
 export interface FigureVisual {
   asset: GltfAsset;

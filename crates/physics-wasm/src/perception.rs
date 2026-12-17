@@ -3,6 +3,7 @@
 //! deterministic in every browser.
 
 use std::collections::BTreeMap;
+use traffic_core::bystander::{Scene, next_bang, part, witnesses};
 use traffic_core::contact::{CarSize, get_up, knock};
 use traffic_core::evasion::{choose, roll, should_evade};
 use traffic_core::perception::{CarView, Memory, PedView, Traits, perceive};
@@ -30,6 +31,8 @@ pub const KNOCK_FIELDS: usize = 9;
 /// Floats of a get-up: recovery (traffic_core::contact::Recovery), seconds to rise, seconds
 /// after.
 pub const GET_UP_FIELDS: usize = 3;
+/// Floats of a bystander's part: role (traffic_core::bystander::Role), delay, speed, duration.
+pub const PART_FIELDS: usize = 4;
 /// Floats per traits: reaction, attentiveness, on phone (0 / 1), agility, temperament.
 pub const TRAITS_FIELDS: usize = 5;
 
@@ -72,11 +75,36 @@ impl Perceiver {
     /// car (`GET_UP_FIELDS` floats).
     pub fn get_up(&mut self, id: u32, severity: f64, car_distance: f64) -> Vec<f64> {
         let traits = Traits::seeded(self.seed, id);
-        let n = self.evasions.entry(id).or_default();
-        let mut rng = roll(self.seed, id, u32::MAX, *n);
-        *n += 1;
+        let mut rng = self.next_roll(id, u32::MAX);
         let g = get_up(severity, car_distance, &traits, &mut rng);
         vec![f64::from(g.recovery as u8), g.rise, g.after]
+    }
+
+    /// Whether pedestrian `id` at (x, z) facing `facing` witnesses a knock at (kx, kz).
+    #[allow(clippy::too_many_arguments)]
+    pub fn witnesses(&self, id: u32, x: f64, z: f64, facing: f64, kx: f64, kz: f64) -> bool {
+        witnesses(&PedView { id, x, z, facing }, &Traits::seeded(self.seed, id), kx, kz)
+    }
+
+    /// The part bystander `id` takes, `to_victim` and `to_car` metres away, the car about (0),
+    /// stopped by the victim (1) or gone (2) (`PART_FIELDS` floats).
+    pub fn bystander(&mut self, id: u32, to_victim: f64, to_car: f64, scene: u8) -> Vec<f64> {
+        let scene = match scene {
+            1 => Scene::Stopped,
+            2 => Scene::Gone,
+            _ => Scene::CarAbout,
+        };
+        let traits = Traits::seeded(self.seed, id);
+        let mut rng = self.next_roll(id, u32::MAX - 1);
+        let p = part(&traits, to_victim, to_car, scene, &mut rng);
+        vec![f64::from(p.role as u8), p.delay, p.speed, p.duration]
+    }
+
+    /// Seconds until confronting bystander `id` bangs on the car again.
+    pub fn next_bang(&mut self, id: u32) -> f64 {
+        let traits = Traits::seeded(self.seed, id);
+        let mut rng = self.next_roll(id, u32::MAX - 2);
+        next_bang(&traits, &mut rng)
     }
 
     /// One step of `dt` seconds for the pedestrians given (`PERCEIVE_PED_FIELDS` each) among
@@ -189,5 +217,15 @@ impl Perceiver {
             }
         }
         out
+    }
+}
+
+impl Perceiver {
+    /// The next roll for pedestrian `id` (its count of choices so far, `tag` per kind).
+    fn next_roll(&mut self, id: u32, tag: u32) -> traffic_core::rng::Rng {
+        let n = self.evasions.entry(id).or_default();
+        let rng = roll(self.seed, id, tag, *n);
+        *n += 1;
+        rng
     }
 }
