@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vite-plus/test';
+import { readdirSync, readFileSync } from 'node:fs';
 import { medalFor, parseEvent, type EventDef } from '@meridian/world-import/browser';
 import { parseCourse, type Course } from '../src/race/course.ts';
 import type { RaceDirector, RaceResult } from '../src/race/director.ts';
@@ -130,5 +131,29 @@ describe('events', () => {
     await director.ready();
     expect(director.entries.map((e) => e.event.id)).toEqual(['hill-sprint']);
     expect(director.progressOf('hill-sprint')?.medal).toBe(3);
+  });
+
+  test('every event file in content/events checks, on a routed course of its world that its medals fit', () => {
+    const root = new URL('../../../content/', import.meta.url);
+    const read = (path: string): unknown => JSON.parse(readFileSync(new URL(path, root), 'utf8'));
+    let n = 0;
+    for (const world of readdirSync(new URL('events/', root))) {
+      for (const file of readdirSync(new URL(`events/${world}/`, root))) {
+        const e = parseEvent(read(`events/${world}/${file}`));
+        expect(e.world).toBe(world);
+        expect(file).toBe(`${e.id}.json`);
+        const course = parseCourse(read(`races/${world}/${e.course}.json`));
+        expect(course.world).toBe(world);
+        if (world !== 'test') expect(course.route?.length).toBeGreaterThan(0);
+        if (e.type === 'circuit') expect(course.kind).toBe('circuit');
+        // A countdown course leaves time for a bronze run (with every bonus gate taken).
+        if (course.countdown !== undefined) {
+          const bonus = course.gates.reduce((t, g) => t + (g.bonus ?? 0), 0);
+          expect(course.countdown + bonus).toBeGreaterThan(e.medals.bronze);
+        }
+        n++;
+      }
+    }
+    expect(n).toBeGreaterThanOrEqual(5);
   });
 });

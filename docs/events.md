@@ -52,6 +52,33 @@ Events are content files in `content/events/<world>/<id>.json`:
 
 A file that fails the checks (`parseEvent`) is skipped with a warning in the console. So is an event whose course isn't found in the world.
 
+## Hollywood's events
+
+| Event                           | Type        | Course                  | Length             | Traffic | Gold   | Silver | Bronze |
+| ------------------------------- | ----------- | ----------------------- | ------------------ | ------- | ------ | ------ | ------ |
+| Mulholland sprint               | race        | `mulholland-drive`      | 3.0 km             | light   | 3:29.5 | 3:48.0 | 4:14.5 |
+| Hollywood Boulevard time attack | time-attack | `boulevard-time-attack` | 2.5 km             | normal  | 1:10.0 | 1:16.0 | 1:25.0 |
+| Hollywood block circuit         | circuit     | `hollywood-block`       | 3.1 km lap, 2 laps | light   | 3:49.0 | 4:09.0 | 4:38.0 |
+| Hollywood Hills dirt sprint     | challenge   | `hills-dirt`            | 0.46 km            | off     | 40.0   | 43.5   | 48.5   |
+
+**How the courses were laid out.** Each course follows a route on the road graph, made as the editor makes one: picked roads joined by the shortest way (`extendRoute`), then gates set along it by `autoGates`. A few were then adjusted:
+
+- **Mulholland Drive** finishes before the hairpin at its west end, and its finish is a checkpoint.
+- **Hollywood Boulevard** has a countdown of 69 s and three bonus gates (+6 s each) on its every other sector.
+- **The dirt sprint** allows 10 s or 60 m off its track before a reset.
+
+**How the medal times were set.** A test driver drove each course in the game, with no traffic:
+
+- **The driver:** it followed the route by pure pursuit and set its speed from the bends ahead (lateral grip 3 to 4 m/s², braking 7 m/s²).
+- **The bot time:** its fastest clean run, with no resets.
+- **Margins:** gold is that time +3 %, silver +12 %, bronze +25 %, each rounded to half a second.
+- **The bot runs** (seconds):
+  - Mulholland: 203.47
+  - Boulevard: 68.01
+  - Block: 222.38 for 2 laps
+  - Dirt: 38.93
+- **Traffic:** the events add traffic, which the bot didn't have, so the margins also cover the time lost to it.
+
 ## Where things are
 
 | File                                 | What                                                                 |

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "boulevard-time-attack",
+  "name": "Hollywood Boulevard time attack",
+  "description": "End to end down the boulevard against the clock; the gold arches add six seconds.",
+  "world": "hollywood",
+  "type": "time-attack",
+  "course": "boulevard-time-attack",
+  "traffic": "normal",
+  "medals": {
+    "gold": 70.0,
+    "silver": 76.0,
+    "bronze": 85.0
+  }
+}
