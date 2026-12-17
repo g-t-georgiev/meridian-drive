@@ -68,6 +68,17 @@ Handles are shape controls, not graph nodes: moving or adding one never splits t
 
 The viewport previews the earthworks at once, shaped over the ground as it is loaded. A road that was already shaped and is edited again shows its new shape over its old one until **Rebuild**, which shapes it from the original ground. The graph keeps that original ground for graded roads (`ground`), so deck spans are worked out the same way before and after a rebuild. Roads tagged as bridges or tunnels in OSM keep their own rules.
 
+## Race courses
+
+The **Race** section edits this world's courses (`content/races/<area>/<id>.json`, the format in [race.md](race.md)). Pick one from the list, or **New** to make one; the name, sprint or circuit, and laps are below it.
+
+| Tool      | How                                                                                                                                                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Gates (G) | Click a road to add a gate after the selected one (or at the end). It lines up with the road, facing on from the gate before it, and spans the road with 3 m to spare. Drag a gate to move it (it lines up again). Delete removes it; [ and ] turn it 5°, F reverses it, + and - widen it. |
+| Start (T) | Click where the car waits for the countdown: it faces along the road towards the first gate (and turns to face a new first gate). Drag it to move it.                                                                                                                                      |
+
+In 3D the start is a green block, the gates are blue arches (the finish white, the selected one orange) with an arrow the way through, joined by a line on the ground. The list under the buttons selects a stop and flies to it. Ctrl+Z and Ctrl+Y undo and redo course edits while a race tool is on. **Save course** (and Ctrl+S) checks the course as the game does and writes its file; **Race here** opens the game on it, saved or not (`?course=`).
+
 ## Where things are
 
 - `src/camera.ts`: the orbit camera, rays and projection, frustum test.
@@ -78,8 +89,9 @@ The viewport previews the earthworks at once, shaped over the ground as it is lo
 - `src/gizmos.ts`: the 3D markers (selection, handles and stems, clashes, outlines) as one small model.
 - `src/session.ts`: the editor model apart from the DOM: selection (a road or its run), handles (2D and 3D), profile, clash fixes, the edited and solved road network.
 - `src/edits.ts`: the edit list with undo/redo, and what the edits change before a rebuild.
+- `src/races.ts`: the race courses: the open course, gates placed along roads, undo/redo.
 - `src/profile.ts`: the height profile view.
-- `vite.config.ts`: the dev server's local API (`/api/edits/<area>`, `/api/build/<area>`). It exists only in the dev server; a static build of the editor saves by download instead.
+- `vite.config.ts`: the dev server's local API (`/api/edits/<area>`, `/api/build/<area>`, `/api/races/<area>[/<id>]`). It exists only in the dev server; a static build of the editor saves by download instead.
 - `scripts/smoke.ts`: CI's smoke test — the editor in headless Chromium on a generated world: the whole map, zooming to street level, selecting a road and raising it by its stem.
 
 ## Backlog
