@@ -16,11 +16,13 @@ The frame rates and resolutions are the plan's targets. The split between GPU, C
 
 **Traffic** ([traffic.md](traffic.md)) has its own line in `PERF_BUDGETS`:
 
-| Tier   | Traffic cars | Of them in the physics | Traffic model per frame |
-| ------ | ------------ | ---------------------- | ----------------------- |
-| High   | 80           | 8                      | 1 ms                    |
-| Medium | 60           | 6                      | 1 ms                    |
-| Low    | 25           | 3                      | 1.5 ms                  |
+| Tier   | Traffic cars | Of them in the physics | Kept within | Traffic model per frame |
+| ------ | ------------ | ---------------------- | ----------- | ----------------------- |
+| High   | 80           | 8                      | 380 m       | 1 ms                    |
+| Medium | 60           | 6                      | 380 m       | 1 ms                    |
+| Low    | 25           | 3                      | 260 m       | 1.5 ms                  |
+
+Traffic cars share the player's car models and are repainted per car, so they draw in the same instanced batches (one per car part and level of detail). They switch level of detail by distance like the player's car, the lowest from 80 m. On the generated test world, 32 cars on medium add 192 draw calls (255 to 447) and 20 on low add 159 (198 to 357).
 
 The physical cars' physics counts in the physics budget. Hollywood with 60 cars takes 0.13 ms a step on a desktop, about 0.26 ms a frame.
 

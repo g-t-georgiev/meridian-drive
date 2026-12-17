@@ -131,6 +131,7 @@ async function main(): Promise<void> {
           seed: Number.isFinite(Number(trafficParam)) && trafficParam ? Number(trafficParam) : 1,
           density: quality.budget.trafficCars,
           physical: quality.budget.trafficPhysical,
+          radius: quality.budget.trafficRadius,
         };
   const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec, quality, traffic });
   window.__game = game;

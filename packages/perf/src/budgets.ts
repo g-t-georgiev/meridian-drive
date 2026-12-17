@@ -29,6 +29,8 @@ export interface PerfBudget {
   trafficCars: number;
   /** Of those, how many near the player are driven in the physics. */
   trafficPhysical: number;
+  /** How far around the player traffic is kept, metres (fewer far cars to draw on phones). */
+  trafficRadius: number;
   /** Traffic model per rendered frame (all ticks), ms; the physical cars' physics counts as physics. */
   trafficMs: number;
 }
@@ -48,6 +50,7 @@ export const PERF_BUDGETS: Record<PerfTier, PerfBudget> = {
     gpuMemoryMB: 3072,
     trafficCars: 80,
     trafficPhysical: 8,
+    trafficRadius: 380,
     trafficMs: 1,
   },
   medium: {
@@ -64,6 +67,7 @@ export const PERF_BUDGETS: Record<PerfTier, PerfBudget> = {
     gpuMemoryMB: 1536,
     trafficCars: 60,
     trafficPhysical: 6,
+    trafficRadius: 380,
     trafficMs: 1,
   },
   low: {
@@ -80,6 +84,7 @@ export const PERF_BUDGETS: Record<PerfTier, PerfBudget> = {
     gpuMemoryMB: 512,
     trafficCars: 25,
     trafficPhysical: 3,
+    trafficRadius: 260,
     trafficMs: 1.5,
   },
 };

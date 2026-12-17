@@ -7,7 +7,7 @@ Ambient traffic drives the roads around you in free roam. It is off in races: an
 | `?traffic=off`      | No traffic                                                                     |
 | `?traffic=<number>` | Seeds it (default 1): the same seed and the same driving give the same traffic |
 
-How many cars there are, and how many of the nearest are driven in the physics, come from the quality tier ([perf-budgets.md](perf-budgets.md)): 80 and 8 on high, 60 and 6 on medium, 25 and 3 on low.
+How many cars there are, and how many of the nearest are driven in the physics, come from the quality tier ([perf-budgets.md](perf-budgets.md)): 80 and 8 on high, 60 and 6 on medium, 25 and 3 on low. Low also keeps them within 260 m instead of 380 m.
 
 ## The lane graph
 
@@ -27,7 +27,7 @@ Hollywood has 2,753 road lanes and 4,134 connectors through 901 junctions.
 - **Following.** Each car's acceleration comes from the Intelligent Driver Model (`idm.ts`: 1.4 m/s² up, 2.2 m/s² comfortable braking, 2.5 m gap, 1.3 s headway). It brakes for the nearest car ahead along its planned lanes, your car when it is in one of those lanes, and, at a junction it may not enter yet, the stop line. It wants its own pace (85 to 108 % of the limit), eased down ahead of bends and slower lanes.
 - **Yielding.** A car asks to enter a junction once it is within braking distance of it. Each step takes the requests in priority order: the higher road class first, then the nearer car, then the older one. A request is granted when its connector conflicts with none already held, and none asked for by a car ahead of it in that order. A granted car holds its connector until it is through. A car that has waited 12 s goes first.
 - **Turns.** Each car plans 220 m ahead, picking at each junction: straight on three times as likely as a turn, a U-turn only at a dead end.
-- **Spawning.** At the start, cars appear anywhere within 380 m. After that they appear 160 to 380 m away, out of sight, at least 30 m from another car in the lane. They are dropped beyond 440 m, at a dead end, or when stuck for a minute more than 100 m away.
+- **Spawning.** At the start, cars appear anywhere within the tier's radius (380 m, 260 m on low). After that they appear between 160 m and that radius, out of sight, at least 30 m from another car in the lane. They are dropped 60 m beyond it, at a dead end, or when stuck for a minute more than 100 m away.
 
 ## Near you: physics cars
 

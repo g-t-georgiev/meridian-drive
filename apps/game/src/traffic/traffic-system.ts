@@ -51,6 +51,8 @@ export interface TrafficSettings {
   density: number;
   /** How many of the nearest are driven in the physics. */
   physical: number;
+  /** How far around the player traffic is kept, metres (default 380). */
+  radius?: number;
 }
 
 /** Physical within this distance of the player, kinematic again beyond `DEMOTE`, metres. */
@@ -96,7 +98,11 @@ export class TrafficDirector {
   constructor(roads: RoadNetwork, spec: string, settings: TrafficSettings) {
     this.settings = settings;
     this.spec = spec;
-    this.traffic = new Traffic(new LaneGraph(roads), { seed: settings.seed, density: settings.density });
+    this.traffic = new Traffic(new LaneGraph(roads), {
+      seed: settings.seed,
+      density: settings.density,
+      radius: settings.radius,
+    });
     const parsed = JSON.parse(spec) as {
       wheels?: { position: [number, number, number] }[];
       steering?: { max_angle_deg: number };
