@@ -21,6 +21,7 @@
  * - `?traffic=off` leaves the roads empty; `?traffic=<number>` seeds the ambient traffic
  *   (default 1). How many cars, and how many near you are driven in the physics, come from
  *   the quality tier.
+ * - `?peds=off` leaves the sidewalks empty (pedestrians are sized by the quality tier)
  */
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
@@ -133,7 +134,28 @@ async function main(): Promise<void> {
           physical: quality.budget.trafficPhysical,
           radius: quality.budget.trafficRadius,
         };
-  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec, quality, traffic });
+  // Pedestrians on the sidewalks, sized by the tier too: `?peds=off` leaves them empty.
+  const pedestrians =
+    params.get('peds') === 'off'
+      ? undefined
+      : {
+          seed: traffic?.seed ?? 1,
+          density: quality.budget.pedestrians,
+          drawRadius: quality.budget.pedestrianDrawRadius,
+        };
+  const game = await Game.create({
+    physics,
+    world,
+    controls,
+    renderer,
+    hud,
+    audio,
+    race,
+    carSpec,
+    quality,
+    traffic,
+    pedestrians,
+  });
   window.__game = game;
   credit.textContent = world.attribution;
   const raceId = inline?.id ?? params.get('race');

@@ -17,6 +17,7 @@ import type { RaceDirector } from './race/director.ts';
 import type { RaceHudSink } from './race/race-hud.ts';
 import type { TerrainStreamer } from './terrain.ts';
 import type { TrafficDirector } from './traffic/traffic-system.ts';
+import type { PedestrianDirector } from './traffic/pedestrians.ts';
 
 /** A car in the physics world: its id there. */
 export const CarBody = defineComponent('CarBody', { id: 'u32' });
@@ -66,6 +67,20 @@ export const CarInput = defineObject<CarInputState>('CarInput');
 /** An ambient traffic car: its id in the traffic model. */
 export const TrafficCarId = defineComponent('TrafficCarId', { id: 'u32' });
 
+/** A pedestrian's id in the crowd model. */
+export const PedestrianId = defineComponent('PedestrianId', { id: 'u32' });
+
+/** How a pedestrian is drawn: the figure, its draw item, its walk phase and whether it is shown. */
+export interface FigureVisual {
+  asset: GltfAsset;
+  item: DrawItem;
+  stride: number;
+  shown: boolean;
+  /** No pose yet to draw from. */
+  fresh: boolean;
+}
+export const Figure = defineObject<FigureVisual>('Figure');
+
 /** Driven by the local player's controls. */
 export const PlayerControlled = defineTag('PlayerControlled');
 
@@ -108,6 +123,8 @@ export const RaceHudService = token<RaceHudSink>('raceHud');
 export const SceneService = token<Set<DrawItem>>('scene');
 /** Ambient traffic; absent with `?traffic=off`. */
 export const TrafficService = token<TrafficDirector>('traffic');
+/** Pedestrians; absent with `?peds=off`. */
+export const PedestrianService = token<PedestrianDirector>('pedestrians');
 /** A race's own traffic, while its course has some (always provided; empty otherwise). */
 export const RaceTrafficService = token<{ director?: TrafficDirector }>('raceTraffic');
 /** Absent when running without a GPU (headless simulation). */
