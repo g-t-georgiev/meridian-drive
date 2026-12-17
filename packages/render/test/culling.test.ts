@@ -6,6 +6,7 @@ import {
   addShadowPasses,
   ARGS_U32,
   boundingSphere,
+  batchesInView,
   buildBatches,
   cullReference,
   CULL_VIEWS,
@@ -135,4 +136,33 @@ test('cull runs before the shadow cascades and opaque', () => {
     assert.ok(order.indexOf('cull') < order.indexOf(pass), `cull before ${pass}`);
   graph.setSize(4, 4).execute({} as GPUCommandEncoder);
   assert.equal(culled, 1);
+});
+
+test('a batch none of whose instances is in a view is skipped there; one that is in it is kept', () => {
+  const proj = perspective(mat4(), Math.PI / 2, 1, 0.1, 100);
+  const view = lookAt(mat4(), [0, 0, 0], [0, 0, -1], [0, 1, 0]);
+  const planes = frustumPlanes(multiply(mat4(), proj, view));
+  const spheres = [
+    { center: [0, 0, -10] as [number, number, number], radius: 1 }, // ahead
+    { center: [0, 0, 10] as [number, number, number], radius: 1 }, // behind
+    { center: [11, 0, -10] as [number, number, number], radius: 1.5 }, // just outside the side plane, its sphere reaches in
+    { center: [0, 0, -150] as [number, number, number], radius: 1 }, // past the far plane
+  ];
+  const batches = [
+    { instances: [1, 0] },
+    { instances: [1] },
+    { instances: [2] },
+    { instances: [3] },
+    { instances: [] },
+  ];
+  assert.deepEqual([...batchesInView(planes, spheres, batches)], [1, 0, 1, 0, 0]);
+  // A shadow view counts only casters: the first batch's visible instance casts none.
+  assert.deepEqual([...batchesInView(planes, spheres, batches, [false, true, true, true])], [0, 0, 1, 0, 0]);
+  // Never drops a batch the GPU's reference cull would draw.
+  const gpu = cullReference(
+    batches.map((b) => ({ key: 0, offset: 0, ...b })),
+    spheres,
+    planes,
+  );
+  gpu.forEach((visible, b) => visible.length && assert.equal(batchesInView(planes, spheres, batches)[b], 1));
 });

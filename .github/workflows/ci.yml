@@ -131,8 +131,19 @@ jobs:
       - name: Render the placeholder car in headless Chromium (WebGPU on SwiftShader)
         run: vp run --filter @meridian/sandbox smoke
       - run: vp run --filter @meridian/physics build:wasm
-      - name: Drive the game on the generated test world (headless Chromium, WebGPU on SwiftShader)
+      # The draw-call budgets are also checked in a dense city: the published Hollywood world.
+      - name: Fetch the Hollywood world data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download world-hollywood-v2 --pattern hollywood.tar.gz --dir "$RUNNER_TEMP"
+          mkdir -p data/world
+          tar -xzf "$RUNNER_TEMP/hollywood.tar.gz" -C data/world
+          test -f data/world/hollywood/manifest.json
+      - name: Drive the game on the generated test world, then the draw-call budgets in Hollywood (headless Chromium, WebGPU on SwiftShader)
         run: vp run --filter @meridian/game smoke
+        env:
+          SMOKE_DENSE_WORLD: hollywood
       - name: First download within its 50 MB budget (game build; docs/perf-budgets.md)
         run: vp run --filter @meridian/game budget
       - name: Open the world editor on a generated world, zoom in and edit a road (headless Chromium, WebGPU on SwiftShader)
