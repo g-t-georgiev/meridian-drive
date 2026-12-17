@@ -166,7 +166,7 @@ pub fn knock(ped: &PedView, traits: &Traits, car: &CarView, size: &CarSize, rng:
     let tumble =
         if outcome == Outcome::Hit { (4.0 + 6.0 * severity) * rng.range(0.7, 1.2) } else { rng.range(1.5, 3.5) };
     // Down longer the worse the hit, and the less agile it is.
-    let down = (0.8 + 6.0 * severity * rng.range(0.7, 1.3)) * (1.3 - 0.5 * traits.agility);
+    let down = (1.0 + 8.0 * severity * rng.range(0.7, 1.3)) * (1.3 - 0.5 * traits.agility);
     Some(Knock { outcome, car: car.id, severity, vx: dx / n * speed, vy, vz: dz / n * speed, spin, tumble, down })
 }
 

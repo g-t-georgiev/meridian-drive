@@ -6,6 +6,7 @@
 //! the same module as the physics) and an engine can link it natively. The same seed and inputs
 //! give the same traffic, bit for bit, on every platform, so race traffic replays with a ghost.
 
+pub mod bystander;
 pub mod contact;
 pub mod evasion;
 pub mod idm;

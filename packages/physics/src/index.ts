@@ -145,6 +145,8 @@ export const EVASION_FIELDS = 9;
 export const KNOCK_FIELDS = 9;
 /** `Perceiver.get_up`: recovery (0 flee, 1 shake off, 2 rub an arm, 3 limp), rise, after. */
 export const GET_UP_FIELDS = 3;
+/** `Perceiver.bystander`: role (0 scatter, 1 watch, 2 film, 3 help, 4 confront, 5 leave), delay, speed, duration. */
+export const PART_FIELDS = 4;
 
 /** Pedestrians' perception of cars and evasion (crates/traffic-core/src/perception.rs, evasion.rs): see packages/traffic. */
 export interface Perceiver {
@@ -152,6 +154,10 @@ export interface Perceiver {
   traits(id: number): Float64Array;
   perceive(peds: Float64Array, cars: Float64Array, dt: number): Float64Array;
   get_up(id: number, severity: number, carDistance: number): Float64Array;
+  witnesses(id: number, x: number, z: number, facing: number, kx: number, kz: number): boolean;
+  /** `scene`: 0 the car about, 1 stopped by the victim, 2 gone. */
+  bystander(id: number, toVictim: number, toCar: number, scene: number): Float64Array;
+  next_bang(id: number): number;
   free(): void;
 }
 

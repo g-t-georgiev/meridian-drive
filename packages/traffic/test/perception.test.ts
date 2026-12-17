@@ -197,4 +197,50 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
     expect(slow.states).toContain('staggering');
     expect(slow.states).not.toContain('down');
   });
+  test('bystanders: scatter while the car is about, then help, confront, watch or film once it stops', () => {
+    // A crowd on the street; a car runs one of them down and stops 5 m on.
+    const run = (seed: number) => {
+      const crowd = new Crowd(new SidewalkGraph(street()), { seed, density: 24, radius: 120 });
+      crowd.perception = new Perception(mod, seed);
+      for (let k = 0; k < 60; k++) crowd.step(1 / 120, { x: 0, z: 0 });
+      const victim = crowd.peds.reduce((a, b) =>
+        Math.abs(crowd.position(a).x) < Math.abs(crowd.position(b).x) ? a : b,
+      );
+      const at = { ...crowd.position(victim) };
+      const states = new Map<number, Set<string>>();
+      let bangs = 0;
+      let incidents = 0;
+      let x = at.x - 7;
+      for (let k = 0; k < 120 * 50; k++) {
+        const moving = x < at.x + 5;
+        if (moving) x += 14 / 120;
+        crowd.step(1 / 120, { x: 0, z: 0 }, [{ id: 3, x, z: at.z, heading: Math.PI / 2, speed: moving ? 14 : 0 }]);
+        bangs += crowd.bangs.length;
+        incidents = Math.max(incidents, crowd.incidents.length);
+        for (const p of crowd.peds) {
+          if (p.id === victim.id) continue;
+          const set = states.get(p.id) ?? new Set();
+          set.add(p.state);
+          states.set(p.id, set);
+        }
+      }
+      const out = { states, bangs, incidents, hash: crowd.hash(), crowd };
+      crowd.perception.free();
+      return out;
+    };
+    const seen = new Set<string>();
+    let bangs = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const a = run(seed);
+      expect(a.hash).toBe(run(seed).hash);
+      if (!a.incidents) continue;
+      for (const set of a.states.values()) for (const st of set) seen.add(st);
+      bangs += a.bangs;
+      // All over by the end: nobody still has a part, and the incident is gone.
+      expect(a.crowd.incidents.length).toBe(0);
+      expect(a.crowd.peds.every((p) => !p.bystander)).toBe(true);
+    }
+    for (const st of ['running', 'watching', 'kneeling', 'confronting', 'banging']) expect([...seen], st).toContain(st);
+    expect(bangs).toBeGreaterThan(0);
+  });
 });

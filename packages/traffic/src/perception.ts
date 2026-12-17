@@ -11,6 +11,9 @@
  *   freeze, step back, sidestep, run, jump or dive, which way, and how (`Evasion`).
  * - **Contact.** A moving car touching a pedestrian staggers it, or knocks it down and throws
  *   it (`Knock`); `getUp` says how it gets up once its time down is over.
+ * - **Bystanders.** Those who witness a knock (`witnesses`) each take a part (`bystander`):
+ *   scatter, watch, film; once the car has stopped, also help or confront the driver, or leave
+ *   (once it has gone, help but nobody to confront).
  */
 import {
   EVASION_FIELDS,
@@ -127,6 +130,21 @@ export interface GetUp {
   /** Seconds to get up, and of what it does after. */
   rise: number;
   after: number;
+}
+
+/** Where the car is, for bystanders: still about, stopped by the one it knocked down, or gone. */
+export const SCENES = ['car-about', 'stopped', 'gone'] as const;
+export type Scene = (typeof SCENES)[number];
+
+/** A bystander's roles. */
+export const ROLES = ['scatter', 'watch', 'film', 'help', 'confront', 'leave'] as const;
+export type Role = (typeof ROLES)[number];
+/** A bystander's part: its role, seconds before it acts, how fast it moves, how long it keeps at it. */
+export interface Part {
+  role: Role;
+  delay: number;
+  speed: number;
+  duration: number;
 }
 
 /** What a pedestrian perceives in a step, and the evasion it starts or the knock it takes. */
@@ -251,6 +269,22 @@ export class Perception {
   getUp(id: number, severity: number, carDistance: number): GetUp {
     const f = this.core.get_up(id, severity, carDistance);
     return { recovery: RECOVERIES[f[0]], rise: f[1], after: f[2] };
+  }
+
+  /** Whether pedestrian `id` at (x, z) facing `facing` witnesses a knock at (kx, kz). */
+  witnesses(id: number, x: number, z: number, facing: number, kx: number, kz: number): boolean {
+    return this.core.witnesses(id, x, z, facing, kx, kz);
+  }
+
+  /** The part bystander `id` takes, `toVictim` and `toCar` metres away, in `scene`. */
+  bystander(id: number, toVictim: number, toCar: number, scene: Scene): Part {
+    const f = this.core.bystander(id, toVictim, toCar, SCENES.indexOf(scene));
+    return { role: ROLES[f[0]], delay: f[1], speed: f[2], duration: f[3] };
+  }
+
+  /** Seconds until confronting bystander `id` bangs on the car again. */
+  nextBang(id: number): number {
+    return this.core.next_bang(id);
   }
 
   free(): void {
