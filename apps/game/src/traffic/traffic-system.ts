@@ -29,7 +29,7 @@ import {
   type Renderer,
   type Vec3,
 } from '@meridian/render';
-import { LaneDriver, LaneGraph, Traffic, type TrafficCar } from '@meridian/traffic';
+import { LaneDriver, LaneGraph, Traffic, type Obstacle, type TrafficCar } from '@meridian/traffic';
 import type { RoadNetwork } from '@meridian/world-import/browser';
 import { carModelGlbs } from '../car-model.ts';
 import {
@@ -104,6 +104,8 @@ export class TrafficDirector {
   private readonly driver: LaneDriver;
   private readonly entities = new Map<number, Entity>();
   private look: TrafficLook | undefined;
+  /** More obstacles than the player's car (pedestrians on crossings), asked for each tick. */
+  extraObstacles?: () => Obstacle[];
   /** Called for each traffic car that sounds its horn (where it is), e.g. to play a horn. */
   onHonk?: (car: TrafficCar, x: number, z: number) => void;
 
@@ -176,7 +178,9 @@ export class TrafficDirector {
       if (car.lost > WRECK_TIME) wrecks.push(car);
     }
     for (const car of wrecks) traffic.remove(car);
-    traffic.step(dt, player ? { x: player.x, z: player.z } : undefined, player ? [player] : []);
+    const obstacles: Obstacle[] = player ? [player] : [];
+    if (this.extraObstacles) obstacles.push(...this.extraObstacles());
+    traffic.step(dt, player ? { x: player.x, z: player.z } : undefined, obstacles);
     if (this.onHonk)
       for (const car of traffic.honks) {
         const p = traffic.position(car);

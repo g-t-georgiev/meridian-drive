@@ -1,0 +1,346 @@
+/**
+ * Pedestrians in the game: the crowd model (`@meridian/traffic`'s `Crowd` on its
+ * `SidewalkGraph`) around the player, one entity per pedestrian, drawn as one shared figure
+ * repainted per look (one instanced batch per part).
+ *
+ * - They look out for the player's car and the traffic cars; on a crossing they are
+ *   obstacles the traffic stops for (`TrafficDirector.extraObstacles`).
+ * - Only those within `drawRadius` are drawn; the crowd model also steps the far ones less
+ *   often (its own level of detail).
+ * - They are not in the physics: a car that reaches one goes through it (they step back or run
+ *   first). Off in races for now (an attempt must replay exactly, and they would steer the
+ *   race's traffic).
+ */
+import { indexOf, Phase, System, type Entity, type SystemContext, type World } from '@meridian/ecs';
+import type { Physics } from '@meridian/physics';
+import {
+  fromTRS,
+  loadGltf,
+  mat4,
+  worldMatrices,
+  writeGlb,
+  type DrawItem,
+  type GltfAsset,
+  type Material,
+  type Model,
+  type Renderer,
+} from '@meridian/render';
+import { Crowd, LOOKS, SidewalkGraph, type Pedestrian, type Vehicle } from '@meridian/traffic';
+import { MeshBuilder, type V3 } from '@meridian/world-render';
+import type { RoadNetwork } from '@meridian/world-import/browser';
+import {
+  CarTelemetry,
+  Figure,
+  PedestrianId,
+  PedestrianService,
+  PhysicsService,
+  PlayerControlled,
+  Pose,
+  RaceService,
+  SceneService,
+  TrafficService,
+} from '../components.ts';
+import { headingOf } from '../systems.ts';
+
+export interface PedestrianSettings {
+  seed: number;
+  /** Pedestrians kept around the player. */
+  density: number;
+  /** How far around the player they are kept, metres (default 180). */
+  radius?: number;
+  /** Drawn within this distance of the player, metres (default 120). */
+  drawRadius?: number;
+}
+
+/** Shirt and trousers per look (as many as `LOOKS`). */
+const CLOTHES: [V3, V3][] = [
+  [
+    [0.75, 0.2, 0.18],
+    [0.15, 0.17, 0.25],
+  ],
+  [
+    [0.9, 0.88, 0.82],
+    [0.32, 0.3, 0.27],
+  ],
+  [
+    [0.18, 0.4, 0.7],
+    [0.1, 0.1, 0.12],
+  ],
+  [
+    [0.95, 0.75, 0.2],
+    [0.2, 0.25, 0.4],
+  ],
+  [
+    [0.25, 0.55, 0.35],
+    [0.55, 0.5, 0.42],
+  ],
+  [
+    [0.12, 0.12, 0.14],
+    [0.12, 0.12, 0.14],
+  ],
+];
+
+const material = (name: string, rgb: V3, roughness = 0.8): Material => ({
+  name,
+  baseColor: [rgb[0], rgb[1], rgb[2], 1],
+  metallic: 0,
+  roughness,
+  emissive: [0, 0, 0],
+  clearcoat: 0,
+  clearcoatRoughness: 0,
+});
+
+/** An axis-aligned box from its centre and half sizes. */
+function box(m: MeshBuilder, c: V3, h: V3): void {
+  const p = (sx: number, sy: number, sz: number): V3 => [c[0] + h[0] * sx, c[1] + h[1] * sy, c[2] + h[2] * sz];
+  m.quad(p(-1, 1, -1), p(-1, 1, 1), p(1, 1, 1), p(1, 1, -1));
+  m.quad(p(-1, -1, 1), p(-1, -1, -1), p(1, -1, -1), p(1, -1, 1));
+  m.quad(p(-1, -1, 1), p(1, -1, 1), p(1, 1, 1), p(-1, 1, 1));
+  m.quad(p(1, -1, -1), p(-1, -1, -1), p(-1, 1, -1), p(1, 1, -1));
+  m.quad(p(1, -1, 1), p(1, -1, -1), p(1, 1, -1), p(1, 1, 1));
+  m.quad(p(-1, -1, -1), p(-1, -1, 1), p(-1, 1, 1), p(-1, 1, -1));
+}
+
+/**
+ * A simple figure, 1.75 m tall, feet at the origin, facing +z: legs (trousers), torso and arms
+ * (shirt), head and hands (skin). Low-poly on purpose: they are seen from a car.
+ */
+export function figureGlb(): Uint8Array {
+  const [skin, shirt, trousers] = [new MeshBuilder(), new MeshBuilder(), new MeshBuilder()];
+  box(trousers, [-0.1, 0.43, 0], [0.085, 0.43, 0.1]);
+  box(trousers, [0.1, 0.43, 0], [0.085, 0.43, 0.1]);
+  box(shirt, [0, 1.15, 0], [0.21, 0.3, 0.12]);
+  box(shirt, [-0.27, 1.2, 0], [0.055, 0.25, 0.07]);
+  box(shirt, [0.27, 1.2, 0], [0.055, 0.25, 0.07]);
+  box(skin, [0, 1.6, 0], [0.1, 0.13, 0.11]);
+  box(skin, [-0.27, 0.9, 0], [0.045, 0.05, 0.05]);
+  box(skin, [0.27, 0.9, 0], [0.045, 0.05, 0.05]);
+  return writeGlb(
+    {
+      name: 'pedestrian',
+      mesh: { name: 'pedestrian', primitives: [skin, shirt, trousers].map((m, k) => m.primitive(k)) },
+    },
+    [material('skin', [0.72, 0.53, 0.42]), material('shirt', [0.8, 0.8, 0.8]), material('trousers', [0.2, 0.2, 0.25])],
+  );
+}
+
+interface FigureLook {
+  asset: GltfAsset;
+  model: Model;
+  /** Per look, the repainted shirt and trousers. */
+  paints: ReadonlyMap<Material, Material>[];
+}
+
+/** The crowd model and the entity of each pedestrian. */
+export class PedestrianDirector {
+  readonly crowd: Crowd;
+  readonly settings: PedestrianSettings;
+  private readonly entities = new Map<number, Entity>();
+  private look?: FigureLook;
+  private readonly drawRadius: number;
+
+  constructor(roads: RoadNetwork, settings: PedestrianSettings) {
+    this.settings = settings;
+    this.drawRadius = settings.drawRadius ?? 120;
+    this.crowd = new Crowd(new SidewalkGraph(roads), {
+      seed: settings.seed,
+      density: settings.density,
+      radius: settings.radius,
+    });
+  }
+
+  async load(renderer: Renderer): Promise<void> {
+    const asset = await loadGltf(figureGlb());
+    const model = await renderer.createModel(asset);
+    const [shirt, trousers] = ['shirt', 'trousers'].map((n) => asset.materials.find((m) => m.name === n)!);
+    this.look = {
+      asset,
+      model,
+      paints: CLOTHES.map(
+        ([s, t]) =>
+          new Map([
+            [shirt, { ...shirt, baseColor: [s[0], s[1], s[2], 1] }],
+            [trousers, { ...trousers, baseColor: [t[0], t[1], t[2], 1] }],
+          ]),
+      ),
+    };
+  }
+
+  /** One tick: the crowd stepped around the player, entities made and dropped, poses out. */
+  tick(world: World, physics: Physics, scene: Set<DrawItem>, dt: number, vehicles: readonly Vehicle[]): void {
+    const player = vehicles[0];
+    this.crowd.step(dt, player && { x: player.x, z: player.z }, vehicles);
+    const alive = new Set<number>();
+    for (const ped of this.crowd.peds) {
+      alive.add(ped.id);
+      let e = this.entities.get(ped.id);
+      if (e === undefined) e = this.create(world, ped);
+      this.place(world, physics, scene, e, ped, player);
+    }
+    for (const [id, e] of this.entities) if (!alive.has(id)) this.drop(world, scene, id, e);
+  }
+
+  /** Drops every pedestrian (a race is starting, or they were turned off). */
+  clear(world: World, scene: Set<DrawItem>): void {
+    for (const [id, e] of this.entities) this.drop(world, scene, id, e);
+    this.crowd.clear();
+  }
+
+  private create(world: World, ped: Pedestrian): Entity {
+    const e = world.create();
+    this.entities.set(ped.id, e);
+    world.add(e, PedestrianId, { id: ped.id });
+    world.add(e, Pose, {
+      x: 0,
+      y: 0,
+      z: 0,
+      qx: 0,
+      qy: 0,
+      qz: 0,
+      qw: 1,
+      px: 0,
+      py: 0,
+      pz: 0,
+      pqx: 0,
+      pqy: 0,
+      pqz: 0,
+      pqw: 1,
+    });
+    if (this.look) {
+      const item: DrawItem = {
+        model: this.look.model,
+        matrices: [],
+        inProbes: false,
+        materials: this.look.paints[(ped.look % LOOKS) % this.look.paints.length],
+      };
+      world.add(e, Figure, { asset: this.look.asset, item, stride: 0, shown: false, fresh: true });
+    }
+    return e;
+  }
+
+  private drop(world: World, scene: Set<DrawItem>, id: number, e: Entity): void {
+    const figure = world.get(e, Figure);
+    if (figure) scene.delete(figure.item);
+    world.destroy(e);
+    this.entities.delete(id);
+  }
+
+  /** Writes a pedestrian's pose (keeping the last one to draw between), on the ground. */
+  private place(
+    world: World,
+    physics: Physics,
+    scene: Set<DrawItem>,
+    e: Entity,
+    ped: Pedestrian,
+    player: Vehicle | undefined,
+  ): void {
+    if (!world.has(e, Pose)) return;
+    const p = this.crowd.position(ped);
+    const g = physics.ground_height(p.x, p.z);
+    // On the ground where the physics has it near the path's height (else the path's own, on a kerb).
+    const y = Number.isFinite(g) && Math.abs(g - p.y) < 2.5 ? g : p.y + 0.15;
+    const yaw = Math.atan2(p.dx, p.dz);
+    const [qy, qw] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
+    const pose = world.store(Pose);
+    const i = indexOf(e);
+    const figure = world.get(e, Figure);
+    if (figure?.fresh) {
+      [pose.px[i], pose.py[i], pose.pz[i], pose.pqy[i], pose.pqw[i]] = [p.x, y, p.z, qy, qw];
+      figure.fresh = false;
+    } else
+      [pose.px[i], pose.py[i], pose.pz[i], pose.pqy[i], pose.pqw[i]] = [
+        pose.x[i],
+        pose.y[i],
+        pose.z[i],
+        pose.qy[i],
+        pose.qw[i],
+      ];
+    [pose.x[i], pose.y[i], pose.z[i], pose.qy[i], pose.qw[i]] = [p.x, y, p.z, qy, qw];
+    if (!figure) return;
+    figure.stride = ped.stride;
+    const show = !player || Math.hypot(p.x - player.x, p.z - player.z) < this.drawRadius;
+    if (show !== figure.shown) {
+      if (show) scene.add(figure.item);
+      else scene.delete(figure.item);
+      figure.shown = show;
+    }
+  }
+}
+
+/** The player's car as a vehicle pedestrians look out for. */
+function playerVehicle(world: World): Vehicle | undefined {
+  const q = world.query([PlayerControlled, Pose]);
+  if (!q.size) return undefined;
+  const e = q.entities[0];
+  const i = indexOf(e);
+  const p = world.store(Pose);
+  const speed = world.get(e, CarTelemetry)?.state[10] ?? 0;
+  return { x: p.x[i], z: p.z[i], heading: headingOf([p.qx[i], p.qy[i], p.qz[i], p.qw[i]]), speed: Math.abs(speed) };
+}
+
+/**
+ * Runs the pedestrians each tick (Input, after the traffic). Off while a course is set up.
+ */
+export class PedestrianSystem extends System {
+  readonly phase = Phase.Input;
+  readonly order = 6;
+  private readonly vehicles: Vehicle[] = [];
+
+  update({ world, services, dt }: SystemContext): void {
+    const director = services.tryGet(PedestrianService);
+    if (!director) return;
+    const scene = services.get(SceneService);
+    if (services.tryGet(RaceService)?.course) {
+      if (director.crowd.peds.length) director.clear(world, scene);
+      return;
+    }
+    this.vehicles.length = 0;
+    const player = playerVehicle(world);
+    if (!player) return;
+    // The player first: the crowd stays around it.
+    this.vehicles.push(player);
+    const traffic = services.tryGet(TrafficService);
+    if (traffic)
+      for (const car of traffic.traffic.cars) {
+        const p = traffic.traffic.position(car);
+        this.vehicles.push({ x: p.x, z: p.z, heading: Math.atan2(p.dx, p.dz), speed: car.v });
+      }
+    director.tick(world, services.get(PhysicsService), scene, dt, this.vehicles);
+  }
+}
+
+/** Poses each shown pedestrian's figure, with a little walk: a bob and a sway. */
+export class PedestrianRenderSystem extends System {
+  readonly phase = Phase.Render;
+  private readonly root = mat4();
+
+  update({ world, alpha }: SystemContext): void {
+    const q = world.query([Pose, Figure]);
+    const pose = world.store(Pose);
+    for (let k = 0; k < q.size; k++) {
+      const e = q.entities[k];
+      const figure = world.get(e, Figure)!;
+      if (!figure.shown) continue;
+      const i = indexOf(e);
+      const lerp = (a: number, b: number) => a + (b - a) * alpha;
+      const bob = Math.abs(Math.sin(figure.stride)) * 0.05;
+      const sway = Math.sin(figure.stride) * 0.04;
+      // Shortest way between the two headings.
+      let [qy, qw] = [pose.qy[i], pose.qw[i]];
+      if (qy * pose.pqy[i] + qw * pose.pqw[i] < 0) [qy, qw] = [-qy, -qw];
+      const [ry, rw] = [lerp(pose.pqy[i], qy), lerp(pose.pqw[i], qw)];
+      const n = Math.hypot(ry, rw) || 1;
+      const [sz, cz] = [Math.sin(sway / 2), Math.cos(sway / 2)];
+      // Yaw, then a small roll about the figure's own z.
+      const [sy, cy] = [ry / n, rw / n];
+      const rot: [number, number, number, number] = [sy * sz, sy * cz, cy * sz, cy * cz];
+      fromTRS(
+        this.root,
+        [lerp(pose.px[i], pose.x[i]), lerp(pose.py[i], pose.y[i]) + bob, lerp(pose.pz[i], pose.z[i])],
+        rot,
+        [1, 1, 1],
+      );
+      worldMatrices(figure.asset, this.root, figure.item.matrices);
+    }
+  }
+}

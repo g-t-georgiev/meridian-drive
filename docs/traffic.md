@@ -65,6 +65,27 @@ The model uses a seeded generator (mulberry32) and fixed orders: cars by id, req
 
 0.13 ms a step for 60 cars in Hollywood on a desktop: about 0.26 ms of a 60 Hz frame, against a budget of 1 ms (`trafficMs`). The physical cars' physics counts in the physics budget. `packages/traffic/test` checks a step of the medium tier's 60 cars on a grid against the budget.
 
+## Pedestrians
+
+Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them off). How many, and how far out they are drawn, come from the quality tier ([perf-budgets.md](perf-budgets.md)). A `noTraffic` world has none.
+
+- **The sidewalk graph** (`packages/traffic/src/sidewalks.ts`) is built from the road graph:
+  - **Sidewalks.** Every street (not motorways, trunk roads, service roads, tracks or tunnels) gets one on each side, 2 m beyond its kerb, cut back from each junction. A sidewalk that would run on another road's carriageway (one side of a divided road, a slip road) is left out.
+  - **Corners.** Round each junction, each road's sidewalk is joined to the next road's.
+  - **Crossings.** Where three or more roads meet, and at dead ends, each road gets a crossing. At a junction of four or more roads with a main road (tertiary or above), the crossings have walk signals: two phases, opposite legs together, 20 s each.
+  - Hollywood has 1,739 sidewalks.
+- **Walking** (`crowd.ts`). Each pedestrian walks at its own pace (1.1 to 1.6 m/s) and picks a way at each node: rarely straight back, a crossing less often than staying on its side.
+- **Crossing.** A pedestrian waits at the kerb until the signal shows walk (if there is one) and no vehicle within 45 m would reach the crossing within 5 s. While it is on a crossing, it is an obstacle for traffic, which stops for it (but doesn't swerve or honk at it).
+- **Reacting to cars.** A vehicle coming at it within 14 m, faster than 3 m/s, makes it step back from the road (up to 2.5 m); over 10 m/s it runs. The fright lasts 1.5 s, then it walks back onto its path.
+- **Spawning.** Pedestrians appear on sidewalks around you (out of sight once started) and are dropped when far away.
+- **Level of detail.** Beyond 80 m they are stepped every 4th tick, with that tick's time. Only those within the tier's draw distance are drawn.
+- **Drawing.** One low-poly figure (legs, torso and arms, head and hands), repainted per look (six), so all of them draw as 3 instanced batches. A bob and a sway as they walk.
+- **Not yet:**
+  - They aren't in the physics: a car that reaches one goes through it.
+  - Footpaths from the map aren't walked yet, only the sidewalks along roads.
+  - Cars don't stop at the walk signals; they only stop for a pedestrian on the crossing.
+  - Pedestrians are off in races for now: they would steer the race's traffic, and an attempt must replay exactly. They return there with the traffic model in Rust.
+
 ## Where things are
 
 | File                                      | What                                             |
@@ -74,5 +95,8 @@ The model uses a seeded generator (mulberry32) and fixed orders: cars by id, req
 | `packages/traffic/src/traffic.ts`         | Traffic: following, yielding, plans, spawning    |
 | `packages/traffic/src/driver.ts`          | Drives a physics car along its lanes             |
 | `packages/traffic/src/rng.ts`             | Seeded random numbers                            |
+| `packages/traffic/src/sidewalks.ts`       | Sidewalk graph: sidewalks, corners, crossings    |
+| `packages/traffic/src/crowd.ts`           | Pedestrians: walking, crossing, reacting         |
+| `apps/game/src/traffic/pedestrians.ts`    | Pedestrian entities, the figure, the systems     |
 | `apps/game/src/traffic/traffic-system.ts` | Entities, levels of detail, the system           |
 | `apps/game/src/race/race-traffic.ts`      | Race traffic: levels, defaults, seed             |

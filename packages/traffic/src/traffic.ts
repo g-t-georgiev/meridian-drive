@@ -46,6 +46,8 @@ export interface Obstacle {
   heading: number;
   speed: number;
   length: number;
+  /** A person (a pedestrian on a crossing): braked for, but not moved over or honked at. */
+  person?: boolean;
 }
 
 /** Paints a traffic car may have (the game picks the colours). */
@@ -370,6 +372,7 @@ export class Traffic {
       if (obstacles.length) {
         this.graph.lanes[car.lane].pointAt(car.s, here);
         for (const ob of obstacles) {
+          if (ob.person) continue;
           const [rx, rz] = [ob.x - here.x, ob.z - here.z];
           const d = Math.hypot(rx, rz);
           if (d > THREAT_DISTANCE) continue;

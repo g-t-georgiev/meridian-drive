@@ -42,6 +42,8 @@ Measured in Hollywood at the spawn, 960 × 540:
 | Low    | 25 cars | 840               | 325   |
 | Medium | 60 cars | 2,315             | 604   |
 
+Pedestrians, by tier: 120 kept around the player and drawn within 150 m on high, 80 and 120 m on medium, 30 and 70 m on low. They are one figure repainted per look (3 batches). Their model costs about 0.015 ms a step for 30 in Hollywood. Hollywood on low, with traffic and pedestrians, measured up to 334 draw calls.
+
 The physical cars' physics counts in the physics budget. Hollywood with 60 cars takes 0.13 ms a step on a desktop, about 0.26 ms a frame.
 
 ## Measuring

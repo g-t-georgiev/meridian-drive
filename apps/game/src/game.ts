@@ -28,6 +28,7 @@ import {
   RendererService,
   SceneService,
   TerrainService,
+  PedestrianService,
   RaceTrafficService,
   TrafficService,
 } from './components.ts';
@@ -56,6 +57,12 @@ import {
 } from './systems.ts';
 import { TerrainStreamer } from './terrain.ts';
 import { TrafficDirector, TrafficSystem, type TrafficSettings } from './traffic/traffic-system.ts';
+import {
+  PedestrianDirector,
+  PedestrianRenderSystem,
+  PedestrianSystem,
+  type PedestrianSettings,
+} from './traffic/pedestrians.ts';
 import type { WorldSource } from './world-source.ts';
 
 const WHEEL_NODES = ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'];
@@ -84,6 +91,8 @@ export interface GameOptions {
   race?: { world: string; courses: Course[]; store: GhostStore; hud?: RaceHudSink; input?: InputSource };
   /** Ambient traffic around the player; left out, the roads stay empty. */
   traffic?: TrafficSettings;
+  /** Pedestrians on the sidewalks around the player; left out, there are none. */
+  pedestrians?: PedestrianSettings;
 }
 
 const NEUTRAL = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shift: 0 };
@@ -102,6 +111,9 @@ export class Game implements RaceHost {
   race?: RaceDirector;
   /** Ambient traffic, when on. */
   traffic?: TrafficDirector;
+  /** Pedestrians, when on. */
+  pedestrians?: PedestrianDirector;
+  private readonly pedestrianSettings?: PedestrianSettings;
   /** The race's traffic, while a course with traffic is set up (`setupRace`). */
   readonly raceTraffic: { director?: TrafficDirector } = {};
   /** A race track world: no AI traffic, ambient or in races. */
@@ -163,10 +175,12 @@ export class Game implements RaceHost {
       if (options.race.hud) this.services.provide(RaceHudService, options.race.hud);
     }
     this.trafficSettings = options.traffic;
+    this.pedestrianSettings = options.pedestrians;
     this.scheduler = new Scheduler(this.world, this.services, { tickRate: this.tickRate });
     this.scheduler.add(
       new PlayerInputSystem(),
       new TrafficSystem(),
+      new PedestrianSystem(),
       new RaceInputSystem(),
       new CarInputSystem(),
       new PhysicsSystem(),
@@ -174,6 +188,7 @@ export class Game implements RaceHost {
       new GhostRenderSystem(),
       new TerrainSystem(),
       new CarRenderSystem(),
+      new PedestrianRenderSystem(),
       this.cameraSystem,
       this.audioSystem,
       this.hudSystem,
@@ -197,6 +212,14 @@ export class Game implements RaceHost {
       if (game.renderer) await traffic.load(game.renderer, game.carLodScale);
       game.traffic = traffic;
       game.services.provide(TrafficService, traffic);
+    }
+    if (game.pedestrianSettings && !options.world.noTraffic) {
+      const peds = new PedestrianDirector(options.world.roads, game.pedestrianSettings);
+      if (game.renderer) await peds.load(game.renderer);
+      game.pedestrians = peds;
+      game.services.provide(PedestrianService, peds);
+      // Traffic stops for pedestrians on crossings.
+      if (game.traffic) game.traffic.extraObstacles = () => peds.crowd.obstacles();
     }
     return game;
   }
