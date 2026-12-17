@@ -96,6 +96,9 @@ test('draws group into instanced batches packed back to back', () => {
     { center: [0, 0, -200], radius: 1 },
   ];
   assert.deepEqual(cullReference(batches, spheres, frustumPlanes(viewProj)), [[0, 4], [], [3]]);
+  // A cascade leaves out what casts no shadow (a see-through ghost car, instance 4).
+  const casts = [true, true, true, true, false, true];
+  assert.deepEqual(cullReference(batches, spheres, frustumPlanes(viewProj), casts), [[0], [], [3]]);
 });
 
 test('indirect args: 5 u32 per draw, instance count zeroed for the cull atomics', () => {

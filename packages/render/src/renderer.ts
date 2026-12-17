@@ -111,6 +111,8 @@ export interface DrawItem {
   matrices: Mat4[];
   /** Drawn into reflection-probe captures (leave moving objects out). Default true. */
   inProbes?: boolean;
+  /** Drawn into the shadow cascades: false for see-through things (a ghost car). Default true. */
+  castShadow?: boolean;
 }
 
 // Camera, sun and sky (60 floats), 4 cascade matrices and 4 shadow vec4s, viewport, clusters, ibl.
@@ -603,6 +605,7 @@ export class Renderer {
     const prims: GpuPrimitive[] = [];
     const worlds: Mat4[] = [];
     const inProbes: boolean[] = [];
+    const casts: boolean[] = [];
     for (const item of items) {
       const nodes = item.model.asset.nodes;
       for (let ni = 0; ni < nodes.length; ni++) {
@@ -613,6 +616,7 @@ export class Renderer {
           prims.push(prim);
           worlds.push(world);
           inProbes.push(item.inProbes ?? true);
+          casts.push(item.castShadow ?? true);
         }
       }
     }
@@ -630,7 +634,7 @@ export class Renderer {
       const world = relativeModel(this.relativeWorld, worlds[i], this.origin);
       const [center, radius] = transformSphere(world, ...prims[i].sphere);
       this.spheres.push({ center, radius });
-      this.writeInstance(i, world, prims[i].material, center, radius, batchOf[i]);
+      this.writeInstance(i, world, prims[i].material, center, radius, batchOf[i], casts[i]);
     }
     // Probe captures draw every instance that's in probes, batch by batch (no culling).
     const capture: number[] = [];
@@ -649,8 +653,13 @@ export class Renderer {
     this.cullViews = Array.from({ length: CULL_VIEWS }, (_, v) =>
       v === 0 ? cameraViewProj : (this.shadows.relative[v - 1] ?? cameraViewProj),
     );
-    // Without GPU culling the lists hold every instance and the args their full counts.
-    const all = this.gpuCulling ? undefined : new Uint32Array(batches.flatMap((b) => b.instances));
+    // Without GPU culling the lists hold every instance (the cascades every shadow caster).
+    const all = this.gpuCulling
+      ? undefined
+      : {
+          every: new Uint32Array(batches.flatMap((b) => b.instances)),
+          casters: batches.map((b) => b.instances.filter((i) => casts[i])),
+        };
     this.culler.prepare(this.instanceData, count, inputs, new Uint32Array(capture), this.cullViews, all);
   }
 
@@ -748,7 +757,15 @@ export class Renderer {
     f.set([probes ? 1 : 0, this.debugProbes && !capture ? 1 : 0, capture ? 1 : 0, 0], 148);
   }
 
-  private writeInstance(i: number, world: Mat4, m: Material, center: Vec3, radius: number, batch: number): void {
+  private writeInstance(
+    i: number,
+    world: Mat4,
+    m: Material,
+    center: Vec3,
+    radius: number,
+    batch: number,
+    castShadow: boolean,
+  ): void {
     const o = i * INSTANCE_FLOATS;
     const d = this.instanceData;
     d.set(world, o);
@@ -761,7 +778,8 @@ export class Renderer {
     // z: how see-through (1 - opacity), so instances written before it existed stay opaque.
     d.set([m.normalScale ?? 1, m.occlusionStrength ?? 1, 1 - Math.min(1, Math.max(0, m.opacity ?? 1)), 0], o + 44);
     d.set([center[0], center[1], center[2], radius], o + 48);
-    new Uint32Array(d.buffer, (o + 52) * 4, 4).set([batch, 0, 0, 0]);
+    // y: 1 = casts no shadow (the cull pass leaves it out of the cascades).
+    new Uint32Array(d.buffer, (o + 52) * 4, 4).set([batch, castShadow ? 0 : 1, 0, 0]);
   }
 
   destroy(): void {
