@@ -7,6 +7,7 @@ import type { OsmDocument, OsmWay } from '../src/osm.ts';
 import {
   OVERLAY_SCHEMA_VERSION,
   parseOverlay,
+  splitPieces,
   stringifyOverlay,
   type OverlayEdit,
   type WorldOverlay,
@@ -530,6 +531,22 @@ test('splitting a road and putting a junction on one: new ids, halves keep the p
   assert.deepEqual(j.pos, [100, 80, 3]);
   assert.equal(edges.get('x:j1:0:a')!.to, 'x:j1');
   assert.equal(edges.get('x:j1:0:b')!.to, 'n3');
+  // The pieces as splitPieces names them are the roads built, each in its road's direction.
+  const pieces = splitPieces([
+    { op: 'splitRoad', id: 's1', target: 'w1:0', at: [-100, 2] },
+    { op: 'addJunction', id: 'j1', pos: [100, 3], on: ['w1:1'] },
+  ]);
+  assert.deepEqual(
+    [...pieces],
+    [
+      ['w1:0', ['x:s1:a', 'x:s1:b']],
+      ['w1:1', ['x:j1:0:a', 'x:j1:0:b']],
+    ],
+  );
+  for (const [cut, [pa, pb]] of pieces) {
+    assert.ok(!edges.has(cut));
+    assert.equal(edges.get(pa)!.to, edges.get(pb)!.from);
+  }
 });
 
 test('a run profile spans connected roads, in either direction, and must be connected', () => {

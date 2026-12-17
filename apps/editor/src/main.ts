@@ -38,6 +38,7 @@ import {
   parseCourse,
   parseOverlay,
   roadWidth,
+  splitPieces,
   stringifyCourse,
   stringifyOverlay,
   type Course,
@@ -1082,6 +1083,32 @@ async function main(): Promise<void> {
   renderPanels();
   profile.show(undefined);
   requestAnimationFrame(frame);
+  void followSplitRoads();
+
+  /**
+   * Course routes over roads the built world has since cut in two (a split, or a junction
+   * added on them) follow the pieces, and are saved so the game has them too.
+   */
+  async function followSplitRoads(): Promise<void> {
+    const changed = races.remapRoutes(splitPieces(edits.list));
+    if (!changed.length) return;
+    const names = changed.map((c) => c.name).join(', ');
+    if (!canSave) {
+      flash(`Routes follow split roads in ${names}: open and save each to keep it.`);
+      return;
+    }
+    const failed: string[] = [];
+    for (const c of changed) {
+      const url = `${api}races/${encodeURIComponent(area)}/${encodeURIComponent(c.id)}`;
+      const res = await fetch(url, { method: 'PUT', body: stringifyCourse(c) }).catch(() => undefined);
+      if (!res?.ok) failed.push(c.name);
+    }
+    flash(
+      failed.length
+        ? `Routes follow split roads, but these weren't saved: ${failed.join(', ')}.`
+        : `Routes now follow the split roads in ${names} (saved).`,
+    );
+  }
 }
 
 main().catch((e: unknown) => {

@@ -195,6 +195,21 @@ const DEFAULT_ROAD: Omit<RoadAttributes, 'reversed'> = {
 
 export const addedId = (editId: string): string => `x:${editId}`;
 
+/**
+ * The roads the edits cut in two, each with its two pieces in its own direction (from its
+ * `from` end to its `to` end): a `splitRoad` cuts its target, an `addJunction` each road it is
+ * put on. A piece can be cut again by a later edit; `routePieces` follows those down.
+ */
+export function splitPieces(edits: readonly OverlayEdit[]): Map<string, [string, string]> {
+  const pieces = new Map<string, [string, string]>();
+  for (const e of edits) {
+    if (e.op === 'splitRoad') pieces.set(e.target, [`${addedId(e.id)}:a`, `${addedId(e.id)}:b`]);
+    else if (e.op === 'addJunction')
+      (e.on ?? []).forEach((t, k) => pieces.set(t, [`${addedId(e.id)}:${k}:a`, `${addedId(e.id)}:${k}:b`]));
+  }
+  return pieces;
+}
+
 /** How far a split or an added junction may be from the road it is put on, metres. */
 export const SNAP = 25;
 

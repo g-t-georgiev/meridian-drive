@@ -96,9 +96,9 @@ A replay (`RaceDirector.replay(ghost)`) goes through exactly the same systems as
 
 If a car leaves the course corridor, the terrain streams around it as usual. That run's ghost still draws correctly from its keyframes, but its inputs are no longer guaranteed to replay exactly.
 
-## Backlog
+### Routes over split roads
 
-- **Keep a course's route when a road on it is split.** A route stores road ids, and splitting a road in the editor gives its pieces new ids. The course still races, but without the off-route and wrong-way checks until the route is picked again. The editor should remap the route to the new pieces automatically when it splits a road, in driving order, and the same for a junction added on a route road.
+A route stores road ids, and cutting a road in two in the editor (**Split road**, or a **Junction** on it) gives its pieces new ids when the world is rebuilt. When the editor next opens the rebuilt world, every course whose route ran over a cut road is changed to run over the pieces, in driving order (and over the pieces of a piece cut again), and is saved. Which way the cut road was driven is read from the roads before and after it on the route, or from the start line when it is the route's only road. `splitPieces` (from the edits) and `remapRoute` in `packages/world-import` do the work.
 
 ## Where things are
 

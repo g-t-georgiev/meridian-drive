@@ -230,6 +230,66 @@ export function extendRoute(roads: RouteRoads, route: readonly string[], id: str
   return way ? [...route, ...way] : [...route];
 }
 
+/**
+ * A route whose roads were cut in two (a split, or a junction added on them), on the roads
+ * as they are now: each cut road becomes its pieces, in driving order, and the pieces of a
+ * piece cut again in turn. `pieces` maps a cut road to its two pieces in its own direction
+ * (`splitPieces` makes it from the world's edits). Which way a cut road was driven is read
+ * from the roads around it on the route; for a route of one road, from `start`, the point the
+ * route starts nearest to. Roads that are neither here nor cut stay as they were.
+ */
+export function remapRoute(
+  roads: RouteRoads,
+  route: readonly string[],
+  pieces: ReadonlyMap<string, readonly [string, string]>,
+  start?: P2,
+): string[] {
+  // Each road as the chain of roads it is now, in its own direction.
+  const expand = (id: string, depth = 0): string[] => {
+    const p = roads.edge(id) ? undefined : pieces.get(id);
+    if (!p || depth > 64) return [id];
+    return [...expand(p[0], depth + 1), ...expand(p[1], depth + 1)];
+  };
+  const chains = route.map((id) => expand(id));
+  if (chains.every((c) => c.length === 1)) return [...route];
+  // The two ends of a chain (its first road's start and its last road's end, as built).
+  const ends = (chain: string[]): [string, string] | undefined => {
+    const [a, b] = [roads.edge(chain[0]), roads.edge(chain[chain.length - 1])];
+    return a && b ? [a.from, b.to] : undefined;
+  };
+  const nodes = (id: string): string[] => {
+    const e = roads.edge(id);
+    return e ? [e.from, e.to] : [];
+  };
+  const touches = (chain: string[], node: string | undefined): boolean =>
+    node !== undefined && chain.some((id) => nodes(id).includes(node));
+  const out: string[][] = [];
+  chains.forEach((chain, i) => {
+    if (chain.length === 1) {
+      out.push(chain);
+      return;
+    }
+    const e = ends(chain);
+    let forward = true;
+    if (e) {
+      const before = out[i - 1];
+      const after = chains[i + 1];
+      if (before) {
+        // The end it shares with the road before is where it is entered.
+        const shared = before.flatMap(nodes);
+        forward = shared.includes(e[0]) || !shared.includes(e[1]);
+      } else if (after) forward = touches(after, e[1]) || !touches(after, e[0]);
+      else if (start) {
+        const [a, b] = [roads.edge(chain[0])!, roads.edge(chain[chain.length - 1])!];
+        const d = (p: number[]) => Math.hypot(p[0] - start[0], p[2] - start[1]);
+        forward = d(a.points[0]) <= d(b.points[b.points.length - 1]);
+      }
+    }
+    out.push(forward ? chain : [...chain].reverse());
+  });
+  return out.flat();
+}
+
 export interface AutoGateOptions {
   /** Most distance between gates, metres (default 400). */
   every?: number;
