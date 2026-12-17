@@ -78,8 +78,50 @@ export interface Physics {
   free(): void;
 }
 
+/**
+ * Layout of `TrafficSim.cars` / `car`, per car: id, lane, station, speed, acceleration,
+ * dodge, physical (0 / 1), distance off its lane, granted connector (-1: none), paint, pace,
+ * length, seconds still, seconds waited, then its centre x, y, z (moved over by its dodge),
+ * direction of travel dx, dz and the lane's grade there.
+ */
+export const TRAFFIC_CAR_FIELDS = 20;
+/** Layout of the obstacles passed to `TrafficSim.step`: x, z, heading, speed, length, person (0 / 1). */
+export const TRAFFIC_OBSTACLE_FIELDS = 6;
+
+/** The traffic model (crates/traffic-core) in the physics module: see packages/traffic. */
+export interface TrafficSim {
+  density: number;
+  step(dt: number, hasFocus: boolean, x: number, z: number, obstacles: Float64Array): void;
+  cars(): Float64Array;
+  car(id: number): Float64Array;
+  honks(): Uint32Array;
+  set_physical(id: number, physical: boolean): void;
+  sync(id: number, x: number, z: number, speed: number): void;
+  point_ahead(id: number, ahead: number): Float64Array;
+  place(lane: number, s: number, v: number, pace: number, paint: number): number;
+  remove(id: number): void;
+  clear(): void;
+  set_keep_clear(ax: number, az: number, bx: number, bz: number, half: number): void;
+  clear_keep_clear(): void;
+  hash(): string;
+  lane_count(): number;
+  lane_is_connector(lane: number): boolean;
+  lane_id(lane: number): string;
+  lane_points(lane: number): Float64Array;
+  lane_next(lane: number): Uint32Array;
+  free(): void;
+}
+
+export interface TrafficSimClass {
+  /** Traffic on the driven roads of `edgesJson` (the road graph's edges as JSON). */
+  new (edgesJson: string, seed: number, density: number, radius: number, spawnMin: number): TrafficSim;
+}
+
 export interface PhysicsModule {
   Physics: { new (): Physics; tick_rate(): number };
+  TrafficSim: TrafficSimClass;
+  /** Hash of the traffic reference scenario (compare with the native build). */
+  traffic_reference_hash(): string;
   reference_scenario_hash(): string;
   /** Combined hash of the reference handling scenarios (skidpad, step steer, braking, jump). */
   handling_scenarios_hash(): string;

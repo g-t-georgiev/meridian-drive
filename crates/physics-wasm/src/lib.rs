@@ -4,6 +4,9 @@ use physics_core::{CarId, Lod, Simulation, TerrainRings, TileKey};
 use vehicle::{AssistLevel, AssistLevels, CarSpec, DriverInput, Surface};
 use wasm_bindgen::prelude::*;
 
+mod traffic;
+pub use traffic::{TRAFFIC_CAR_FIELDS, TRAFFIC_OBSTACLE_FIELDS, TrafficSim, traffic_reference_hash};
+
 #[wasm_bindgen]
 pub struct Physics {
     sim: Simulation,

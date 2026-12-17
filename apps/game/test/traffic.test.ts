@@ -56,9 +56,8 @@ describe.skipIf(!hasWasm)('traffic in the game', () => {
         const e = game.traffic!.entityOf(car)!;
         if (!game.world.has(e, CarBody)) continue;
         physicalSeen++;
-        const p = game.world.read(e, Pose);
-        const lane = traffic.graph.lanes[car.lane];
-        worstOffset = Math.max(worstOffset, lane.project(p.x, p.z, Math.max(0, car.s - 5), car.s + 5).distance);
+        // How far the physics put it from its lane (the model works it out in `sync`).
+        worstOffset = Math.max(worstOffset, car.offLane);
       }
     });
     expect(traffic.cars.length).toBeGreaterThan(8);

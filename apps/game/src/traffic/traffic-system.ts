@@ -17,7 +17,7 @@
  * every traffic car.
  */
 import { indexOf, Phase, System, type Entity, type SystemContext, type World } from '@meridian/ecs';
-import type { Physics } from '@meridian/physics';
+import type { Physics, PhysicsModule } from '@meridian/physics';
 import {
   findNode,
   loadGltf,
@@ -29,7 +29,7 @@ import {
   type Renderer,
   type Vec3,
 } from '@meridian/render';
-import { LaneDriver, LaneGraph, Traffic, type Obstacle, type TrafficCar } from '@meridian/traffic';
+import { LaneDriver, Traffic, type KeepClear, type Obstacle, type TrafficCar } from '@meridian/traffic';
 import type { RoadNetwork } from '@meridian/world-import/browser';
 import { carModelGlbs } from '../car-model.ts';
 import {
@@ -109,10 +109,10 @@ export class TrafficDirector {
   /** Called for each traffic car that sounds its horn (where it is), e.g. to play a horn. */
   onHonk?: (car: TrafficCar, x: number, z: number) => void;
 
-  constructor(roads: RoadNetwork, spec: string, settings: TrafficSettings) {
+  constructor(module: Pick<PhysicsModule, 'TrafficSim'>, roads: RoadNetwork, spec: string, settings: TrafficSettings) {
     this.settings = settings;
     this.spec = spec;
-    this.traffic = new Traffic(new LaneGraph(roads), {
+    this.traffic = new Traffic(module, roads, {
       seed: settings.seed,
       density: settings.density,
       radius: settings.radius,
@@ -397,7 +397,7 @@ const CLEAR_REACH = 250;
  * gate's half-width and `CLEAR_MARGIN` of the line between them): the next stretch is never
  * blocked by a car popping up in front.
  */
-function clearAhead(world: World, race: RaceDirector): ((x: number, z: number) => boolean) | undefined {
+function clearAhead(world: World, race: RaceDirector): KeepClear | undefined {
   const next = race.run?.race.nextShown;
   const gate = next && race.course?.gates[next.gate];
   const player = playerOf(world);
@@ -407,13 +407,5 @@ function clearAhead(world: World, race: RaceDirector): ((x: number, z: number) =
   const length = Math.hypot(bx - ax, bz - az);
   if (length > CLEAR_REACH)
     [bx, bz] = [ax + ((bx - ax) * CLEAR_REACH) / length, az + ((bz - az) * CLEAR_REACH) / length];
-  const half = gate.width / 2 + CLEAR_MARGIN;
-  return (x, z) => segmentDistance(x, z, ax, az, bx, bz) < half;
-}
-
-function segmentDistance(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
-  const [dx, dz] = [bx - ax, bz - az];
-  const l2 = dx * dx + dz * dz;
-  const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
-  return Math.hypot(x - (ax + t * dx), z - (az + t * dz));
+  return { ax, az, bx, bz, half: gate.width / 2 + CLEAR_MARGIN };
 }
