@@ -174,7 +174,10 @@ export function headingOf(q: Quat): number {
   return Math.atan2(fx, fz);
 }
 
-/** Poses each car's model between the last two ticks and turns its wheels. */
+/**
+ * Poses each car's model between the last two ticks and turns its wheels (cars in the physics;
+ * kinematic traffic cars have no wheel state and keep theirs still).
+ */
 export class CarRenderSystem extends System {
   readonly phase = Phase.Render;
   private query!: Query;
@@ -183,7 +186,7 @@ export class CarRenderSystem extends System {
   private readonly axisY: [number, number, number] = [0, 1, 0];
 
   init({ world }: SystemContext): void {
-    this.query = world.query([CarBody, Pose, CarModel]);
+    this.query = world.query([Pose, CarModel]);
   }
 
   update({ world, services, alpha }: SystemContext): void {

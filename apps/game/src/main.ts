@@ -18,6 +18,9 @@
  * R starts (or restarts) the world's race from content/races, C switches course, Esc leaves it.
  * `?race=<id>` starts that course on load; `?course=<course JSON>` adds a course (the
  * editor's "Race here", saved or not) and starts it.
+ * - `?traffic=off` leaves the roads empty; `?traffic=<number>` seeds the ambient traffic
+ *   (default 1). How many cars, and how many near you are driven in the physics, come from
+ *   the quality tier.
  */
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
@@ -118,7 +121,18 @@ async function main(): Promise<void> {
   };
   // The hero car by default; `?car=sample` drives the physics' sample coupe instead.
   const carSpec = params.get('car') === 'sample' ? physics.sample_car_json() : heroCarSpec;
-  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec, quality });
+  // Ambient traffic, sized by the quality tier: `?traffic=off` leaves the roads empty,
+  // `?traffic=<number>` seeds it (the same seed and driving give the same traffic).
+  const trafficParam = params.get('traffic');
+  const traffic =
+    trafficParam === 'off'
+      ? undefined
+      : {
+          seed: Number.isFinite(Number(trafficParam)) && trafficParam ? Number(trafficParam) : 1,
+          density: quality.budget.trafficCars,
+          physical: quality.budget.trafficPhysical,
+        };
+  const game = await Game.create({ physics, world, controls, renderer, hud, audio, race, carSpec, quality, traffic });
   window.__game = game;
   credit.textContent = world.attribution;
   const raceId = inline?.id ?? params.get('race');

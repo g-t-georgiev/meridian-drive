@@ -14,6 +14,16 @@ The frame rates and resolutions are the plan's targets. The split between GPU, C
 - **Physics** is the time for all fixed substeps advanced during one rendered frame (120 Hz × 3 substeps today).
 - **Dynamic resolution** (Low tier): `nextResolutionScale` steps the render scale down 5 % while the GPU is over budget, and back up 2 % with 15 % headroom. It never goes below the tier's floor.
 
+**Traffic** ([traffic.md](traffic.md)) has its own line in `PERF_BUDGETS`:
+
+| Tier   | Traffic cars | Of them in the physics | Traffic model per frame |
+| ------ | ------------ | ---------------------- | ----------------------- |
+| High   | 80           | 8                      | 1 ms                    |
+| Medium | 60           | 6                      | 1 ms                    |
+| Low    | 25           | 3                      | 1.5 ms                  |
+
+The physical cars' physics counts in the physics budget. Hollywood with 60 cars takes 0.13 ms a step on a desktop, about 0.26 ms a frame.
+
 ## Measuring
 
 Open the sandbox with `?perf` (and `?tier=medium` or `?tier=low` to judge against another tier). For example, `?perf&stress&night` gives 5,000 crates and 22 lights. The overlay shows:
