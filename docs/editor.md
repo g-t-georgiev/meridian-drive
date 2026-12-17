@@ -70,7 +70,7 @@ The viewport previews the earthworks at once, shaped over the ground as it is lo
 
 ## Race courses
 
-The **Race** section edits this world's courses (`content/races/<area>/<id>.json`, the format in [race.md](race.md)). Pick one from the list, or **New** to make one. Below it are the name, sprint or circuit, laps, and **clock**: seconds on the clock for a countdown race (empty for a race against the clock).
+The **Race** section edits this world's courses (`content/races/<area>/<id>.json`, the format in [race.md](race.md)). Pick one from the list, or **New** to make one. Below it are the name, sprint or circuit, laps, and **clock**: seconds on the clock for a countdown race (empty for a race against the clock), and **traffic**: default (normal for a sprint, off for a circuit), off, light or normal.
 
 | Tool      | How                                                                                                                                                                                                                                                                                        |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

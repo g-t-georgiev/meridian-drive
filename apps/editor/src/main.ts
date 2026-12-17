@@ -44,6 +44,7 @@ import {
   type EarthworksMode,
   type Gate,
   type GateKind,
+  type TrafficLevel,
   type LandCover,
   type OverlayEdit,
   type OverlayReport,
@@ -933,6 +934,7 @@ async function main(): Promise<void> {
     laps.value = String(c?.laps ?? 1);
     laps.disabled = c?.kind !== 'circuit';
     $<HTMLInputElement>('#course-countdown').value = c?.countdown !== undefined ? String(c.countdown) : '';
+    $<HTMLSelectElement>('#course-traffic').value = c?.traffic ?? '';
     const path = races.routePath();
     $<HTMLSpanElement>('#route-info').textContent = path
       ? `${c!.route!.length} roads · ${(path.length / 1000).toFixed(2)} km${path.closed ? ' · loop' : ''}${path.missing.length ? ` · ${path.missing.length} missing` : ''}`
@@ -1004,6 +1006,10 @@ async function main(): Promise<void> {
   $<HTMLInputElement>('#course-countdown').addEventListener('change', (e) => {
     const v = Number((e.target as HTMLInputElement).value);
     races.setInfo({ countdown: v > 0 ? v : undefined });
+  });
+  $<HTMLSelectElement>('#course-traffic').addEventListener('change', (e) => {
+    const v = (e.target as HTMLSelectElement).value;
+    races.setInfo({ traffic: v ? (v as TrafficLevel) : undefined });
   });
   const selectedGate = (): number | undefined =>
     races.selected !== undefined && races.selected >= 0 ? races.selected : undefined;

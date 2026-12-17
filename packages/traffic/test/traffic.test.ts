@@ -5,7 +5,7 @@ import { idmAccel, IDM } from '../src/idm.ts';
 import { LaneGraph, type V3 } from '../src/lanes.ts';
 import { LaneDriver } from '../src/driver.ts';
 import { Rng } from '../src/rng.ts';
-import { Traffic, type TrafficCar } from '../src/traffic.ts';
+import { DODGE, Traffic, type TrafficCar } from '../src/traffic.ts';
 
 type Edge = Omit<RoadEdgeInfo, 'stations'>;
 const road = (id: string, from: string, to: string, points: V3[], extra: Partial<Edge> = {}): Edge => ({
@@ -280,6 +280,57 @@ describe('traffic', () => {
     expect(gap).toBeLessThan(4);
     for (let i = 0; i < 120 * 3; i++) t.step(1 / 120);
     expect(car.v).toBeGreaterThan(2);
+  });
+
+  test('moves over and sounds its horn for a car closing in fast from behind, then moves back', () => {
+    const g = new LaneGraph(crossroads());
+    const t = new Traffic(g, { seed: 1, density: 0 });
+    const lane = g.lanes.find((l) => l.id === 'w:f0')!;
+    const car = t.place(lane.index, 100, 8);
+    // The player 30 m behind in the same lane at 30 m/s (heading east: pi/2).
+    const behind = lane.pointAt(70);
+    const player = { x: behind.x, z: behind.z, heading: Math.PI / 2, speed: 30, length: 4.4 };
+    let honks = 0;
+    for (let i = 0; i < 120; i++) {
+      t.step(1 / 120, undefined, [player]);
+      honks += t.honks.length;
+    }
+    // Dead behind: to the right (negative), by up to DODGE, one horn in that second.
+    expect(car.dodge).toBeLessThan(-1);
+    expect(car.dodge).toBeGreaterThanOrEqual(-DODGE);
+    expect(honks).toBe(1);
+    const lanePoint = lane.pointAt(car.s);
+    const moved = t.position(car, { x: 0, y: 0, z: 0, dx: 0, dz: 1, grade: 0 });
+    // East is +x; its right is +z (south).
+    expect(moved.z - lanePoint.z).toBeCloseTo(-car.dodge, 5);
+    for (let i = 0; i < 120 * 3; i++) t.step(1 / 120);
+    expect(car.dodge).toBe(0);
+  });
+
+  test('a slow car beside it is no threat; nothing spawns where it is told to keep clear', () => {
+    const g = new LaneGraph(crossroads());
+    const t = new Traffic(g, { seed: 1, density: 0 });
+    const lane = g.lanes.find((l) => l.id === 'w:f0')!;
+    const car = t.place(lane.index, 100, 8);
+    const beside = lane.pointAt(95);
+    for (let i = 0; i < 120; i++)
+      t.step(1 / 120, undefined, [{ x: beside.x, z: beside.z, heading: Math.PI / 2, speed: 9, length: 4.4 }]);
+    expect(car.dodge).toBe(0);
+    expect(t.honks.length).toBe(0);
+
+    const make = (clear?: (x: number, z: number) => boolean) => {
+      const traffic = new Traffic(new LaneGraph(grid(4, 120)), { seed: 9, density: 40 });
+      traffic.keepClear = clear;
+      // The first step fills the area: every car is where it appeared.
+      traffic.step(1 / 120, { x: 240, z: 240 });
+      return traffic;
+    };
+    const east = (x: number) => x > 240;
+    const all = make();
+    expect(all.cars.some((c) => east(all.position(c).x))).toBe(true);
+    const kept = make((x) => east(x));
+    expect(kept.cars.length).toBeGreaterThan(10);
+    expect(kept.cars.every((c) => !east(kept.position(c).x))).toBe(true);
   });
 
   test('a seeded generator repeats', () => {

@@ -72,10 +72,15 @@ A course without a route has neither. If the world's roads no longer have one of
 
 The Hollywood courses follow Mulholland Drive and Hollywood Boulevard, with gates every 300 m, laid out from the road graph. Courses are made and changed in the world editor ([editor.md](editor.md#race-courses)): gates line up with the road they stand on, each gate's kind is picked there, the **Route** tool picks the roads (the shortest way between clicks) and **Auto gates** lays gates out along them. **Save course** writes the file in this layout.
 
+### Traffic
+
+`traffic` sets AI traffic for the race: `off`, `light` or `normal`. Left out, a sprint (a street race from A to B) has **normal** traffic and a circuit has **none** (closed-circuit style). A world that is a race track (`noTraffic` in its manifest) never has any. `trafficSeed` (a 32-bit unsigned integer) picks the traffic; left out, it is made from the course id. The traffic is the same on every attempt until you change the way you drive, and a run with it replays exactly. You meet it as real cars: the ones near you and just ahead are in the physics. No new car appears on the way to the next gate in front of you. See [traffic.md](traffic.md#in-races).
+
 ## Ghosts and replays
 
 A run records two things from the moment the car is put on the start line:
 
+- **The traffic it was driven in** (level and seed), when there was any. A replay brings back that traffic, and at the finish its state hash must match too.
 - **Every tick's driver input**, in the simulation's 6-byte wire form (`DriverInput::to_wire`), plus the assist levels whenever they change. The physics applies exactly these bytes, so replaying them reproduces the run bit for bit.
 - **The chassis pose every 4 ticks**, so the ghost car can be drawn by interpolating keyframes, without simulating it.
 

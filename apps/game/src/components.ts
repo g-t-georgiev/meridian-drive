@@ -108,5 +108,7 @@ export const RaceHudService = token<RaceHudSink>('raceHud');
 export const SceneService = token<Set<DrawItem>>('scene');
 /** Ambient traffic; absent with `?traffic=off`. */
 export const TrafficService = token<TrafficDirector>('traffic');
+/** A race's own traffic, while its course has some (always provided; empty otherwise). */
+export const RaceTrafficService = token<{ director?: TrafficDirector }>('raceTraffic');
 /** Absent when running without a GPU (headless simulation). */
 export const RendererService = token<Renderer>('renderer');

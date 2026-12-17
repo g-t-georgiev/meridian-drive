@@ -44,6 +44,9 @@ export class LaneDriver {
   drive(traffic: Traffic, car: TrafficCar, pose: CarPose, out: DriverPedals): DriverPedals {
     const lookahead = clamp(4 + 0.7 * pose.speed, 6, 28);
     const target = traffic.pointAhead(car, lookahead);
+    // Moved over in its lane (`dodge`, positive left): aim that far to the side.
+    target.x += target.dz * car.dodge;
+    target.z -= target.dx * car.dodge;
     const alpha = wrap(Math.atan2(target.x - pose.x, target.z - pose.z) - pose.heading);
     const distance = Math.max(1, Math.hypot(target.x - pose.x, target.z - pose.z));
     const angle = Math.atan2(2 * this.car.wheelbase * Math.sin(alpha), distance);

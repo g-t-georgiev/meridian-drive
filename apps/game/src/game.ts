@@ -28,6 +28,7 @@ import {
   RendererService,
   SceneService,
   TerrainService,
+  RaceTrafficService,
   TrafficService,
 } from './components.ts';
 import { AudioControls, type VolumeState } from './audio/audio-controls.ts';
@@ -40,6 +41,7 @@ import type { HudSink } from './hud/hud-view.ts';
 import type { Course } from './race/course.ts';
 import { RaceDirector, type RaceHost } from './race/director.ts';
 import type { GhostStore } from './race/ghost-store.ts';
+import { raceTrafficSettings, type RaceTraffic } from './race/race-traffic.ts';
 import type { RaceHudSink } from './race/race-hud.ts';
 import { GhostRenderSystem, RaceControlsSystem, RaceHudSystem, RaceInputSystem, RaceSystem } from './race/systems.ts';
 import {
@@ -100,6 +102,12 @@ export class Game implements RaceHost {
   race?: RaceDirector;
   /** Ambient traffic, when on. */
   traffic?: TrafficDirector;
+  /** The race's traffic, while a course with traffic is set up (`setupRace`). */
+  readonly raceTraffic: { director?: TrafficDirector } = {};
+  /** A race track world: no AI traffic, ambient or in races. */
+  get noTraffic(): boolean {
+    return this.source.noTraffic === true;
+  }
   /** The world's road network (races follow their routes on it). */
   get roads(): WorldSource['roads'] {
     return this.source.roads;
@@ -134,7 +142,8 @@ export class Game implements RaceHost {
       .provide(ControlsService, options.controls)
       .provide(TerrainService, this.terrain)
       .provide(CameraService, this.camera)
-      .provide(SceneService, this.scene);
+      .provide(SceneService, this.scene)
+      .provide(RaceTrafficService, this.raceTraffic);
     if (options.renderer) this.services.provide(RendererService, options.renderer);
     if (options.hud)
       this.services
@@ -182,7 +191,7 @@ export class Game implements RaceHost {
     const y = (Number.isNaN(ground) ? spawn.position[1] : ground) + 0.7;
     game.player = await game.spawnCar(game.carSpec, [spawn.position[0], y, spawn.position[2]], spawn.yaw);
     game.world.add(game.player, PlayerControlled);
-    if (game.trafficSettings) {
+    if (game.trafficSettings && !options.world.noTraffic) {
       // Traffic cars are the player's car (its physics and model), repainted.
       const traffic = new TrafficDirector(options.world.roads, game.carSpec, game.trafficSettings);
       if (game.renderer) await traffic.load(game.renderer, game.carLodScale);
@@ -223,9 +232,12 @@ export class Game implements RaceHost {
     return e;
   }
 
-  async setupRace(points: [number, number][], x: number, z: number, yaw: number): Promise<void> {
-    // No traffic in a race: an attempt starts with the player's car alone, so it replays.
+  async setupRace(points: [number, number][], x: number, z: number, yaw: number, traffic?: RaceTraffic): Promise<void> {
+    // The ambient traffic goes, and the last attempt's: an attempt starts with the player's
+    // car alone in a fresh world, and its own traffic (if the course has any) starts from its
+    // seed on the run's first tick, so it replays.
     this.traffic?.clear(this.world, this.physics, this.scene);
+    this.dropRaceTraffic();
     const anchors = new Float32Array(points.flat());
     // A fresh world: no history (bodies, contacts, tiles loaded on the way) leaks into the run.
     const physics = new this.module.Physics();
@@ -264,6 +276,31 @@ export class Game implements RaceHost {
     terrain.paused = false;
     old.terrain.dispose();
     old.physics.free();
+    if (traffic) this.raceTraffic.director = await this.trafficDirector(raceTrafficSettings(traffic));
+  }
+
+  /** A traffic model on this world's roads, with the traffic cars' look (shared, loaded once). */
+  private async trafficDirector(settings: TrafficSettings): Promise<TrafficDirector> {
+    const director = new TrafficDirector(this.source.roads, this.carSpec, settings);
+    const look = this.traffic ?? this.trafficLook;
+    if (look) director.shareLook(look);
+    else if (this.renderer) {
+      await director.load(this.renderer, this.carLodScale);
+      this.trafficLook = director;
+    }
+    return director;
+  }
+
+  private trafficLook?: TrafficDirector;
+
+  private dropRaceTraffic(): void {
+    this.raceTraffic.director?.clear(this.world, this.physics, this.scene);
+    this.raceTraffic.director = undefined;
+  }
+
+  /** The race traffic's state hash, while there is race traffic. */
+  trafficHash(): string | undefined {
+    return this.raceTraffic.director?.traffic.hash();
   }
 
   /** The ghost car's model: the player's car at its middle level of detail. */
@@ -290,6 +327,7 @@ export class Game implements RaceHost {
   }
 
   endRace(): void {
+    this.dropRaceTraffic();
     this.terrain.anchors = new Float32Array(0);
   }
 

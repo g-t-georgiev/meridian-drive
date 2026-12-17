@@ -13,11 +13,16 @@
  * - **Spawning.** Cars appear on road lanes out of sight (`spawnMin` .. `radius` from the
  *   focus; anywhere in range at the start) and are dropped beyond `radius`, at a dead end, or
  *   when stuck far from the focus.
+ * - **Reacting to the player.** Besides braking for an obstacle in its lane, a car moves
+ *   over within its lane (`dodge`, up to `DODGE` metres) away from an obstacle closing in fast
+ *   from behind or head-on, and sounds its horn (`honks`, at most every `HONK_EVERY` s).
  * - **Two levels of detail.** A car is kinematic (moved along its lane here) or physical
  *   (driven in the physics by the game, near the player: `sync` brings its position and speed
  *   back, and `a` is the acceleration to drive it with).
  *
- * The same seed and the same focus and obstacles at each step give the same traffic.
+ * The same seed and the same focus, obstacles and `keepClear` at each step give the same
+ * traffic. Spawning skips points `keepClear` rejects (a race keeps the way to its next gate
+ * clear in front of the player).
  */
 import { idmAccel, IDM } from './idm.ts';
 import { LaneGraph, type LanePoint } from './lanes.ts';
@@ -55,6 +60,15 @@ const PLAN_AHEAD = 220;
 const IN_LANE = 2.2;
 const SPAWN_EVERY = 6;
 const STUCK_TIME = 60;
+/** How far a car moves over in its lane to let something by, metres (positive is left). */
+export const DODGE = 1.4;
+/** How fast it moves over, m/s. */
+const DODGE_RATE = 1.2;
+/** It reacts to an obstacle within this distance closing in faster than `THREAT_SPEED` m/s. */
+const THREAT_DISTANCE = 45;
+const THREAT_SPEED = 4;
+/** At most one horn per car this often, seconds. */
+export const HONK_EVERY = 3;
 
 export class TrafficCar {
   readonly id: number;
@@ -81,6 +95,10 @@ export class TrafficCar {
   lost = 0;
   /** The connector it may drive through (granted, or on it), or -1. */
   granted = -1;
+  /** How far it has moved over in its lane, metres (positive is left). */
+  dodge = 0;
+  /** Seconds since it last sounded its horn. */
+  sinceHonk = Infinity;
 
   constructor(id: number, lane: number, s: number, v: number, pace: number, paint: number) {
     this.id = id;
@@ -111,6 +129,10 @@ export class Traffic {
   /** Per junction: its connectors held and by how many cars. */
   private readonly held = new Map<string, Map<number, number>>();
   private readonly scratch: LanePoint = { x: 0, y: 0, z: 0, dx: 0, dz: 1, grade: 0 };
+  /** Points no car may appear at (x, z), or none. */
+  keepClear?: (x: number, z: number) => boolean;
+  /** The cars that sounded their horn in the last step. */
+  readonly honks: TrafficCar[] = [];
 
   constructor(graph: LaneGraph, options: TrafficOptions) {
     this.graph = graph;
@@ -126,6 +148,7 @@ export class Traffic {
     this.buildOccupancy();
     const denied = this.grant(dt);
     for (const car of this.cars) car.a = this.accelOf(car, denied.has(car.id), obstacles);
+    this.react(dt, obstacles);
     const gone: TrafficCar[] = [];
     for (const car of this.cars) {
       car.still = car.v < 0.2 ? car.still + dt : 0;
@@ -180,9 +203,13 @@ export class Traffic {
     return out;
   }
 
-  /** A car's centre on its lane, with the direction of travel. */
+  /** A car's centre (on its lane, moved over by its `dodge`), with the direction of travel. */
   position(car: TrafficCar, out: LanePoint = this.scratch): LanePoint {
-    return this.graph.lanes[car.lane].pointAt(car.s, out);
+    this.graph.lanes[car.lane].pointAt(car.s, out);
+    // Left of the direction of travel is (dz, -dx).
+    out.x += out.dz * car.dodge;
+    out.z -= out.dx * car.dodge;
+    return out;
   }
 
   /** Puts a car on `lane` at station `s` going `v` m/s (tests, scripted scenes). */
@@ -211,6 +238,7 @@ export class Traffic {
       mix(c.lane);
       mix(Math.round(c.s * 1000));
       mix(Math.round(c.v * 1000));
+      mix(Math.round(c.dodge * 1000));
     }
     return `${this.cars.length}:${h.toString(16).padStart(8, '0')}`;
   }
@@ -327,6 +355,45 @@ export class Traffic {
     return idmAccel(car.v, this.wanted(car), gap, dv);
   }
 
+  /**
+   * Moves cars over, away from an obstacle closing in fast from behind or head-on, and back
+   * when it has gone; sounds the horn when one does. Every car eases towards where it wants
+   * to be at `DODGE_RATE`.
+   */
+  private react(dt: number, obstacles: readonly Obstacle[]): void {
+    this.honks.length = 0;
+    const here: LanePoint = { x: 0, y: 0, z: 0, dx: 0, dz: 1, grade: 0 };
+    for (const car of this.cars) {
+      car.sinceHonk += dt;
+      let want = 0;
+      let threat = false;
+      if (obstacles.length) {
+        this.graph.lanes[car.lane].pointAt(car.s, here);
+        for (const ob of obstacles) {
+          const [rx, rz] = [ob.x - here.x, ob.z - here.z];
+          const d = Math.hypot(rx, rz);
+          if (d > THREAT_DISTANCE) continue;
+          const along = rx * here.dx + rz * here.dz;
+          const left = rx * here.dz - rz * here.dx;
+          if (Math.abs(left) > 4) continue;
+          // Its speed along the lane, and how fast it closes in.
+          const vAlong = ob.speed * (Math.sin(ob.heading) * here.dx + Math.cos(ob.heading) * here.dz);
+          const closing = along < 0 ? vAlong - car.v : car.v - vAlong;
+          if (closing < THREAT_SPEED) continue;
+          threat = true;
+          // Away from its side; head-on or dead behind, to the right (the kerb).
+          want = Math.abs(left) > 0.5 ? -Math.sign(left) * DODGE : -DODGE;
+        }
+      }
+      const step = DODGE_RATE * dt;
+      car.dodge += Math.max(-step, Math.min(step, want - car.dodge));
+      if (threat && car.sinceHonk >= HONK_EVERY) {
+        car.sinceHonk = 0;
+        this.honks.push(car);
+      }
+    }
+  }
+
   /** The speed a car wants now: its pace of the limit, eased down ahead of slower stretches. */
   private wanted(car: TrafficCar): number {
     const lanes = this.graph.lanes;
@@ -408,6 +475,7 @@ export class Traffic {
       const p = lanes[lane].pointAt(s);
       if (Math.hypot(p.x - focus.x, p.z - focus.z) > this.radius) continue;
       if (obstacles.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < (first ? 25 : this.spawnMin))) continue;
+      if (this.keepClear?.(p.x, p.z)) continue;
       const list = this.occupancy.get(lane) ?? [];
       if (list.some((o) => Math.abs(o.s - s) < 30)) continue;
       const pace = this.rng.range(0.85, 1.08);

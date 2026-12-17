@@ -1,6 +1,9 @@
 /** Race courses: the content format lives with the other world formats (shared with the editor). */
 export {
   COURSE_SCHEMA_VERSION,
+  courseTrafficSeed,
+  TRAFFIC_LEVELS,
+  type TrafficLevel,
   DEFAULT_OFF_ROUTE,
   GATE_KINDS,
   gateKind,

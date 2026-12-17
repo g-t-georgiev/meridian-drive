@@ -686,6 +686,10 @@ describe('race courses', () => {
     expect(s.checked().countdown).toBe(45);
     s.setInfo({ countdown: undefined });
     expect('countdown' in s.course!).toBe(false);
+    s.setInfo({ traffic: 'light' });
+    expect(s.checked().traffic).toBe('light');
+    s.setInfo({ traffic: undefined });
+    expect('traffic' in s.course!).toBe(false);
     s.setKind(1, 'sector');
     expect(() => s.checked()).toThrow(/finish gate/);
   });
