@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "id": "mulholland-sprint",
   "name": "Mulholland sprint",
-  "description": "Along the ridge road, east to west, in light traffic.",
+  "description": "Along the ridge road, east to west, through the hairpins at the west end, in light traffic.",
   "world": "hollywood",
   "type": "race",
   "course": "mulholland-drive",
   "traffic": "light",
   "medals": {
-    "gold": 209.5,
-    "silver": 228.0,
-    "bronze": 254.5
+    "gold": 207.5,
+    "silver": 226.0,
+    "bronze": 252.0
   }
 }

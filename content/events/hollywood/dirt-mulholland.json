@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "dirt-mulholland",
+  "name": "Dirt Mulholland",
+  "description": "The unpaved stretch of Mulholland along the ridge; leaving the track is allowed, briefly.",
+  "world": "hollywood",
+  "type": "challenge",
+  "course": "dirt-mulholland",
+  "traffic": "off",
+  "medals": {
+    "gold": 52.0,
+    "silver": 56.5,
+    "bronze": 63.0
+  }
+}
