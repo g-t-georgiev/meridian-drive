@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 2,
+  "world": "hollywood",
+  "laps": 1,
+  "id": "dirt-mulholland",
+  "name": "Dirt Mulholland",
+  "kind": "sprint",
+  "start": {
+    "at": [1316.1, -1227.2],
+    "yaw": 0.1839
+  },
+  "gates": [
+    {
+      "at": [1295.4, -1138.4],
+      "heading": -2.3182,
+      "width": 12
+    },
+    {
+      "at": [1182.8, -1038.7],
+      "heading": -0.8272,
+      "width": 20,
+      "kind": "sector"
+    },
+    {
+      "at": [1095.4, -888.8],
+      "heading": -0.3655,
+      "width": 12
+    },
+    {
+      "at": [936, -815.5],
+      "heading": -0.9808,
+      "width": 12
+    }
+  ],
+  "route": ["w13329793:0"],
+  "offRoute": {
+    "seconds": 10,
+    "metres": 60
+  }
+}

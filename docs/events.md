@@ -56,14 +56,17 @@ A file that fails the checks (`parseEvent`) is skipped with a warning in the con
 
 | Event                           | Type        | Course                  | Length             | Traffic | Gold   | Silver | Bronze |
 | ------------------------------- | ----------- | ----------------------- | ------------------ | ------- | ------ | ------ | ------ |
-| Mulholland sprint               | race        | `mulholland-drive`      | 3.0 km             | light   | 3:29.5 | 3:48.0 | 4:14.5 |
+| Runyon Canyon climb             | challenge   | `runyon-canyon`         | 1.1 km             | off     | 1:27.5 | 1:35.0 | 1:46.0 |
+| Dirt Mulholland                 | challenge   | `dirt-mulholland`       | 0.75 km            | off     | 52.0   | 56.5   | 1:03.0 |
+| Mulholland sprint               | race        | `mulholland-drive`      | 3.4 km             | light   | 3:27.5 | 3:46.0 | 4:12.0 |
 | Hollywood Boulevard time attack | time-attack | `boulevard-time-attack` | 2.5 km             | normal  | 1:10.0 | 1:16.0 | 1:25.0 |
 | Hollywood block circuit         | circuit     | `hollywood-block`       | 3.1 km lap, 2 laps | off     | 3:49.0 | 4:09.0 | 4:38.0 |
 | Hollywood Hills dirt sprint     | challenge   | `hills-dirt`            | 0.46 km            | off     | 40.0   | 43.5   | 48.5   |
 
 **How the courses were laid out.** Each course follows a route on the road graph, made as the editor makes one: picked roads joined by the shortest way (`extendRoute`), then gates set along it by `autoGates`. A few were then adjusted:
 
-- **Mulholland Drive** finishes before the hairpin at its west end, and its finish is a checkpoint.
+- **Mulholland Drive** runs to the end of its route, through the hairpins at the west end. Until the hill roads were levelled across (see [editor.md](editor.md), Earthworks), the cars slid off there, so it used to finish before them.
+- **Runyon Canyon** and **Dirt Mulholland** are dirt tracks with no traffic; like the dirt sprint, they allow 10 s or 60 m off the track before a reset.
 - **Hollywood Boulevard** has a countdown of 69 s and three bonus gates (+6 s each) on its every other sector.
 - **The dirt sprint** allows 10 s or 60 m off its track before a reset.
 
@@ -73,7 +76,9 @@ A file that fails the checks (`parseEvent`) is skipped with a warning in the con
 - **The bot time:** its fastest clean run, with no resets.
 - **Margins:** gold is that time +3 %, silver +12 %, bronze +25 %, each rounded to half a second.
 - **The bot runs** (seconds):
-  - Mulholland: 203.47
+  - Mulholland: 201.57 (the whole route; 203.47 for the shorter one before)
+  - Runyon Canyon: 84.99
+  - Dirt Mulholland: 50.4
   - Boulevard: 68.01
   - Block: 222.38 for 2 laps
   - Dirt: 38.93

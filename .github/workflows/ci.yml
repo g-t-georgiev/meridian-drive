@@ -142,7 +142,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download world-hollywood-v2 --pattern hollywood.tar.gz --dir "$RUNNER_TEMP"
+          gh release download world-hollywood-v3 --pattern hollywood.tar.gz --dir "$RUNNER_TEMP"
           mkdir -p data/world
           tar -xzf "$RUNNER_TEMP/hollywood.tar.gz" -C data/world
           test -f data/world/hollywood/manifest.json
