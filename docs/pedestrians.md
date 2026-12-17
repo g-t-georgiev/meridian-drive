@@ -16,63 +16,83 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
 
 ## Backlog
 
-- **Pedestrians as physics and hit targets.** They aren't in the physics yet, so a car that reaches one goes through it. The design is decided; see [Reacting to cars: the plan](#reacting-to-cars-the-plan) below.
+- **Pedestrians as physics and hit targets.** They aren't in the physics yet, so a car that reaches one goes through it. The design is decided and planned in layers: see [Reacting to cars: the plan](#reacting-to-cars-the-plan) below.
 - **Walking footpaths.** Footways and paths from the map data, not only the sidewalks along roads.
 - **Cars obeying the walk signals.** Today cars stop only for a pedestrian already on a crossing.
 - **Pedestrians in races.** They are off in races now, because they steer the race's traffic and an attempt must replay exactly. They can join races once the traffic model runs in the Rust core.
 
 ## Reacting to cars: the plan
 
-Georgi decided how pedestrians and cars should meet. It is the agreed plan and will be built after the traffic core moves to Rust, as `feat/pedestrian-reactions`. If it is large, it will be split into two PRs: (A) dodging, hits and getting up; (B) the crowd's reactions and voice barks. Ideally the pedestrians' decisions go in the same Rust crate, so they are deterministic too.
+This is the plan Georgi agreed for how pedestrians and cars meet. It is built in layers, each its own PR, tested and playable before the next one starts. Work starts after the traffic core moves to Rust. Ideally the pedestrians' decisions live in the same Rust crate, so they are deterministic too.
 
-- **Perception.** Each pedestrian has traits, seeded per pedestrian:
+### Architecture
+
+- **A layered behaviour per pedestrian**, chosen by utility AI. Each layer only adds states and their scores; it doesn't change the layers below.
+- **A shared blackboard** holds the threats each pedestrian sees and the events of the street ("pedestrian hit at X by car Y", "car stopped", "horn"). Later layers subscribe to those events rather than changing earlier code.
+- **Determinism.** Every choice comes from seeds, so it can work in races and replays later.
+- **AI level of detail.** Only pedestrians near fast cars run the full model.
+- **A sandbox scene.** Each layer ships with tests and with `?pedlab`, a scene where its scenarios can be set off on purpose.
+
+### L1: perception and threat
+
+- **Traits.** Each pedestrian has seeded traits:
   - a reaction time of 0.2 to 1.2 s;
   - attentiveness, including being distracted on a phone;
-  - agility, by age and build.
-
-  They notice a car by sight (a view cone) and by sound (its speed, its horn).
-
+  - agility, by age and build;
+  - temperament (used by L4).
+- **Noticing a car.** They see it inside a view cone and hear it by its speed and its horn.
 - **Threat.** The time to collision is weighed against the reaction time. A scare factor comes from the car's approach speed and the time to collision.
-- **Responses.** Each response is picked by weight, from the scare factor, the agility and some randomness:
+- **Debug overlay.** It shows view cones, the threats noticed, the time to collision and the scare.
+
+### L2: evasion
+
+- **Responses.** Each response is weighted by the scare, the agility and some randomness:
   - freeze for a moment;
   - step back;
   - sidestep;
   - run clear;
   - jump, dive or throw themselves away.
+- **Direction.** Away from the car's path and toward free space, not into walls or other cars.
+- **Variety.** Several animation variants and randomized timing, so no two dodges look the same.
 
-  They move away from the car's path, toward free space (not into walls or other cars). Several animation variants and randomized timing keep any two responses from looking the same.
+### L3: contact, knock-down and getting up
 
 - **Outcomes.**
   - With enough time: a clean dodge.
   - With a dodge started too late: a glancing hit.
   - With no time: a hit.
-- **Hits.**
-  - A procedural knock-down: a simple articulated body or blended fall poses. No ragdoll library at first.
-  - A slide or tumble from the impulse.
-  - Getting up shaken afterwards is still Georgi's call.
-  - No gore and no blood.
-- **After a hit.** The pedestrian is knocked down, then gets up. How long they stay down and how they get up vary every time, and the hit's severity (its impulse) sets the time on the ground.
+- **Knock-down.** It is procedural: a simple articulated body or blended fall poses, with no ragdoll library at first. The pedestrian slides or tumbles from the impulse. There is no gore and no blood.
+- **Getting up.** The hit's severity (its impulse) sets how long they stay on the ground. The timing and the way they get up vary.
   - If the car is still close, they get up fast and run or walk away quickly, afraid of being hit again.
-  - If the car is at a safe distance, they get up calmly: they shake the dust off, rub an arm or limp, depending on how bad the hit was.
-- **Bystanders.**
-  - If the car stays close or keeps moving, most pedestrians nearby scatter.
-  - If the car stops, the bystanders react in different ways:
-    - some come to help the victim: they kneel and help them up;
-    - some come at the car angrily: they yell, gesture and bang on it (a hit on the hood or a window, as a small impulse with a sound);
-    - others film or watch.
-  - The mix is weighted by each pedestrian's temperament (a seeded trait) and some randomness, with several variants of each, so nothing repeats.
-- **Voice barks.** A data-driven voice bank in `content/audio`:
+  - If the car is at a safe distance, they get up calmly: they shake off the dust, rub an arm or limp, depending on how bad the hit was.
+
+### L4: bystanders
+
+- **The car stays close or keeps moving.** Most pedestrians nearby scatter.
+- **The car stops.** Bystanders react in different ways:
+  - some come to help the victim: they kneel and help them up;
+  - some come at the car angrily: they yell, gesture and bang on it (a hit on the hood or a window, as a small impulse with a sound);
+  - others film or watch.
+- **Variety.** The mix is weighted by each pedestrian's temperament and some randomness, with several variants of each, so nothing repeats.
+
+### L5: voice barks
+
+- **The voice bank** is data-driven, in `content/audio`.
   - Categories: scream, startled, angry ("Get out of here!", "What are you doing?!"), concerned or helping, relieved.
-  - Voices: several voices, of different genders and ages, varied in pitch and timing.
-  - Playback: placed in 3D, with cooldowns so they don't spam.
-  - Sources: recorded or generated speech with a clear licence (CC0, or our own), listed in `DATA_SOURCES.md`. No copyrighted lines.
-  - Language: mild only, no slurs.
-- **Tests** for the state changes: down, getting up, fleeing, helping, confronting, watching.
-- **Determinism.** Everything comes from seeds, so it can work in races and replays later.
-- **Level of detail.** Only pedestrians near fast cars run the full model.
-- **Tests.**
-  - The time to collision and the choice of response.
-  - The same outcomes every time for scripted approaches.
+  - Several voices, of different genders and ages, varied in pitch and timing.
+- **Playback.** Barks are placed in 3D, with cooldowns so they don't spam.
+- **Sources.** Recorded or generated speech with a clear licence (CC0, or our own), listed in `DATA_SOURCES.md`. No copyrighted lines, and mild language only (no slurs).
+
+### L6: polish and variation
+
+- More animation variants.
+- Tuning from play-tests.
+
+### Tests, for every layer
+
+- the state changes;
+- the time to collision and the choice of response;
+- the same outcomes every time for scripted approaches.
 
 ## Where things are
 
