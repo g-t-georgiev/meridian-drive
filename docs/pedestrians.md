@@ -34,13 +34,28 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
   - **On the path.** It goes at most 3.5 m off its path. Any further distance is run along the path, in the direction closer to its escape direction. Afterwards it walks back onto its path.
   - **Determinism.** Each evasion is seeded by the world's seed, the pedestrian, the car and how many times that pedestrian has evaded. The same seed and driving play out the same.
   - **In `?pedlab`** the label shows each pedestrian's state (freezing, stepping, sidestepping, running, jumping, diving, down).
+- **Contact** (L3, built; `crates/traffic-core/src/contact.rs`). A moving car (over 1.5 m/s) that touches a pedestrian knocks it. The car counts as a box of its length and width, and the pedestrian as a circle of 0.3 m. Only the end the car drives towards, or its side, does it; a reversing car knocks with its back.
+  - **Outcome.** The severity is the impact speed over 15 m/s, capped at 1. A front hit counts in full. A corner (the outer quarter of the front) counts 0.6, and the side 0.3; both are glancing.
+    - Under 0.2 it only staggers: pushed aside and along, keeping its feet.
+    - Otherwise it is knocked down. It is thrown along the car's way, more to the side when glancing. A fast front hit throws it up over the bonnet; otherwise it barely leaves the ground.
+    - It tumbles head over heels and spins while it flies. Landing takes 40% of its speed, then it slides to a stop at 7 m/s² and comes to rest face down or on its back.
+  - **Down.** It stays down for 0.8 s plus up to about 8 s more, by the severity and less for the agile. While it is thrown, down or getting up, it is an obstacle for traffic, which stops for it.
+  - **Getting up.** How it gets up depends on where the car is then.
+    - With the car within 15 m, it scrambles up (0.5 to 2 s) and runs away from the car for 2.5 to 4.5 s.
+    - Otherwise it gets up slowly (1.2 to 5 s, longer after a worse hit). Then, by severity:
+      - a light hit: it shakes the dust off or rubs an arm;
+      - a medium one: also a limp;
+      - a bad one: mostly a limp of 5 to 37 s, at under half its pace.
+  - **The car.** Each knock pushes back on the car that did it, if it is in the physics (the player's, and physical traffic cars). The push is an impulse of the pedestrian's 75 kg times its throw speed, at bumper height. A 70 km/h hit slows the car by about 3 km/h. Pedestrians aren't rigid bodies in the physics: the impulse is how they push back.
+  - **Seeded** like the rest: the knock and the get-up come from the world's seed, the pedestrian, the car and its count of evasions and knocks.
+  - **The figure.** It tumbles and lies by leaning the whole figure (no animation clips yet). Shaking off is a quick wide sway, rubbing an arm a slight stoop, and limping a dip and a lurch to one side.
 - **Spawning.** Pedestrians appear on sidewalks around you (out of sight once started) and are dropped when far away.
 - **Level of detail.** Beyond 80 m they are stepped every 4th tick, with that tick's time. Only those within the tier's draw distance are drawn.
 - **Drawing.** One low-poly figure (legs, torso and arms, head and hands), repainted per look (six), so all of them draw as 3 instanced batches. A bob and a sway as they walk.
 
 ## Backlog
 
-- **Pedestrians as physics and hit targets.** They aren't in the physics yet, so a car that reaches one goes through it. The design is decided and planned in layers: see [Reacting to cars: the plan](#reacting-to-cars-the-plan) below.
+- **Pedestrians as rigid bodies.** A car knocks them down and they push back on it (Contact above), but they aren't bodies in the physics: they don't block a car, and cars pass through one lying down. The rest of the plan is in layers: see [Reacting to cars: the plan](#reacting-to-cars-the-plan) below.
 - **Walking footpaths.** Footways and paths from the map data, not only the sidewalks along roads.
 - **Cars obeying the walk signals.** Today cars stop only for a pedestrian already on a crossing.
 - **Pedestrians in races.** They are off in races now, because they steer the race's traffic and an attempt must replay exactly. They can join races once the traffic model runs in the Rust core.
@@ -83,6 +98,7 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
 
 ### L3: contact, knock-down and getting up
 
+- **Built** (see Contact above). The knock-down is procedural, a tumbling and leaning figure, not yet an articulated body.
 - **Outcomes.**
   - With enough time: a clean dodge.
   - With a dodge started too late: a glancing hit.
@@ -128,6 +144,7 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
 | `packages/traffic/src/crowd.ts`         | Pedestrians: walking, crossing, reacting      |
 | `crates/traffic-core/src/perception.rs` | Perception: traits, noticing, threat (L1)     |
 | `crates/traffic-core/src/evasion.rs`    | Evasion: choosing a move and its way (L2)     |
+| `crates/traffic-core/src/contact.rs`    | Contact: knocks, throws and getting up (L3)   |
 | `packages/traffic/src/perception.ts`    | The game's view of perception and evasion     |
 | `apps/game/src/traffic/pedestrians.ts`  | Pedestrian entities, the figure, the systems  |
 | `apps/game/src/traffic/ped-debug.ts`    | The `?pedlab` perception overlay              |

@@ -406,6 +406,20 @@ impl Simulation {
         }
     }
 
+    /// Gives a car an impulse (N·s, world axes) at a world point: a body it ran into that isn't
+    /// in the physics pushing back (a pedestrian it knocked down).
+    pub fn apply_car_impulse(&mut self, id: CarId, impulse: [f32; 3], point: [f32; 3]) {
+        let Some(car) = self.cars.get(id as usize).and_then(Option::as_ref) else {
+            return;
+        };
+        let body = &mut self.world.bodies[car.body];
+        body.apply_impulse_at_point(
+            Vector::new(impulse[0], impulse[1], impulse[2]),
+            Vector::new(point[0], point[1], point[2]),
+            true,
+        );
+    }
+
     /// Puts a car at `position` facing `yaw`, standing still with its wheels stopped (a race
     /// resets a car that left the course to its last gate). Its gear, assists and input stay.
     pub fn place_car(&mut self, id: CarId, position: [f32; 3], yaw: f32) {
@@ -556,6 +570,23 @@ mod tests {
         let s = sim.chassis(car).unwrap();
         assert!(s.position.z > 50.0 && s.position.x.abs() < 3.0, "went off line: {:?}", s.position);
         assert!(sim.vehicle(car).unwrap().drivetrain.gear >= 3);
+    }
+
+    #[test]
+    fn an_impulse_against_a_moving_car_slows_it_a_little() {
+        let (mut sim, car) = sim_with_car();
+        for _ in 0..TICK_RATE {
+            sim.step();
+        }
+        sim.set_car_speed(car, 15.0);
+        sim.step();
+        let before = sim.chassis(car).unwrap().linvel.z;
+        let p = sim.chassis(car).unwrap().position;
+        // A pedestrian thrown ahead at 12 m/s: 75 kg x 12 m/s back on the car, at its front.
+        sim.apply_car_impulse(car, [0.0, 0.0, -900.0], [p.x, p.y + 0.3, p.z + 2.0]);
+        sim.step();
+        let after = sim.chassis(car).unwrap().linvel.z;
+        assert!(before - after > 0.3 && before - after < 1.5, "{before} -> {after}");
     }
 
     #[test]

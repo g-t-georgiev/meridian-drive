@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vite-plus/test';
 import { mat4 } from '@meridian/render';
 import { scareColour, threatLine, toScreen, traitsLine } from '../src/traffic/ped-debug.ts';
-import { figureRotation } from '../src/traffic/pedestrians.ts';
+import { figureRotation, gaitPose } from '../src/traffic/pedestrians.ts';
 
 describe('the pedestrians’ perception overlay', () => {
   test('scare runs green to red', () => {
@@ -60,5 +60,29 @@ describe('a pedestrian figure’s pose', () => {
     const q = figureRotation(qy, qw, 1, 0);
     rotate(q, [0, 1, 0]).forEach((v, k) => expect(v).toBeCloseTo([1, 0, 0][k], 9));
     rotate(q, [0, 0, 1]).forEach((v, k) => expect(v).toBeCloseTo([0, -1, 0][k], 9));
+  });
+});
+
+describe('a pedestrian figure’s gait', () => {
+  const over = (gait: Parameters<typeof gaitPose>[0]) =>
+    Array.from({ length: 64 }, (_, k) => gaitPose(gait, (k / 64) * 2 * Math.PI));
+
+  test('walking bobs evenly; limping dips and lurches to one side; shaking sways fast and wide', () => {
+    const walk = over('walk');
+    const limp = over('limp');
+    const shake = over('shake');
+    // Walking: the same either side.
+    const side = (p: { sway: number }[]) => [Math.max(...p.map((q) => q.sway)), -Math.min(...p.map((q) => q.sway))];
+    const [l, r] = side(walk);
+    expect(l).toBeCloseTo(r, 9);
+    // Limping: a dip below the walk's lowest, and more to one side than the other.
+    expect(Math.min(...limp.map((p) => p.bob))).toBeLessThan(0);
+    const [ll, lr] = side(limp);
+    expect(ll).toBeGreaterThan(2 * lr);
+    // Shaking: wider than walking, standing (no bob).
+    expect(side(shake)[0]).toBeGreaterThan(2 * l);
+    expect(shake.every((p) => p.bob === 0)).toBe(true);
+    // Rubbing an arm: bent over a little.
+    expect(over('rub')[0].lean).toBeGreaterThan(0.1);
   });
 });

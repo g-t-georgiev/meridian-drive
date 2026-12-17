@@ -7,8 +7,8 @@ use wasm_bindgen::prelude::*;
 mod perception;
 mod traffic;
 pub use perception::{
-    EVASION_FIELDS, PERCEIVE_CAR_FIELDS, PERCEIVE_PED_FIELDS, PERCEIVE_THREAT_FIELDS, PERCEIVE_THREATS, Perceiver,
-    TRAITS_FIELDS,
+    EVASION_FIELDS, GET_UP_FIELDS, KNOCK_FIELDS, PERCEIVE_CAR_FIELDS, PERCEIVE_PED_FIELDS, PERCEIVE_THREAT_FIELDS,
+    PERCEIVE_THREATS, Perceiver, TRAITS_FIELDS,
 };
 pub use traffic::{TRAFFIC_CAR_FIELDS, TRAFFIC_OBSTACLE_FIELDS, TrafficSim, traffic_reference_hash};
 
@@ -145,6 +145,13 @@ impl Physics {
     /// Sets the car moving at `speed` m/s along its heading, its wheels rolling with it.
     pub fn set_car_speed(&mut self, car: CarId, speed: f32) {
         self.sim.set_car_speed(car, speed);
+    }
+
+    /// An impulse on a car (N·s, world axes) at a world point: a pedestrian it knocked down
+    /// pushing back.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_car_impulse(&mut self, car: CarId, ix: f32, iy: f32, iz: f32, px: f32, py: f32, pz: f32) {
+        self.sim.apply_car_impulse(car, [ix, iy, iz], [px, py, pz]);
     }
 
     /// Puts the car at (x, y, z) facing `yaw`, standing still.

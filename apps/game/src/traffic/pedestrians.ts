@@ -27,12 +27,14 @@ import {
   type Quat,
   type Renderer,
 } from '@meridian/render';
-import { Crowd, LOOKS, Perception, SidewalkGraph, type Pedestrian, type Vehicle } from '@meridian/traffic';
+import { Crowd, LOOKS, PED_MASS, Perception, SidewalkGraph, type Pedestrian, type Vehicle } from '@meridian/traffic';
 import { MeshBuilder, type V3 } from '@meridian/world-render';
 import type { RoadNetwork } from '@meridian/world-import/browser';
 import {
+  CarBody,
   CarTelemetry,
   Figure,
+  type Gait,
   PedestrianId,
   PedestrianService,
   PhysicsService,
@@ -216,7 +218,16 @@ export class PedestrianDirector {
         inProbes: false,
         materials: this.look.paints[(ped.look % LOOKS) % this.look.paints.length],
       };
-      world.add(e, Figure, { asset: this.look.asset, item, stride: 0, lift: 0, lean: 0, shown: false, fresh: true });
+      world.add(e, Figure, {
+        asset: this.look.asset,
+        item,
+        stride: 0,
+        lift: 0,
+        lean: 0,
+        gait: 'walk',
+        shown: false,
+        fresh: true,
+      });
     }
     return e;
   }
@@ -263,6 +274,8 @@ export class PedestrianDirector {
     figure.stride = ped.stride;
     figure.lift = ped.lift;
     figure.lean = ped.lean;
+    figure.gait =
+      ped.state === 'shaking' ? 'shake' : ped.state === 'rubbing' ? 'rub' : ped.state === 'limping' ? 'limp' : 'walk';
     const show = !player || Math.hypot(p.x - player.x, p.z - player.z) < this.drawRadius;
     if (show !== figure.shown) {
       if (show) scene.add(figure.item);
@@ -286,7 +299,8 @@ function playerVehicle(world: World): Vehicle | undefined {
   const p = world.store(Pose);
   const speed = world.get(e, CarTelemetry)?.state[10] ?? 0;
   const heading = headingOf([p.qx[i], p.qy[i], p.qz[i], p.qw[i]]);
-  return { id: PLAYER_VEHICLE, x: p.x[i], z: p.z[i], heading, speed: Math.abs(speed) };
+  // Signed: reversing, it knocks with its back.
+  return { id: PLAYER_VEHICLE, x: p.x[i], z: p.z[i], heading, speed, halfLength: 2.3, halfWidth: 0.95 };
 }
 
 /**
@@ -322,10 +336,47 @@ export class PedestrianSystem extends System {
       for (const car of traffic.traffic.cars) {
         const p = traffic.traffic.position(car);
         const horn = this.horns.has(car.id);
-        this.vehicles.push({ id: car.id, x: p.x, z: p.z, heading: Math.atan2(p.dx, p.dz), speed: car.v, horn });
+        const heading = Math.atan2(p.dx, p.dz);
+        const size = { halfLength: car.length / 2, halfWidth: 0.95 };
+        this.vehicles.push({ id: car.id, x: p.x, z: p.z, heading, speed: car.v, horn, ...size });
       }
     }
-    director.tick(world, services.get(PhysicsService), scene, dt, this.vehicles);
+    const physics = services.get(PhysicsService);
+    director.tick(world, physics, scene, dt, this.vehicles);
+    // Each knock pushes back on the car that did it (if it is in the physics).
+    for (const hit of director.crowd.hits) {
+      const car = hit.car === PLAYER_VEHICLE ? undefined : traffic?.traffic.cars.find((c) => c.id === hit.car);
+      const player = hit.car === PLAYER_VEHICLE;
+      const e = player ? world.query([PlayerControlled, CarBody]).entities[0] : car && traffic?.entityOf(car);
+      if (e === undefined || !world.has(e, CarBody)) continue;
+      const body = world.store(CarBody).id[indexOf(e)];
+      const g = physics.ground_height(hit.x, hit.z);
+      const y = (Number.isFinite(g) ? g : 0) + 0.7;
+      const [ix, iz] = [-PED_MASS * hit.vx, -PED_MASS * hit.vz];
+      physics.apply_car_impulse(body, ix, 0, iz, hit.x, y, hit.z);
+    }
+  }
+}
+
+/**
+ * How a standing figure moves with its gait and its stride phase: a bob (metres), a sway
+ * (radians of roll) and a lean (quarter turns forward).
+ * - **walk**: an even bob and a little sway;
+ * - **shake**: shaking the dust off, a quick wide sway, no bob;
+ * - **rub**: bent a little over an arm, a small rocking;
+ * - **limp**: a dip on one step, and a lurch to that side.
+ */
+export function gaitPose(gait: Gait, stride: number): { bob: number; sway: number; lean: number } {
+  const s = Math.sin(stride);
+  switch (gait) {
+    case 'shake':
+      return { bob: 0, sway: Math.sin(stride * 2.5) * 0.12, lean: 0.05 };
+    case 'rub':
+      return { bob: 0, sway: s * 0.03, lean: 0.14 };
+    case 'limp':
+      return { bob: Math.abs(s) * 0.05 - (s > 0 ? s * 0.06 : 0), sway: s > 0 ? s * 0.1 : s * 0.03, lean: 0.04 };
+    default:
+      return { bob: Math.abs(s) * 0.05, sway: s * 0.04, lean: 0 };
   }
 }
 
@@ -356,19 +407,19 @@ export class PedestrianRenderSystem extends System {
       const lerp = (a: number, b: number) => a + (b - a) * alpha;
       // A bob and a sway while upright; none in a jump or on the ground.
       const upright = figure.lift === 0 && figure.lean === 0 ? 1 : 0;
-      const bob = Math.abs(Math.sin(figure.stride)) * 0.05 * upright;
-      const sway = Math.sin(figure.stride) * 0.04 * upright;
+      const { bob, sway, lean } = gaitPose(figure.gait, figure.stride);
+      const [fBob, fSway] = [bob * upright, sway * upright];
       // Shortest way between the two headings.
       let [qy, qw] = [pose.qy[i], pose.qw[i]];
       if (qy * pose.pqy[i] + qw * pose.pqw[i] < 0) [qy, qw] = [-qy, -qw];
       const [ry, rw] = [lerp(pose.pqy[i], qy), lerp(pose.pqw[i], qw)];
       const n = Math.hypot(ry, rw) || 1;
-      const rot = figureRotation(ry / n, rw / n, figure.lean, sway);
+      const rot = figureRotation(ry / n, rw / n, figure.lean + lean * upright, fSway);
       // Lying, the body's thickness off the ground.
-      const lift = figure.lift + figure.lean * 0.15;
+      const lift = figure.lift + 0.15 * Math.abs(Math.sin((figure.lean * Math.PI) / 2));
       fromTRS(
         this.root,
-        [lerp(pose.px[i], pose.x[i]), lerp(pose.py[i], pose.y[i]) + bob + lift, lerp(pose.pz[i], pose.z[i])],
+        [lerp(pose.px[i], pose.x[i]), lerp(pose.py[i], pose.y[i]) + fBob + lift, lerp(pose.pz[i], pose.z[i])],
         rot,
         [1, 1, 1],
       );

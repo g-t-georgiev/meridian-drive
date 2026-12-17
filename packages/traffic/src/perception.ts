@@ -1,16 +1,20 @@
 /**
- * Pedestrians' perception of cars and their evasion: layers 1 and 2 of their behaviour
- * (docs/pedestrians.md), run in the Rust core (crates/traffic-core/src/perception.rs and
- * evasion.rs, in the physics WASM module) so they are the same in every browser.
+ * Pedestrians' perception of cars, their evasion and being knocked down: layers 1 to 3 of their
+ * behaviour (docs/pedestrians.md), run in the Rust core (crates/traffic-core/src/perception.rs,
+ * evasion.rs and contact.rs, in the physics WASM module) so they are the same in every
+ * browser.
  *
  * - **Perception.** Each pedestrian has seeded traits; it sees cars in its view cone and hears
  *   them by their speed and horn, reacts after its reaction time, and weighs each car's time to
  *   collision into a scare.
  * - **Evasion.** A pedestrian free to move whose top threat scares it enough picks a move:
  *   freeze, step back, sidestep, run, jump or dive, which way, and how (`Evasion`).
+ * - **Contact.** A moving car touching a pedestrian staggers it, or knocks it down and throws
+ *   it (`Knock`); `getUp` says how it gets up once its time down is over.
  */
 import {
   EVASION_FIELDS,
+  KNOCK_FIELDS,
   PERCEIVE_CAR_FIELDS,
   PERCEIVE_PED_FIELDS,
   PERCEIVE_THREAT_FIELDS,
@@ -61,6 +65,8 @@ export interface PerceivingPed {
   facing: number;
   /** Free to start an evasion (not in one already). */
   free?: boolean;
+  /** Knocked down already: no evasion, and no car knocks it again. */
+  down?: boolean;
   /** The way it would rather go when it evades (a unit vector), if any: away from the road. */
   hintX?: number;
   hintZ?: number;
@@ -89,10 +95,45 @@ export interface Evasion {
   lift: number;
 }
 
-/** What a pedestrian perceives in a step, and the evasion it starts (if any). */
+/** A pedestrian's mass, kg (crates/traffic-core/src/contact.rs): a knock pushes back on the car by it. */
+export const PED_MASS = 75;
+
+/** How a car touching a pedestrian leaves it. */
+export const OUTCOMES = ['stagger', 'glancing', 'hit'] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
+/** A car touching a pedestrian, and what it does to it. */
+export interface Knock {
+  outcome: Outcome;
+  car: number;
+  /** 0 .. 1. */
+  severity: number;
+  /** How it is thrown, m/s. */
+  vx: number;
+  vy: number;
+  vz: number;
+  /** Spin about the vertical and tumble head over heels, rad/s. */
+  spin: number;
+  tumble: number;
+  /** Seconds it stays down once at rest (0 for a stagger). */
+  down: number;
+}
+
+/** How a pedestrian gets up: and then flees, shakes the dust off, rubs an arm, or limps. */
+export const RECOVERIES = ['flee', 'shake-off', 'rub-arm', 'limp'] as const;
+export type Recovery = (typeof RECOVERIES)[number];
+export interface GetUp {
+  recovery: Recovery;
+  /** Seconds to get up, and of what it does after. */
+  rise: number;
+  after: number;
+}
+
+/** What a pedestrian perceives in a step, and the evasion it starts or the knock it takes. */
 export interface Perceived {
   threats: Threat[];
   evasion?: Evasion;
+  knock?: Knock;
 }
 
 /** A car as pedestrians perceive it. */
@@ -103,6 +144,9 @@ export interface PerceivedCar {
   heading: number;
   speed: number;
   horn?: boolean;
+  /** Half its length and width, metres (a usual car's when not given). */
+  halfLength?: number;
+  halfWidth?: number;
 }
 
 export class Perception {
@@ -136,16 +180,22 @@ export class Perception {
     if (this.pedBuf.length !== peds.length * PERCEIVE_PED_FIELDS)
       this.pedBuf = new Float64Array(peds.length * PERCEIVE_PED_FIELDS);
     peds.forEach((p, k) =>
-      this.pedBuf.set([p.id, p.x, p.z, p.facing, p.free ? 1 : 0, p.hintX ?? 0, p.hintZ ?? 0], k * PERCEIVE_PED_FIELDS),
+      this.pedBuf.set(
+        [p.id, p.x, p.z, p.facing, p.down ? 2 : p.free ? 0 : 1, p.hintX ?? 0, p.hintZ ?? 0],
+        k * PERCEIVE_PED_FIELDS,
+      ),
     );
     if (this.carBuf.length !== cars.length * PERCEIVE_CAR_FIELDS)
       this.carBuf = new Float64Array(cars.length * PERCEIVE_CAR_FIELDS);
     cars.forEach((c, k) =>
-      this.carBuf.set([c.id, c.x, c.z, c.heading, c.speed, c.horn ? 1 : 0], k * PERCEIVE_CAR_FIELDS),
+      this.carBuf.set(
+        [c.id, c.x, c.z, c.heading, c.speed, c.horn ? 1 : 0, c.halfLength ?? 0, c.halfWidth ?? 0],
+        k * PERCEIVE_CAR_FIELDS,
+      ),
     );
     const f = this.core.perceive(this.pedBuf, this.carBuf, dt);
     const out = new Map<number, Perceived>();
-    const stride = 2 + PERCEIVE_THREATS * PERCEIVE_THREAT_FIELDS + EVASION_FIELDS;
+    const stride = 2 + PERCEIVE_THREATS * PERCEIVE_THREAT_FIELDS + EVASION_FIELDS + KNOCK_FIELDS;
     for (let o = 0; o + stride <= f.length; o += stride) {
       const threats: Threat[] = [];
       for (let n = 0; n < f[o + 1]; n++) {
@@ -177,9 +227,30 @@ export class Perception {
               hold: f[e + 7],
               lift: f[e + 8],
             };
-      out.set(f[o], { threats, evasion });
+      const h = e + EVASION_FIELDS;
+      const knock: Knock | undefined =
+        f[h] < 0
+          ? undefined
+          : {
+              outcome: OUTCOMES[f[h]],
+              car: f[h + 1],
+              severity: f[h + 2],
+              vx: f[h + 3],
+              vy: f[h + 4],
+              vz: f[h + 5],
+              spin: f[h + 6],
+              tumble: f[h + 7],
+              down: f[h + 8],
+            };
+      out.set(f[o], { threats, evasion, knock });
     }
     return out;
+  }
+
+  /** How pedestrian `id`, knocked down with `severity`, gets up `carDistance` metres from the car. */
+  getUp(id: number, severity: number, carDistance: number): GetUp {
+    const f = this.core.get_up(id, severity, carDistance);
+    return { recovery: RECOVERIES[f[0]], rise: f[1], after: f[2] };
   }
 
   free(): void {
