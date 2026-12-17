@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "hills-dirt",
+  "name": "Hollywood Hills dirt sprint",
+  "description": "A loose fire road in the hills; leaving the track is allowed, briefly.",
+  "world": "hollywood",
+  "type": "challenge",
+  "course": "hills-dirt",
+  "traffic": "off",
+  "medals": {
+    "gold": 40.0,
+    "silver": 43.5,
+    "bronze": 48.5
+  }
+}

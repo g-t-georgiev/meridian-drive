@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "mulholland-sprint",
+  "name": "Mulholland sprint",
+  "description": "Along the ridge road, east to west, in light traffic.",
+  "world": "hollywood",
+  "type": "race",
+  "course": "mulholland-drive",
+  "traffic": "light",
+  "medals": {
+    "gold": 209.5,
+    "silver": 228.0,
+    "bronze": 254.5
+  }
+}

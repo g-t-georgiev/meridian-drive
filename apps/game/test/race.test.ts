@@ -16,7 +16,7 @@ import { RaceRun } from '../src/race/run.ts';
 import { courseTraffic, RACE_TRAFFIC, trafficLevel } from '../src/race/race-traffic.ts';
 import { courseTrafficSeed } from '../src/race/course.ts';
 import testCourse from '../../../content/races/test/hill-sprint.json' with { type: 'json' };
-import mulholland from '../../../content/races/hollywood/mulholland-sprint.json' with { type: 'json' };
+import mulholland from '../../../content/races/hollywood/mulholland-drive.json' with { type: 'json' };
 import boulevard from '../../../content/races/hollywood/boulevard-sprint.json' with { type: 'json' };
 
 const straight = (kind: 'sprint' | 'circuit' = 'sprint', laps = 1): Course =>
