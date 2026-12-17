@@ -66,6 +66,8 @@ Handles are shape controls, not graph nodes: moving or adding one never splits t
 - **Deck.** Where the road is more than 4 m above the original ground, it becomes a deck on pillars and the ground under it is left alone. The fill rises to the deck's ends and rounds off there like an abutment. Decks shorter than 8 m stay embankment, and decks with less than 12 m between them join into one.
 - **Per-road choice.** The selected road's panel offers **Ground**: _auto_ (the default, as above), _embankment only_ or _bridge (deck all along)_. It is saved as the road's `curve.mode` in the edits file. The panel also shows where the deck runs.
 
+**Roads on the ground are level across.** Every other road (not a bridge, tunnel or raised layer) keeps the ground's heights along it, but not across it: the world build gives it a profile of the ground's height under its centreline, averaged over 6 m either way (less near its ends, so the roads at a junction all meet at the ground's height there), and levels the ground across it out to 4.5 m past its edges, with the same side slopes beyond. Before, a road on a hillside took the slope of the ground across its width (on Hollywood's hill roads 20–35°) and cars slid off it. Built with `levelRoads: false`, the importer keeps the old draped roads.
+
 The viewport previews the earthworks at once, shaped over the ground as it is loaded. A road that was already shaped and is edited again shows its new shape over its old one until **Rebuild**, which shapes it from the original ground. The graph keeps that original ground for graded roads (`ground`), so deck spans are worked out the same way before and after a rebuild. Roads tagged as bridges or tunnels in OSM keep their own rules.
 
 ## Race courses
