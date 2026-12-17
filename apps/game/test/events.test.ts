@@ -145,7 +145,12 @@ describe('events', () => {
         const course = parseCourse(read(`races/${world}/${e.course}.json`));
         expect(course.world).toBe(world);
         if (world !== 'test') expect(course.route?.length).toBeGreaterThan(0);
-        if (e.type === 'circuit') expect(course.kind).toBe('circuit');
+        if (e.type === 'circuit') {
+          expect(course.kind).toBe('circuit');
+          // Circuits are raced without traffic, the event and its course alike.
+          expect(e.traffic ?? 'off').toBe('off');
+          expect(course.traffic ?? 'off').toBe('off');
+        }
         // A countdown course leaves time for a bronze run (with every bonus gate taken).
         if (course.countdown !== undefined) {
           const bonus = course.gates.reduce((t, g) => t + (g.bonus ?? 0), 0);

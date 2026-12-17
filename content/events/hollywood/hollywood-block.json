@@ -6,7 +6,7 @@
   "world": "hollywood",
   "type": "circuit",
   "course": "hollywood-block",
-  "traffic": "light",
+  "traffic": "off",
   "medals": {
     "gold": 229.0,
     "silver": 249.0,
