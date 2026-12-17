@@ -209,3 +209,52 @@ fn tile_meshes_sit_on_the_terrain_and_unload_with_their_tile() {
     assert_eq!(sim.remove_tile_meshes(TileKey::new(0, 0)), 0);
     assert!(sim.ground_height(10.0, 100.0).is_none());
 }
+
+#[test]
+fn wheels_take_the_land_cover_surface_of_the_cell_under_them() {
+    let flat = |_: f32, _: f32| 0.0;
+    let mut sim = Simulation::new();
+    let mut src = Analytic { height: flat, fetched: 0 };
+    sim.stream_terrain(&TerrainRings::default(), &[[100.0, 120.0]], &mut src);
+    // Tile (0, 0): sand where z < 128, forest floor beyond (rows run along z).
+    let (sand, forest) = (Surface::Sand as u8, Surface::ForestFloor as u8);
+    sim.set_terrain_surfaces(TileKey::new(0, 0), 2, &[sand, sand, forest, forest]).unwrap();
+    assert!(sim.set_terrain_surfaces(TileKey::new(0, 0), 2, &[sand]).is_err());
+    let spec = CarSpec::from_json(SAMPLE_CAR).unwrap();
+    let on_sand = sim.spawn_car(spec.clone(), [100.0, 0.7, 60.0], 0.0);
+    let in_forest = sim.spawn_car(spec.clone(), [100.0, 0.7, 200.0], 0.0);
+    // Next door, a tile without a grid keeps the tile's own surface.
+    let next_door = sim.spawn_car(spec, [300.0, 0.7, 60.0], 0.0);
+    let settle = |sim: &mut Simulation| {
+        for _ in 0..120 {
+            for car in [on_sand, in_forest, next_door] {
+                sim.set_input(car, DriverInput { brake: 1.0, ..Default::default() });
+            }
+            sim.step();
+        }
+    };
+    let surfaces = |sim: &Simulation, car| -> Vec<Surface> {
+        sim.vehicle(car)
+            .unwrap()
+            .wheels
+            .iter()
+            .map(|w| {
+                assert!(w.in_contact);
+                Surface::from_id(w.surface)
+            })
+            .collect()
+    };
+    settle(&mut sim);
+    assert_eq!(surfaces(&sim, on_sand), vec![Surface::Sand; 4]);
+    assert_eq!(surfaces(&sim, in_forest), vec![Surface::ForestFloor; 4]);
+    assert_eq!(surfaces(&sim, next_door), vec![Surface::Asphalt; 4]);
+    // A level-of-detail swap keeps the grid; removing it gives the tile's own surface back.
+    let tile = src.tile(TileKey::new(0, 0)).unwrap();
+    let coarse: Vec<f32> = (0..17 * 17).map(|k| tile.heights[(k / 17) * 4 * HEIGHT_RES + (k % 17) * 4]).collect();
+    sim.insert_terrain_tile(TileKey::new(0, 0), Lod::Coarse, &coarse, 17, Surface::Asphalt).unwrap();
+    settle(&mut sim);
+    assert_eq!(surfaces(&sim, on_sand), vec![Surface::Sand; 4]);
+    assert!(sim.remove_terrain_surfaces(TileKey::new(0, 0)));
+    settle(&mut sim);
+    assert_eq!(surfaces(&sim, on_sand), vec![Surface::Asphalt; 4]);
+}

@@ -65,11 +65,16 @@ export class RoadPath {
   /** Surface height per point and column. */
   readonly heights: number[][] = [];
 
+  /**
+   * `bank` (radians, positive raises the left edge) tilts the surface across where the road is
+   * at its own heights (`deck` 1), and blends out with `deck` where it is draped.
+   */
   constructor(
     points: V3[],
     halfWidth: number,
     ground: (x: number, z: number) => number,
     deck: (x: number, z: number) => number = () => 0,
+    bank: (x: number, z: number) => number = () => 0,
   ) {
     this.halfWidth = halfWidth;
     const n = Math.max(1, Math.ceil((2 * halfWidth) / MAX_COLUMN));
@@ -94,11 +99,12 @@ export class RoadPath {
       // Left of travel along (dx, dz) is (dz, -dx) with x east and z south.
       this.left.push([dz / len, -dx / len]);
       const w = Math.min(1, Math.max(0, deck(c[k][0], c[k][2])));
+      const tilt = Math.tan(bank(c[k][0], c[k][2]));
       this.heights.push(
         this.columns.map((lat) => {
           const [x, z] = this.offset(k, lat);
           const g = ground(x, z);
-          return g + (Math.max(c[k][1], g) - g) * w + ROAD_LIFT;
+          return g + (Math.max(c[k][1] + tilt * lat, g) - g) * w + ROAD_LIFT;
         }),
       );
     }
@@ -265,7 +271,8 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
     const elevated = isElevated(e);
     // A graded road is at its own heights all along (the ground was shaped to it).
     const deck = e.graded ? () => 1 : elevated ? (x: number, z: number) => deckWeight(network, e, x, z) : undefined;
-    const path = new RoadPath(points, roadWidth(e) / 2, ground, deck);
+    const bank = e.bank ? (x: number, z: number) => network.bankAt(e.id, x, z) : undefined;
+    const path = new RoadPath(points, roadWidth(e) / 2, ground, deck, bank);
     const cols = path.columns;
     for (let c = 0; c + 1 < cols.length; c++) {
       const left: V3[] = [];

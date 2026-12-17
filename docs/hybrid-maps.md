@@ -62,11 +62,26 @@ Edited and added roads are stored as control points, not as dense polylines: the
 
 - `plan`: shape handles from the start junction to the end junction. The ends snap to the junctions; the handles between are not graph nodes (splitting a road or adding a junction is its own edit). The centreline is a centripetal Catmull-Rom curve through every handle: smooth, no loops or cusps. The build samples it every 2 m or less.
 - `profile`: `[s, height]` points. Heights between them follow a monotone cubic, which never overshoots a crest or dips below a valley it was given. The ends meet their junctions' ground unless the profile sets them. Without a profile the road follows the ground, or a bridge's straight grade.
-- `banking`: `[s, radians]` points, linear between them; positive raises the left edge. Written to the graph as `bank` per point.
+- `banking`: `[s, radians]` points, linear between them; positive raises the left edge. Written to the graph as `bank` per point. Where the road is at its own heights (it has a `profile`), the surface tilts across by `tan(bank)` per metre from the centre, its collider with it, and the ground shaped to it follows that cross slope out to the shoulder. A draped road (no profile) stays on the ground.
 
 The build warns (manifest `overlay.warnings`) when an edited profile is steeper than its class allows: 6 % motorway and trunk, 8 % primary and secondary, 12 % tertiary and residential, 15 % service, 20 % track. A smooth profile is steepest between its points, so it can exceed the grade its points suggest. The game's clearance rule still applies to every bridge deck, edited or not.
 
 Unedited OSM roads keep exactly the geometry they had: an empty overlay builds the same world as none.
+
+## Ground surfaces
+
+What the tyres feel off the road comes from the land cover, per 8 m cell of each tile (`terrainSurfaces` in packages/world-render):
+
+| Land cover                               | Surface      | Grip | Rolling resistance |
+| ---------------------------------------- | ------------ | ---- | ------------------ |
+| none, grass, meadow, park, sports, mixed | grass        | 0.50 | 0.050              |
+| none, slope steeper than 0.8 (39°)       | dirt         | 0.60 | 0.035              |
+| cropfield, cornfield                     | dirt         | 0.60 | 0.035              |
+| desert                                   | sand         | 0.45 | 0.120              |
+| forest                                   | forest floor | 0.55 | 0.060              |
+| parking, plaza, urban                    | concrete     | 0.95 | 0.012              |
+
+Grip is relative to dry asphalt. The game hands each tile's grid to the physics with its heightfield (`set_terrain_surfaces`); a wheel on the heightfield takes the surface of the cell under its contact, through level-of-detail swaps. Roads, decks and walls keep their own colliders and surfaces. Water is grass for now (nothing drives into it yet).
 
 ## Road runs
 

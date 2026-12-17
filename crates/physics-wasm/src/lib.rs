@@ -87,6 +87,17 @@ impl Physics {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// Gives terrain tile (tx, tz) a ground surface per cell: `cells` is `res` x `res`
+    /// surface ids, row-major from the tile's -x, -z corner (the land cover). It outlives
+    /// level-of-detail swaps; `remove_terrain_surfaces` drops it.
+    pub fn set_terrain_surfaces(&mut self, tx: i32, tz: i32, res: usize, cells: &[u8]) -> Result<(), JsError> {
+        self.sim.set_terrain_surfaces(TileKey::new(tx, tz), res, cells).map_err(|e| JsError::new(&e))
+    }
+
+    pub fn remove_terrain_surfaces(&mut self, tx: i32, tz: i32) -> bool {
+        self.sim.remove_terrain_surfaces(TileKey::new(tx, tz))
+    }
+
     pub fn remove_tile_meshes(&mut self, tx: i32, tz: i32) -> usize {
         self.sim.remove_tile_meshes(TileKey::new(tx, tz))
     }

@@ -215,7 +215,13 @@ export function importWorld(doc: OsmDocument, opts: ImportOptions): ImportResult
       const offsets = pts.map((p) => p.y - original(p));
       const decks = deckSpans(s, offsets, curve.mode).map(([a, b]): [number, number] => [r2(a), r2(b)]);
       graded.set(e.id, { decks, ground: offsets.map((d, i) => r2(pts[i].y - d)) });
-      shaped.push({ points: pts.map((p) => [p.x, p.y, p.z]), halfWidth: roadWidth(e) / 2, decks });
+      const bank = edgeBanking.get(e.id);
+      shaped.push({
+        points: pts.map((p) => [p.x, p.y, p.z]),
+        halfWidth: roadWidth(e) / 2,
+        decks,
+        ...(bank ? { bank } : {}),
+      });
     }
     for (const piece of splitByTiles(pts, lerp)) {
       tile(piece.tx, piece.tz).roads.push({ edge: e.id, points: piece.points.map(p3) });
