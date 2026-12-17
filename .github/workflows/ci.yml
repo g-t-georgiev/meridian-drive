@@ -163,3 +163,5 @@ jobs:
           name: sandbox-render
           path: apps/sandbox/test-output/
           if-no-files-found: ignore
+          # Screenshots are only for debugging a failed smoke run; keep them briefly.
+          retention-days: 2
