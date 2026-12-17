@@ -58,7 +58,7 @@ Physics (Rust and WASM) and the renderer smoke test:
 
 ```
 cargo test
-cargo run --release -p physics-core --example reference > target/native-reference.txt
+cargo run --release -p physics-core --example physics-reference > target/native-reference.txt
 bun run --filter @meridian/physics build:wasm
 bun run --filter @meridian/physics test:wasm
 bun run --filter @meridian/sandbox build
