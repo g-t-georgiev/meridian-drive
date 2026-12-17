@@ -3,9 +3,21 @@
  * one being edited, and its edits with undo and redo. Gates are placed on roads: a new or
  * moved gate takes the road's direction there (pointing on from the gate before it) and a
  * width that spans the road with room to spare. The start pose faces the first gate along
- * its road.
+ * its road. A course can also keep its route (the roads it follows, picked one road at a time
+ * with the shortest way between picks) and have its gates laid out along it (`autoGates`).
  */
-import { COURSE_SCHEMA_VERSION, parseCourse, type Course, type Gate } from '@meridian/world-import/browser';
+import {
+  autoGates,
+  COURSE_SCHEMA_VERSION,
+  extendRoute,
+  parseCourse,
+  RoutePath,
+  type AutoGateOptions,
+  type Course,
+  type Gate,
+  type GateKind,
+  type RouteRoads,
+} from '@meridian/world-import/browser';
 
 type P2 = [number, number];
 
@@ -16,6 +28,10 @@ export type RoadAt = (x: number, z: number) => { dir: P2; width: number } | unde
 export const GATE_MARGIN = 3;
 /** Gate width away from any road, metres. */
 export const DEFAULT_GATE_WIDTH = 24;
+/** A narrow gate's width (cone pairs, slalom poles), metres. */
+export const NARROW_GATE_WIDTH = 6;
+/** A new bonus gate's seconds. */
+export const DEFAULT_BONUS = 5;
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
@@ -35,10 +51,12 @@ export class CourseStore {
   private listeners: (() => void)[] = [];
   readonly world: string;
   private readonly roadAt: RoadAt;
+  private readonly roads: () => RouteRoads | undefined;
 
-  constructor(world: string, courses: Course[], roadAt: RoadAt) {
+  constructor(world: string, courses: Course[], roadAt: RoadAt, roads: () => RouteRoads | undefined = () => undefined) {
     this.world = world;
     this.roadAt = roadAt;
+    this.roads = roads;
     this.courses = courses.filter((c) => c.world === world);
   }
 
@@ -200,11 +218,96 @@ export class CourseStore {
     });
   }
 
-  /** Sets the course's name, kind and laps. */
-  setInfo(info: Partial<Pick<Course, 'name' | 'kind' | 'laps'>>): boolean {
+  /** Sets the course's name, kind, laps and countdown (`countdown: undefined` takes it away). */
+  setInfo(info: Partial<Pick<Course, 'name' | 'kind' | 'laps' | 'countdown'>>): boolean {
     return this.edit((c) => {
       Object.assign(c, info);
       if (c.kind === 'sprint') c.laps = 1;
+      if ('countdown' in info && info.countdown === undefined) delete c.countdown;
+    });
+  }
+
+  /**
+   * Makes gate `i` a gate of `kind`, with what that kind needs: bonus seconds, the side of a
+   * slalom pole, a narrow width for a pole or a cone pair.
+   */
+  setKind(i: number, kind: GateKind): boolean {
+    if (!this.course?.gates[i]) return false;
+    return this.edit((c) => {
+      const g = c.gates[i];
+      const was = g.kind ?? 'checkpoint';
+      delete g.bonus;
+      delete g.side;
+      if (kind === 'checkpoint') delete g.kind;
+      else g.kind = kind;
+      if (kind === 'bonus') g.bonus = DEFAULT_BONUS;
+      if (kind === 'slalom') g.side = 'left';
+      const narrow = (k: GateKind) => k === 'slalom' || k === 'pair';
+      if (narrow(kind) && !narrow(was)) g.width = NARROW_GATE_WIDTH;
+      else if (!narrow(kind) && narrow(was)) {
+        const road = this.roadAt(g.at[0], g.at[1]);
+        g.width = road ? Math.ceil(road.width + 2 * GATE_MARGIN) : DEFAULT_GATE_WIDTH;
+      }
+    });
+  }
+
+  /** Sets a bonus gate's seconds or a slalom gate's side. */
+  setGate(i: number, patch: Partial<Pick<Gate, 'bonus' | 'side'>>): boolean {
+    if (!this.course?.gates[i]) return false;
+    return this.edit((c) => Object.assign(c.gates[i], patch));
+  }
+
+  /** The course's route as one path (for drawing it), if it has one. */
+  routePath(): RoutePath | undefined {
+    const roads = this.roads();
+    const route = this.course?.route;
+    return roads && route?.length ? new RoutePath(roads, route) : undefined;
+  }
+
+  /**
+   * Adds road `id` to the route: straight on when it joins the route's end, otherwise by the
+   * shortest way there. False when it can't be reached.
+   */
+  addToRoute(id: string): boolean {
+    const roads = this.roads();
+    if (!roads || !this.course) return false;
+    const before = this.course.route ?? [];
+    const route = extendRoute(roads, before, id);
+    if (route.length === before.length) return false;
+    return this.edit((c) => {
+      c.route = route;
+    });
+  }
+
+  /** Takes the last pick off the route (the road, or the way to it). */
+  undoRouteStep(): boolean {
+    const route = this.course?.route;
+    if (!route?.length) return false;
+    return this.edit((c) => {
+      c.route = route.slice(0, -1);
+      if (!c.route.length) delete c.route;
+    });
+  }
+
+  clearRoute(): boolean {
+    if (!this.course?.route) return false;
+    return this.edit((c) => {
+      delete c.route;
+    });
+  }
+
+  /** Lays the course's start and gates out along its route (replacing its gates). */
+  autoGates(options: AutoGateOptions = {}): boolean {
+    const roads = this.roads();
+    const route = this.course?.route;
+    if (!roads || !route?.length) return false;
+    const laid = autoGates(roads, route, options);
+    return this.edit((c) => {
+      c.kind = laid.kind;
+      if (laid.kind === 'sprint') c.laps = 1;
+      c.start = laid.start;
+      c.gates = laid.gates;
+      this.selected = undefined;
     });
   }
 

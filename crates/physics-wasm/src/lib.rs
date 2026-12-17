@@ -139,6 +139,11 @@ impl Physics {
         self.sim.set_car_speed(car, speed);
     }
 
+    /// Puts the car at (x, y, z) facing `yaw`, standing still.
+    pub fn place_car(&mut self, car: CarId, x: f32, y: f32, z: f32, yaw: f32) {
+        self.sim.place_car(car, [x, y, z], yaw);
+    }
+
     pub fn remove_car(&mut self, car: CarId) {
         self.sim.remove_car(car);
     }

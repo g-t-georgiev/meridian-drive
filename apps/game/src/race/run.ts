@@ -13,7 +13,7 @@
 import type { DriverInput } from '../input.ts';
 import type { Course } from './course.ts';
 import { encodeInput, GhostRecorder, INPUT_BYTES, type Ghost } from './ghost.ts';
-import { Race, type RaceEvent } from './race.ts';
+import { Race, type RaceEvent, type RaceRoute } from './race.ts';
 
 /** What the car is held with while the lights count down. */
 const HOLD: DriverInput = { throttle: 0, brake: 1, steer: 0, handbrake: 1, shift: 0 };
@@ -30,9 +30,9 @@ export class RaceRun {
   readonly replay?: Ghost;
   private replayAssist = 0;
 
-  constructor(course: Course, tickRate: number, car: string, best?: Ghost, replay?: Ghost) {
+  constructor(course: Course, tickRate: number, car: string, best?: Ghost, replay?: Ghost, route?: RaceRoute) {
     this.best = best?.course === course.id && best.car === car ? best : undefined;
-    this.race = new Race(course, tickRate, this.best?.splits);
+    this.race = new Race(course, tickRate, this.best?.splits, route);
     this.car = car;
     this.replay = replay;
   }
@@ -91,9 +91,9 @@ export class RaceRun {
     return events;
   }
 
-  /** Whether the finished run beats the best one. */
+  /** Whether the finished run beats the best one (a run that ran out of time never does). */
   get improved(): boolean {
-    return !!this.ghost && (!this.best || this.ghost.ticks < this.best.ticks);
+    return !!this.ghost && !this.race.timedOut && (!this.best || this.ghost.ticks < this.best.ticks);
   }
 }
 

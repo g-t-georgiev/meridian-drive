@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "hill-sprint",
   "name": "Test hill sprint",
   "world": "test",
@@ -10,5 +10,6 @@
     { "at": [0, 100], "heading": 0, "width": 20 },
     { "at": [0, 220], "heading": 0, "width": 20 },
     { "at": [0, 340], "heading": 0, "width": 20 }
-  ]
+  ],
+  "route": ["synthetic:0"]
 }

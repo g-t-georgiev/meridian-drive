@@ -19,7 +19,13 @@ export interface RaceReadout {
   best?: string;
   /** This frame's split deltas (seconds; negative = ahead of the best). */
   splits: number[];
-  result?: { time: string; best?: string; improved: boolean; delta?: string };
+  /** A countdown race: the time left on the clock. */
+  clock?: string;
+  /** Driving against the route. */
+  wrongWay?: boolean;
+  /** This frame's one-off notices: time added at a bonus gate, a reset to the last gate. */
+  notices: string[];
+  result?: { time: string; best?: string; improved: boolean; delta?: string; timedOut?: boolean };
   /** Keys, and the courses there are. */
   hint: string;
 }
@@ -42,6 +48,7 @@ export function raceReadout(
       time: '',
       gates: '',
       splits: [],
+      notices: [],
       hint: director.courses.length ? `R race: ${director.courses[0].name}` : '',
     };
   }
@@ -49,8 +56,25 @@ export function raceReadout(
     .filter((e): e is RaceEvent & { split: NonNullable<RaceEvent['split']> } => e.kind === 'gate' && !!e.split)
     .flatMap((e) => (e.split.delta === undefined ? [] : [e.split.delta / (run?.race.tickRate ?? 120)]));
   if (!run) {
-    return { active: true, course: course.name, lights: '', time: 'getting ready…', gates: '', splits, hint };
+    return {
+      active: true,
+      course: course.name,
+      lights: '',
+      time: 'getting ready…',
+      gates: '',
+      splits,
+      notices: [],
+      hint,
+    };
   }
+  const notices = director.events.flatMap((e) => {
+    if (e.kind === 'reset') return ['Off the route: back to the last gate'];
+    if (e.kind === 'bonus' && e.split) {
+      const bonus = course.gates[e.split.gate].bonus ?? 0;
+      return [`+${bonus.toFixed(1)} s`];
+    }
+    return [];
+  });
   const race = run.race;
   const sinceGo = race.ticks - race.countdownTicks;
   const lights =
@@ -66,11 +90,15 @@ export function raceReadout(
     laps: course.kind === 'circuit' ? `lap ${Math.min(course.laps, race.laps.length + 1)}/${course.laps}` : undefined,
     best: run.best ? formatTime(run.best.ticks / run.best.tickRate) : undefined,
     splits,
+    clock: race.clockTicks !== undefined ? formatTime(race.clockTicks / race.tickRate) : undefined,
+    wrongWay: race.wrongWay || undefined,
+    notices,
     result: r && {
       time: formatTime(r.time),
       best: r.best !== undefined ? formatTime(r.best) : undefined,
       improved: r.improved,
-      delta: r.best !== undefined ? formatDelta(r.time - r.best) : undefined,
+      delta: r.best !== undefined && !r.timedOut ? formatDelta(r.time - r.best) : undefined,
+      timedOut: r.timedOut,
     },
     hint,
   };
@@ -93,6 +121,12 @@ const CSS = `
 .race .result .big { font: 700 34px/1.2 system-ui, sans-serif; }
 .race .result .pb { color: #4ade80; font-weight: 600; }
 .race .hint { font-size: 11px; opacity: .6; margin-top: 4px; }
+.race .clock { font: 700 22px/1.2 system-ui, sans-serif; color: #fbbf24; }
+.race .clock.low { color: #f87171; }
+.race .notice { font: 600 18px/1.3 system-ui, sans-serif; color: #fbbf24; opacity: 0; transition: opacity .3s; }
+.race .notice.show { opacity: 1; }
+.race .wrong { font: 800 34px/1.2 system-ui, sans-serif; color: #f87171; margin-top: 8vh; }
+.race .result .out { color: #f87171; font-weight: 600; }
 .race-hint { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); font-size: 12px; opacity: .7;
   pointer-events: none; text-shadow: 0 1px 3px #000a; }
 `;
@@ -107,7 +141,11 @@ export class RaceHudView implements RaceHudSink {
   private readonly lights: HTMLDivElement;
   private readonly result: HTMLDivElement;
   private readonly hint: HTMLDivElement;
+  private readonly clock: HTMLDivElement;
+  private readonly notice: HTMLDivElement;
+  private readonly wrong: HTMLDivElement;
   private splitUntil = 0;
+  private noticeUntil = 0;
   private readonly now: () => number;
 
   constructor(doc: Document, now = () => performance.now()) {
@@ -125,9 +163,13 @@ export class RaceHudView implements RaceHudSink {
     this.root = div('race', doc.body);
     this.name = div('name', this.root);
     this.time = div('time', this.root);
+    this.clock = div('clock', this.root);
     this.meta = div('meta', this.root);
     this.split = div('split', this.root);
+    this.notice = div('notice', this.root);
     this.hint = div('hint', this.root);
+    this.wrong = div('wrong', this.root);
+    this.wrong.textContent = 'WRONG WAY';
     this.lights = div('lights', this.root);
     this.result = div('result', this.root);
   }
@@ -153,23 +195,40 @@ export class RaceHudView implements RaceHudSink {
       this.split.className = `split show ${delta <= 0 ? 'ahead' : 'behind'}`;
       this.splitUntil = this.now() + 3000;
     } else if (this.now() > this.splitUntil) this.split.classList.remove('show');
+    this.clock.style.display = r.clock ? '' : 'none';
+    if (r.clock) {
+      this.clock.textContent = `⏱ ${r.clock}`;
+      this.clock.classList.toggle('low', parseFloat(r.clock) < 10 && !r.clock.includes(':'));
+    }
+    this.wrong.style.display = r.wrongWay ? '' : 'none';
+    if (r.notices.length) {
+      this.notice.textContent = r.notices[r.notices.length - 1];
+      this.notice.classList.add('show');
+      this.noticeUntil = this.now() + 2500;
+    } else if (this.now() > this.noticeUntil) this.notice.classList.remove('show');
     this.lights.textContent = r.lights;
     this.lights.className = `lights${r.lights === 'GO' ? ' go' : ''}`;
     this.lights.style.display = r.lights ? '' : 'none';
     this.result.style.display = r.result ? '' : 'none';
     if (r.result) {
-      const lines: [string, string][] = [
-        ['big', r.result.time],
-        [
-          r.result.improved ? 'pb' : '',
-          r.result.improved
-            ? r.result.best
-              ? `New personal best (${r.result.delta})`
-              : 'Personal best set'
-            : `Best ${r.result.best} (${r.result.delta})`,
-        ],
-        ['', 'R to race again'],
-      ];
+      const lines: [string, string][] = r.result.timedOut
+        ? [
+            ['big', 'Out of time'],
+            ['out', `${r.result.time} driven`],
+            ['', 'R to race again'],
+          ]
+        : [
+            ['big', r.result.time],
+            [
+              r.result.improved ? 'pb' : '',
+              r.result.improved
+                ? r.result.best
+                  ? `New personal best (${r.result.delta})`
+                  : 'Personal best set'
+                : `Best ${r.result.best} (${r.result.delta})`,
+            ],
+            ['', 'R to race again'],
+          ];
       this.result.replaceChildren(
         ...lines.map(([cls, text]) => {
           const d = document.createElement('div');
