@@ -42,7 +42,10 @@ The editor never loads the whole world. Each frame, `selectLod` (`packages/world
 | Select road (S)     | Click a road (picking is in 3D, so a bridge deck picks over what runs under it). Its edges light up; the side panel shows its class, lanes and bridge/layer, and the profile view below shows its height.                                                                                                   |
 | Reshape a road      | Its handles stand on the road as white markers on stems. Drag a **marker** to move the handle over the ground; drag its **stem** (or Shift+drag) to raise or lower the road there. Double-click the road to add a handle; right-click a handle to remove it. The ends stay on their junctions.              |
 | Height profile      | The profile view stays as a precise helper: click to add a height control point, drag one to move it, right-click to delete. The profile is a smooth monotone curve through the points, anchored to the road's ends. Stretches steeper than the road class allows are red, with the steepest grade.         |
-| Clearance           | Crossings with less than 5 m of headroom (after the build's clearance solver, live as you edit) show in 3D: the deck in red and an orange frame at the height it needs. The side panel lists them; click one to fly to it and select the deck.                                                              |
+| Whole run (R)       | **Edit the whole run** by the selected road: the road's run (its continuation through junctions: same class, straightest way on) lights up, and the profile view shows and edits one profile across all of it, saved as an `editRun`. **Edit this road alone** goes back.                                   |
+| Clearance           | Crossings with less than 5 m of headroom (after the build's clearance solver, live as you edit) show in 3D: the deck in red and an orange frame at the height it needs. The side panel lists them; click one to fly to it and select the deck. **Fix** lifts the deck's run to clear it (see below).        |
+| Split road (C)      | Click a road where it should be split: a junction goes there and the road becomes two (`splitRoad`). A marker shows the split until **Rebuild**, after which each half can be selected and edited.                                                                                                          |
+| Junction (J)        | Click where roads cross: every road within 4 m is split there and they meet at one new junction (`addJunction` with `on`). Shown as a marker until **Rebuild**.                                                                                                                                             |
 | Land cover (L)      | Click the corners of an area on the ground, double-click or Enter to finish; the outline is draped on the terrain and the area is painted in the tiles at once. Pick the cover (grass, meadow, cropfield, cornfield, desert, forest, mixed, urban, park, water…); **clear buildings** removes those inside. |
 | Add building (B)    | Click the corners of a footprint on the ground; the building stands on the terrain, with the height from the side panel.                                                                                                                                                                                    |
 | Delete building (X) | Click a building (in full detail): it is outlined in red under the cursor.                                                                                                                                                                                                                                  |
@@ -53,7 +56,9 @@ The editor never loads the whole world. Each frame, `selectLod` (`packages/world
 
 Edits show in the tiles before any rebuild: the tiles an edit touches are rebuilt with it applied (`edited-tile.ts`: edited roads take their new solved centrelines, cut to each tile the way the importer cuts them; removed or cleared buildings and areas drop out; new buildings and land cover go in), the old model staying on screen until the new one is ready.
 
-Handles are shape controls, not graph nodes: moving or adding one never splits the road or adds a junction. Splitting a road or adding a junction will be a separate, explicit operation.
+Handles are shape controls, not graph nodes: moving or adding one never splits the road or adds a junction. Splitting a road or adding a junction is its own tool (above), and the overlay report lists the ids they create.
+
+**Fixing a clash.** A freeway bridge in OSM is often a short way of its own, and the clearance rule keeps its ends on the approaches, so it can't rise enough. **Fix** selects the deck's whole run and gives it one profile ([hybrid-maps.md](hybrid-maps.md#road-runs)): raised to clear the crossing at the class's grade, with the approaches on embankments, and kept under any bridge that crosses over the run. Adjust it in the profile view like any other, or undo it.
 
 **Earthworks.** A road given its own heights stops following the ground. The ground is shaped to meet it, in the world build (`packages/world-import/src/earthworks.ts`), so the game drives on exactly what the editor shows:
 
@@ -71,7 +76,7 @@ The viewport previews the earthworks at once, shaped over the ground as it is lo
 - `src/edited-tile.ts`: a tile with the edits applied.
 - `src/picking.ts`: ray against the ground (marched over the loaded heights), roads (a grid of segments), buildings.
 - `src/gizmos.ts`: the 3D markers (selection, handles and stems, clashes, outlines) as one small model.
-- `src/session.ts`: the editor model apart from the DOM: selection, handles (2D and 3D), profile, the edited and solved road network.
+- `src/session.ts`: the editor model apart from the DOM: selection (a road or its run), handles (2D and 3D), profile, clash fixes, the edited and solved road network.
 - `src/edits.ts`: the edit list with undo/redo, and what the edits change before a rebuild.
 - `src/profile.ts`: the height profile view.
 - `vite.config.ts`: the dev server's local API (`/api/edits/<area>`, `/api/build/<area>`). It exists only in the dev server; a static build of the editor saves by download instead.
@@ -79,7 +84,7 @@ The viewport previews the earthworks at once, shaped over the ground as it is lo
 
 ## Backlog
 
-- **Multi-segment height profiles:** edit the height along a chain of roads at once (a ramp or a viaduct spans several OSM ways), with the profile view showing the chain and the control points shared at the joins.
+- ~~Multi-segment height profiles~~ (done: road runs, **Edit the whole run** and **Fix**).
 - ~~Road earthworks~~ (done; see Earthworks above). Was: a road raised or lowered off the ground stops floating. In the world build (so the game and the editor show the same thing), the terrain is filled into an embankment under it or cut away around it, with side slopes that blend into the ground over a few metres. Where the road is more than about 4 m above the original ground, it becomes a deck on supports instead, with a smooth hand-over between the two. That is the default (`auto`); a per-road overlay setting `mode: auto | embankment | bridge` forces one or the other. Decided by Georgi on 16 December 2026 ("Auto: embankment, bridge when high"). This removes the known limitation above.
 - Fly mode (WASD at street level).
-- Splitting roads and adding junctions.
+- ~~Splitting roads and adding junctions~~ (done: **Split road** and **Junction**).

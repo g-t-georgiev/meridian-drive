@@ -111,8 +111,15 @@ export class EditStore {
     const landcover: { id: string; kind: string; outline: P2[]; clearBuildings: boolean; clearAreas: boolean }[] = [];
     const buildings: { id: string; outline: P2[]; height: number }[] = [];
     const curves = new Map<string, { edit: string; points: P2[]; handles: P2[] }>();
+    const junctions: P2[] = [];
     for (const e of this.edits) {
       switch (e.op) {
+        case 'splitRoad':
+          junctions.push(e.at);
+          break;
+        case 'addJunction':
+          junctions.push(e.pos);
+          break;
         case 'removeBuilding':
           removedBuildings.add(e.target);
           break;
@@ -162,6 +169,7 @@ export class EditStore {
       landcover,
       buildings,
       curves,
+      junctions,
       hidesBuilding: (id, outline) => removedBuildings.has(id) || clearedBy(outline, clearB),
       hidesArea: (id, outline) => removedAreas.has(id) || clearedBy(outline, clearA),
     };
@@ -176,6 +184,8 @@ export interface EditPreview {
   buildings: { id: string; outline: P2[]; height: number }[];
   /** Edited or added roads' sampled centrelines and handles, by road id. */
   curves: Map<string, { edit: string; points: P2[]; handles: P2[] }>;
+  /** Where the edits split roads or add junctions (they take effect at the next rebuild). */
+  junctions: P2[];
   /** Whether the edits remove this building or area (directly, or by land cover that clears it). */
   hidesBuilding(id: string, outline: readonly (readonly number[])[]): boolean;
   hidesArea(id: string, outline: readonly (readonly number[])[]): boolean;
