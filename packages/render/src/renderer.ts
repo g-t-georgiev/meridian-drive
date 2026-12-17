@@ -34,6 +34,7 @@ import {
   buildBatches,
   CULL_VIEWS,
   DRAW_LISTS,
+  frustumPlanes,
   INSTANCE_FLOATS,
   transformSphere,
 } from './culling.ts';
@@ -162,6 +163,12 @@ export class Renderer {
   cullViews: Mat4[] = [];
   /** Instance indices per batch, this frame. */
   batchInstances: number[][] = [];
+  /**
+   * Per culled view (camera, cascades), which batches have an instance that can be in it: the
+   * CPU's coarse pass before the GPU's. A batch none of whose instances can be seen in a view
+   * isn't drawn there at all (its indirect draw would draw nothing).
+   */
+  batchInView: Uint8Array[] = [];
   readonly shadows: ShadowMaps;
   readonly clustered: ClusteredLights;
   /** Point and spot lights for the next frame, in world space. */
@@ -669,6 +676,9 @@ export class Renderer {
           casters: batches.map((b) => b.instances.filter((i) => casts[i])),
         };
     this.culler.prepare(this.instanceData, count, inputs, new Uint32Array(capture), this.cullViews, all);
+    this.batchInView = this.cullViews.map((m, v) =>
+      batchesInView(frustumPlanes(m), this.spheres, batches, v > 0 ? casts : undefined),
+    );
   }
 
   /** GPU visible counts (summed over batches) of the last frame's views: camera, cascades. */
@@ -688,6 +698,7 @@ export class Renderer {
   private drawBatches(pass: GPURenderPassEncoder, view: number): void {
     this.batches.forEach(({ prim, captureCount }, b) => {
       if (view === CAPTURE_VIEW && !captureCount) return;
+      if (view !== CAPTURE_VIEW && this.gpuCulling && !this.batchInView[view]?.[b]) return;
       pass.setBindGroup(1, this.culler.drawGroup, [this.culler.batchOffset(view, b)]);
       pass.setBindGroup(2, prim.materialGroup);
       pass.setVertexBuffer(0, prim.position);
@@ -705,6 +716,7 @@ export class Renderer {
   private drawCasters(pass: GPURenderPassEncoder, cascade: number): void {
     const view = cascade + 1;
     this.batches.forEach(({ prim }, b) => {
+      if (this.gpuCulling && !this.batchInView[view]?.[b]) return;
       pass.setBindGroup(1, this.culler.drawGroup, [this.culler.batchOffset(view, b)]);
       pass.setVertexBuffer(0, prim.position);
       pass.setIndexBuffer(prim.index, prim.indexFormat);
@@ -801,4 +813,30 @@ export class Renderer {
     this.frameBuffer.destroy();
     this.culler.destroy();
   }
+}
+
+/**
+ * Per batch, 1 when one of its instances may be in the frustum (for a shadow cascade, one that
+ * casts a shadow). The test is the GPU cull's, with a little slack so a sphere the GPU's
+ * single-precision test keeps is never dropped here.
+ */
+export function batchesInView(
+  planes: readonly [number, number, number, number][],
+  spheres: readonly { center: Vec3; radius: number }[],
+  batches: readonly { instances: readonly number[] }[],
+  casts?: readonly boolean[],
+): Uint8Array {
+  const out = new Uint8Array(batches.length);
+  batches.forEach((b, k) => {
+    for (const i of b.instances) {
+      if (casts && !casts[i]) continue;
+      const { center, radius } = spheres[i];
+      const r = radius * 1.001 + 0.01;
+      if (planes.every((p) => p[0] * center[0] + p[1] * center[1] + p[2] * center[2] + p[3] >= -r)) {
+        out[k] = 1;
+        return;
+      }
+    }
+  });
+  return out;
 }
