@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  WORLD_RELEASE: world-hollywood-v1
+  WORLD_RELEASE: world-hollywood-v2
   WORLD_ASSET: hollywood.tar.gz
 
 jobs:
