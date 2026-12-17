@@ -117,8 +117,11 @@ export interface TrafficSimClass {
   new (edgesJson: string, seed: number, density: number, radius: number, spawnMin: number): TrafficSim;
 }
 
-/** Layout of `Perceiver.perceive`'s input: per pedestrian id, x, z, facing; per car id, x, z, heading, speed, horn. */
-export const PERCEIVE_PED_FIELDS = 4;
+/**
+ * Layout of `Perceiver.perceive`'s input: per pedestrian id, x, z, facing, free to evade (0 / 1)
+ * and the way it would rather evade (x, z); per car id, x, z, heading, speed, horn.
+ */
+export const PERCEIVE_PED_FIELDS = 7;
 export const PERCEIVE_CAR_FIELDS = 6;
 /**
  * Its output, per pedestrian: id, count, then `PERCEIVE_THREATS` slots of
@@ -127,8 +130,13 @@ export const PERCEIVE_CAR_FIELDS = 6;
  */
 export const PERCEIVE_THREATS = 3;
 export const PERCEIVE_THREAT_FIELDS = 9;
+/**
+ * Then an evasion: move (-1: none; 0 freeze, 1 step back, 2 sidestep, 3 run, 4 jump, 5 dive),
+ * car id, direction x, z, delay, speed, distance, hold, lift.
+ */
+export const EVASION_FIELDS = 9;
 
-/** Pedestrians' perception of cars (crates/traffic-core/src/perception.rs): see packages/traffic. */
+/** Pedestrians' perception of cars and evasion (crates/traffic-core/src/perception.rs, evasion.rs): see packages/traffic. */
 export interface Perceiver {
   /** Reaction, attentiveness, on phone (0 / 1), agility, temperament. */
   traits(id: number): Float64Array;

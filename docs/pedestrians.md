@@ -9,14 +9,31 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
   - Hollywood has 1,739 sidewalks.
 - **Walking** (`crowd.ts`). Each pedestrian walks at its own pace (1.1 to 1.6 m/s) and picks a way at each node: rarely straight back, a crossing less often than staying on its side.
 - **Crossing.** A pedestrian waits at the kerb until the signal shows walk (if there is one) and no vehicle within 45 m would reach the crossing within 5 s. While it is on a crossing, it is an obstacle for traffic, which stops for it (but doesn't swerve or honk at it).
-- **Reacting to cars.** A vehicle coming at it within 14 m, faster than 3 m/s, makes it step back from the road (up to 2.5 m); over 10 m/s it runs. The fright lasts 1.5 s, then it walks back onto its path.
-- **Perception** (L1 of [the plan](#reacting-to-cars-the-plan), built). Every pedestrian within 60 m of a moving or honking car works out each step what it has noticed of the cars, and the threat each poses. It runs in the Rust core (`crates/traffic-core/src/perception.rs`, in the physics WASM module), so it is the same in every browser. Nothing acts on it yet: the step-back above stays until L2.
+- **Reacting to cars.** In the game they perceive cars and evade them (below). Without the perception (the crowd model alone, in tests), a simpler rule applies: a vehicle coming at it within 14 m, faster than 3 m/s, makes it step back from the road (up to 2.5 m), and over 10 m/s it runs. The fright lasts 1.5 s, then it walks back onto its path.
+- **Perception** (L1 of [the plan](#reacting-to-cars-the-plan), built). Every pedestrian within 60 m of a moving or honking car works out each step what it has noticed of the cars, and the threat each poses. It runs in the Rust core (`crates/traffic-core/src/perception.rs`, in the physics WASM module), so it is the same in every browser.
   - **Traits**, seeded by the pedestrian's id: a reaction time of 0.2 to 1.2 s (slower when less agile), attentiveness, a phone (one in five: a 35° half-cone instead of 100°, a shorter reach, and a third less hearing), agility by age, and a temperament.
   - **Noticing.** Seen inside the view cone out to 70 m times its attentiveness. Heard within 2 m per m/s of the car's speed (at most 35 m), or 60 m for a horn. A car out of sight and earshot is remembered for 1.5 s.
   - **Reacting.** A car counts as reacted to once it has been noticed for the reaction time.
   - **Threat.** The time to collision assumes the car keeps its course and the pedestrian stands still: it is the time until the car's path is within 1.6 m. The margin is that time less the reaction time still to come (negative: too late). The scare (0 to 1) grows with the closing speed (most at 15 m/s) and with how soon (nothing beyond 4 s). A near miss, its path within 4.5 m, scares half as much at most. A horn adds 0.2.
   - **Cost.** 160 pedestrians among a few cars take under 0.1 ms per step.
   - **`?pedlab`** doubles the pedestrians and draws their perception over the game (`?peddebug` draws it alone): each view cone (drawn up to 10 m), a line to each car seen or heard, coloured green to red by scare, and labels with the traits and the top threat.
+- **Evasion** (L2, built; `crates/traffic-core/src/evasion.rs`). Once a pedestrian has reacted to a car that scares it (0.15 or more) and whose path comes at it or near it, it picks one move:
+  - **The moves.** Freeze, step back, sidestep, run, jump or dive. Each is scored by its preference, which depends on the scare, the pedestrian's agility and the time it has, times how well it clears the car's path in that time (squared). A random factor of 0.7 to 1.3 is applied, so pedestrians in the same spot don't all do the same.
+  - **Typical outcomes.**
+    - A slow car gets a step back or aside.
+    - A fast car some way off gets a run.
+    - With under a second left, the agile jump or dive and the slow mostly freeze.
+    - A move too short for the time left still starts, and the car may hit the pedestrian anyway. L3 handles the contact.
+  - **Each move's shape.**
+    - Speed and distance scale with agility.
+    - A short hesitation comes first, longer for the less agile.
+    - A jump lifts it 0.3 to 0.6 m, and it lands on its feet.
+    - A dive lifts it and lays it face down. It stays down for 0.5 to 2.8 s, then takes 0.6 s to get up.
+    - A freeze holds for 0.4 to 1.2 s.
+  - **The way it goes.** Out of the car's path, to the side it is already on. On a sidewalk it would rather go away from the road. It avoids the other side when another car's path in the next 3 s crosses the way there. Running and diving also take it a little away from the car.
+  - **On the path.** It goes at most 3.5 m off its path. Any further distance is run along the path, in the direction closer to its escape direction. Afterwards it walks back onto its path.
+  - **Determinism.** Each evasion is seeded by the world's seed, the pedestrian, the car and how many times that pedestrian has evaded. The same seed and driving play out the same.
+  - **In `?pedlab`** the label shows each pedestrian's state (freezing, stepping, sidestepping, running, jumping, diving, down).
 - **Spawning.** Pedestrians appear on sidewalks around you (out of sight once started) and are dropped when far away.
 - **Level of detail.** Beyond 80 m they are stepped every 4th tick, with that tick's time. Only those within the tier's draw distance are drawn.
 - **Drawing.** One low-poly figure (legs, torso and arms, head and hands), repainted per look (six), so all of them draw as 3 instanced batches. A bob and a sway as they walk.
@@ -62,6 +79,7 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
   - jump, dive or throw themselves away.
 - **Direction.** Away from the car's path and toward free space, not into walls or other cars.
 - **Variety.** Several animation variants and randomized timing, so no two dodges look the same.
+- **Built** (see Evasion above). The figure has no animation clips yet, so a dive is the whole figure tilting to lie face down. A jump is the figure lifted. Walls aren't known to the model, so for now the sidewalk's away-from-the-road side stands in for free space.
 
 ### L3: contact, knock-down and getting up
 
@@ -109,6 +127,7 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
 | `packages/traffic/src/sidewalks.ts`     | Sidewalk graph: sidewalks, corners, crossings |
 | `packages/traffic/src/crowd.ts`         | Pedestrians: walking, crossing, reacting      |
 | `crates/traffic-core/src/perception.rs` | Perception: traits, noticing, threat (L1)     |
-| `packages/traffic/src/perception.ts`    | The game's view of the perception             |
+| `crates/traffic-core/src/evasion.rs`    | Evasion: choosing a move and its way (L2)     |
+| `packages/traffic/src/perception.ts`    | The game's view of perception and evasion     |
 | `apps/game/src/traffic/pedestrians.ts`  | Pedestrian entities, the figure, the systems  |
 | `apps/game/src/traffic/ped-debug.ts`    | The `?pedlab` perception overlay              |

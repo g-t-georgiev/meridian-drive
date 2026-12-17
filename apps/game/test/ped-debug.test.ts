@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vite-plus/test';
 import { mat4 } from '@meridian/render';
 import { scareColour, threatLine, toScreen, traitsLine } from '../src/traffic/ped-debug.ts';
+import { figureRotation } from '../src/traffic/pedestrians.ts';
 
 describe('the pedestrians’ perception overlay', () => {
   test('scare runs green to red', () => {
@@ -36,5 +37,28 @@ describe('the pedestrians’ perception overlay', () => {
     expect(toScreen(m, 1, 1, 0, 200, 100)).toEqual([200, 0]);
     m[15] = -1;
     expect(toScreen(m, 0, 0, 0, 200, 100)).toBeUndefined();
+  });
+});
+
+describe('a pedestrian figure’s pose', () => {
+  /** Rotates a vector by a quaternion [x, y, z, w]. */
+  const rotate = ([x, y, z, w]: number[], [vx, vy, vz]: number[]) => {
+    const [tx, ty, tz] = [2 * (y * vz - z * vy), 2 * (z * vx - x * vz), 2 * (x * vy - y * vx)];
+    return [vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx)];
+  };
+  const yaw = (a: number) => [Math.sin(a / 2), Math.cos(a / 2)] as const;
+
+  test('upright, its up is up and it faces its heading', () => {
+    const [qy, qw] = yaw(Math.PI / 2);
+    const q = figureRotation(qy, qw, 0, 0);
+    rotate(q, [0, 1, 0]).forEach((v, k) => expect(v).toBeCloseTo([0, 1, 0][k], 9));
+    rotate(q, [0, 0, 1]).forEach((v, k) => expect(v).toBeCloseTo([1, 0, 0][k], 9));
+  });
+
+  test('lying after a dive, its head points the way it dived and its front faces the ground', () => {
+    const [qy, qw] = yaw(Math.PI / 2);
+    const q = figureRotation(qy, qw, 1, 0);
+    rotate(q, [0, 1, 0]).forEach((v, k) => expect(v).toBeCloseTo([1, 0, 0][k], 9));
+    rotate(q, [0, 0, 1]).forEach((v, k) => expect(v).toBeCloseTo([0, -1, 0][k], 9));
   });
 });

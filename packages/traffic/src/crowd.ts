@@ -16,14 +16,16 @@
  *   started), and are dropped beyond it. Beyond `nearRadius` they are stepped only every
  *   `FAR_EVERY` steps (with that step's time): far away nobody sees the difference.
  *
- * - **Perception** (layer 1 of their behaviour, `perception.ts`). With a `perception` set,
- *   each pedestrian within `PERCEIVE_RADIUS` of a moving or honking vehicle works out, every
- *   step, which vehicles it has noticed and the threat each poses (`threats`). It doesn't act
- *   on them yet: the evasion layer will.
+ * - **Perception and evasion** (layers 1 and 2 of their behaviour, `perception.ts`). With a
+ *   `perception` set, each pedestrian within `PERCEIVE_RADIUS` of a moving or honking vehicle
+ *   works out, every step, which vehicles it has noticed and the threat each poses
+ *   (`threats`), and one that is scared enough gets out of the way (`evasion`): it freezes,
+ *   steps back or aside, runs, jumps or dives, and gets up after a dive. Without one they react
+ *   the simple way above.
  *
  * Deterministic for a seed and the same focus and vehicles each step.
  */
-import type { Perception, PerceivingPed, PerceivedCar, Threat } from './perception.ts';
+import type { Evasion, Move, Perception, PerceivingPed, PerceivedCar, Threat } from './perception.ts';
 import { Rng } from './rng.ts';
 import type { SidewalkGraph, WalkPoint } from './sidewalks.ts';
 import type { Obstacle } from './traffic.ts';
@@ -62,7 +64,31 @@ const FRIGHT = 1.5;
 const FAR_EVERY = 4;
 const SPAWN_EVERY = 15;
 
-export type PedState = 'walking' | 'waiting' | 'stepping' | 'running';
+export type PedState =
+  | 'walking'
+  | 'waiting'
+  | 'stepping'
+  | 'running'
+  | 'freezing'
+  | 'sidestepping'
+  | 'jumping'
+  | 'diving'
+  /** On the ground after a dive, and getting up. */
+  | 'down';
+
+/** The state for each evasion move. */
+const MOVE_STATE: Record<Move, PedState> = {
+  freeze: 'freezing',
+  'step-back': 'stepping',
+  sidestep: 'sidestepping',
+  run: 'running',
+  jump: 'jumping',
+  dive: 'diving',
+};
+/** An evasion takes it at most this far off its path; further, it runs along the path. */
+export const EVADE_OFFSET = 3.5;
+/** Seconds to get up after a dive. */
+export const GET_UP = 0.6;
 
 export class Pedestrian {
   readonly id: number;
@@ -88,6 +114,12 @@ export class Pedestrian {
   stride = 0;
   /** The vehicles it has noticed, the most threatening first (empty when not perceiving). */
   threats: Threat[] = [];
+  /** The evasion under way, with seconds since it started and metres moved. */
+  evasion?: Evasion & { t: number; moved: number };
+  /** Height above the ground (a jump or a dive), metres. */
+  lift = 0;
+  /** 0 standing .. 1 lying (a dive). */
+  lean = 0;
 
   constructor(id: number, link: number, dir: 1 | -1, s: number, pace: number, look: number) {
     this.id = id;
@@ -148,7 +180,7 @@ export class Crowd {
         continue;
       }
       let step = dt;
-      if (d > this.nearRadius && ped.state !== 'running' && ped.state !== 'stepping') {
+      if (d > this.nearRadius && !ped.evasion && ped.state !== 'running' && ped.state !== 'stepping') {
         // Far away: every FAR_EVERY steps, with the time since.
         const owed = (this.far.get(ped.id) ?? 0) + dt;
         if ((this.tick + ped.id) % FAR_EVERY !== 0) {
@@ -177,13 +209,26 @@ export class Crowd {
     for (const ped of this.peds) {
       this.position(ped, p);
       const near = this.perceived.some((v) => Math.hypot(v.x - p.x, v.z - p.z) < PERCEIVE_RADIUS);
-      if (near) this.perceiving.push({ id: ped.id, x: p.x, z: p.z, facing: Math.atan2(p.dx, p.dz) });
-      else ped.threats = [];
+      if (!near) {
+        ped.threats = [];
+        continue;
+      }
+      // On a sidewalk it would rather go away from the road.
+      const link = this.graph.links[ped.link];
+      let [hintX, hintZ] = [0, 0];
+      if (link.kind === 'walk' && link.outward) {
+        const w = link.pointAt(ped.s, this.point);
+        [hintX, hintZ] = [-w.dz * link.outward, w.dx * link.outward];
+      }
+      const facing = Math.atan2(p.dx, p.dz);
+      this.perceiving.push({ id: ped.id, x: p.x, z: p.z, facing, free: !ped.evasion, hintX, hintZ });
     }
-    const threats = perception.perceive(this.perceiving, this.perceived, dt);
+    const perceived = perception.perceive(this.perceiving, this.perceived, dt);
     for (const ped of this.peds) {
-      const t = threats.get(ped.id);
-      if (t) ped.threats = t;
+      const r = perceived.get(ped.id);
+      if (!r) continue;
+      ped.threats = r.threats;
+      if (r.evasion && !ped.evasion) this.startEvasion(ped, r.evasion);
     }
   }
 
@@ -191,7 +236,8 @@ export class Crowd {
   position(ped: Pedestrian, out: WalkPoint = this.point): WalkPoint {
     this.graph.links[ped.link].pointAt(ped.s, out);
     if (ped.dir < 0) [out.dx, out.dz] = [-out.dx, -out.dz];
-    if (ped.state === 'running') [out.dx, out.dz] = [ped.awayX, ped.awayZ];
+    if (ped.evasion ? ped.evasion.move !== 'freeze' : ped.state === 'running')
+      [out.dx, out.dz] = [ped.awayX, ped.awayZ];
     out.x += ped.ox;
     out.z += ped.oz;
     return out;
@@ -240,7 +286,11 @@ export class Crowd {
   }
 
   private move(ped: Pedestrian, dt: number, vehicles: readonly Vehicle[]): void {
-    this.lookOut(ped, dt, vehicles);
+    if (ped.evasion) {
+      this.evade(ped, ped.evasion, dt);
+      return;
+    }
+    if (!this.perception) this.lookOut(ped, dt, vehicles);
     const link = this.graph.links[ped.link];
     if (ped.state === 'running' || ped.state === 'stepping') {
       // Moving away from the vehicle's path; on a crossing, running on to the far side.
@@ -311,6 +361,66 @@ export class Crowd {
       if (towards > 0.5 && (v.speed * towards > 0.5 ? d / (v.speed * towards) : Infinity) < CROSS_TIME) return false;
     }
     return true;
+  }
+
+  /** Starts an evasion (from the perception). */
+  private startEvasion(ped: Pedestrian, e: Evasion): void {
+    ped.evasion = { ...e, t: 0, moved: 0 };
+    ped.state = MOVE_STATE[e.move];
+    if (e.move !== 'freeze') [ped.awayX, ped.awayZ] = [e.dirX, e.dirZ];
+  }
+
+  /**
+   * An evasion's step: a hesitation, the move (off its path up to `EVADE_OFFSET`, then along
+   * it), then its hold (frozen, or down after a dive, then getting up).
+   */
+  private evade(ped: Pedestrian, e: NonNullable<Pedestrian['evasion']>, dt: number): void {
+    e.t += dt;
+    const moving = e.t > e.delay && e.moved < e.distance;
+    if (moving) {
+      let by = Math.min(e.speed * dt, e.distance - e.moved);
+      e.moved += by;
+      // Off its path first, as far as it may go.
+      const off = Math.hypot(ped.ox, ped.oz);
+      const [nx, nz] = [ped.ox + e.dirX * by, ped.oz + e.dirZ * by];
+      const room = Math.max(0, EVADE_OFFSET - off);
+      if (Math.hypot(nx, nz) <= EVADE_OFFSET || Math.hypot(nx, nz) < off) {
+        [ped.ox, ped.oz] = [nx, nz];
+        by = 0;
+      } else {
+        const step = Math.min(by, room);
+        ped.ox += e.dirX * step;
+        ped.oz += e.dirZ * step;
+        by -= step;
+      }
+      // The rest along its path, the way nearer its direction.
+      if (by > 0) {
+        const l = this.graph.links[ped.link];
+        const w = l.pointAt(ped.s, this.point);
+        const way = w.dx * e.dirX + w.dz * e.dirZ >= 0 ? 1 : -1;
+        ped.s = clamp(ped.s + way * by, 0, l.length);
+      }
+      ped.stride += e.speed * dt * 2.6;
+      const f = e.distance > 0 ? e.moved / e.distance : 1;
+      if (e.move === 'jump' || e.move === 'dive') ped.lift = e.lift * 4 * f * (1 - f);
+      if (e.move === 'dive') ped.lean = Math.min(1, f * 1.6);
+      return;
+    }
+    if (e.t <= e.delay) return;
+    ped.lift = 0;
+    // The hold: frozen, or on the ground (a dive), then getting up.
+    const held = e.t - e.delay - (e.speed > 0 ? e.distance / e.speed : 0);
+    if (e.move === 'dive') {
+      ped.state = 'down';
+      ped.lean = held < e.hold ? 1 : Math.max(0, 1 - (held - e.hold) / GET_UP);
+      if (held < e.hold + GET_UP) return;
+    } else if (e.move === 'freeze' && held < e.hold) return;
+    // Done: back to walking (waiting again just before a crossing).
+    ped.evasion = undefined;
+    ped.lean = 0;
+    const l = this.graph.links[ped.link];
+    const entry = ped.dir > 0 ? ped.s === 0 : ped.s === l.length;
+    ped.state = l.kind === 'crossing' && entry ? 'waiting' : 'walking';
   }
 
   /** A vehicle closing in: step back from its path, or run. */
