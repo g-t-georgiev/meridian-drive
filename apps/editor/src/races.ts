@@ -11,6 +11,7 @@ import {
   COURSE_SCHEMA_VERSION,
   extendRoute,
   parseCourse,
+  remapRoute,
   RoutePath,
   type AutoGateOptions,
   type Course,
@@ -331,6 +332,28 @@ export class CourseStore {
   checked(): Course {
     if (!this.course) throw new Error('no course open');
     return parseCourse(this.course);
+  }
+
+  /**
+   * Courses whose routes run over roads that have since been cut in two (`pieces`, from the
+   * world's split and junction edits): their routes are remapped to the pieces, in driving
+   * order, in the list and in the open course. Returns the courses changed, to be saved.
+   */
+  remapRoutes(pieces: ReadonlyMap<string, readonly [string, string]>): Course[] {
+    const roads = this.roads();
+    if (!roads || !pieces.size) return [];
+    const changed: Course[] = [];
+    this.courses = this.courses.map((c) => {
+      if (!c.route?.length) return c;
+      const route = remapRoute(roads, c.route, pieces, c.start.at);
+      if (route.join() === c.route.join()) return c;
+      const next = { ...c, route };
+      changed.push(next);
+      if (this.course?.id === c.id) this.course = { ...this.course, route };
+      return next;
+    });
+    if (changed.length) this.changed();
+    return changed;
   }
 
   /** Records a successful save: the list keeps the saved copy. */
