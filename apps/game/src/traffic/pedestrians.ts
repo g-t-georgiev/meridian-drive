@@ -17,12 +17,14 @@ import {
   fromTRS,
   loadGltf,
   mat4,
+  quatMultiply,
   worldMatrices,
   writeGlb,
   type DrawItem,
   type GltfAsset,
   type Material,
   type Model,
+  type Quat,
   type Renderer,
 } from '@meridian/render';
 import { Crowd, LOOKS, Perception, SidewalkGraph, type Pedestrian, type Vehicle } from '@meridian/traffic';
@@ -214,7 +216,7 @@ export class PedestrianDirector {
         inProbes: false,
         materials: this.look.paints[(ped.look % LOOKS) % this.look.paints.length],
       };
-      world.add(e, Figure, { asset: this.look.asset, item, stride: 0, shown: false, fresh: true });
+      world.add(e, Figure, { asset: this.look.asset, item, stride: 0, lift: 0, lean: 0, shown: false, fresh: true });
     }
     return e;
   }
@@ -259,6 +261,8 @@ export class PedestrianDirector {
     [pose.x[i], pose.y[i], pose.z[i], pose.qy[i], pose.qw[i]] = [p.x, y, p.z, qy, qw];
     if (!figure) return;
     figure.stride = ped.stride;
+    figure.lift = ped.lift;
+    figure.lean = ped.lean;
     const show = !player || Math.hypot(p.x - player.x, p.z - player.z) < this.drawRadius;
     if (show !== figure.shown) {
       if (show) scene.add(figure.item);
@@ -325,6 +329,17 @@ export class PedestrianSystem extends System {
   }
 }
 
+/**
+ * A figure's rotation: its heading (the yaw quaternion's y and w), then a lean forward about
+ * its own x (0 upright, 1 lying face down the way it faces), then a small roll (sway) about its
+ * own z.
+ */
+export function figureRotation(qy: number, qw: number, lean: number, sway: number): Quat {
+  const pitch = (lean * Math.PI) / 2;
+  const leaned = quatMultiply([0, qy, 0, qw], [Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)]);
+  return quatMultiply(leaned, [0, 0, Math.sin(sway / 2), Math.cos(sway / 2)]);
+}
+
 /** Poses each shown pedestrian's figure, with a little walk: a bob and a sway. */
 export class PedestrianRenderSystem extends System {
   readonly phase = Phase.Render;
@@ -339,20 +354,21 @@ export class PedestrianRenderSystem extends System {
       if (!figure.shown) continue;
       const i = indexOf(e);
       const lerp = (a: number, b: number) => a + (b - a) * alpha;
-      const bob = Math.abs(Math.sin(figure.stride)) * 0.05;
-      const sway = Math.sin(figure.stride) * 0.04;
+      // A bob and a sway while upright; none in a jump or on the ground.
+      const upright = figure.lift === 0 && figure.lean === 0 ? 1 : 0;
+      const bob = Math.abs(Math.sin(figure.stride)) * 0.05 * upright;
+      const sway = Math.sin(figure.stride) * 0.04 * upright;
       // Shortest way between the two headings.
       let [qy, qw] = [pose.qy[i], pose.qw[i]];
       if (qy * pose.pqy[i] + qw * pose.pqw[i] < 0) [qy, qw] = [-qy, -qw];
       const [ry, rw] = [lerp(pose.pqy[i], qy), lerp(pose.pqw[i], qw)];
       const n = Math.hypot(ry, rw) || 1;
-      const [sz, cz] = [Math.sin(sway / 2), Math.cos(sway / 2)];
-      // Yaw, then a small roll about the figure's own z.
-      const [sy, cy] = [ry / n, rw / n];
-      const rot: [number, number, number, number] = [sy * sz, sy * cz, cy * sz, cy * cz];
+      const rot = figureRotation(ry / n, rw / n, figure.lean, sway);
+      // Lying, the body's thickness off the ground.
+      const lift = figure.lift + figure.lean * 0.15;
       fromTRS(
         this.root,
-        [lerp(pose.px[i], pose.x[i]), lerp(pose.py[i], pose.y[i]) + bob, lerp(pose.pz[i], pose.z[i])],
+        [lerp(pose.px[i], pose.x[i]), lerp(pose.py[i], pose.y[i]) + bob + lift, lerp(pose.pz[i], pose.z[i])],
         rot,
         [1, 1, 1],
       );

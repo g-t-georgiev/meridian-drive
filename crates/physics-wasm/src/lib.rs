@@ -7,7 +7,8 @@ use wasm_bindgen::prelude::*;
 mod perception;
 mod traffic;
 pub use perception::{
-    PERCEIVE_CAR_FIELDS, PERCEIVE_PED_FIELDS, PERCEIVE_THREAT_FIELDS, PERCEIVE_THREATS, Perceiver, TRAITS_FIELDS,
+    EVASION_FIELDS, PERCEIVE_CAR_FIELDS, PERCEIVE_PED_FIELDS, PERCEIVE_THREAT_FIELDS, PERCEIVE_THREATS, Perceiver,
+    TRAITS_FIELDS,
 };
 pub use traffic::{TRAFFIC_CAR_FIELDS, TRAFFIC_OBSTACLE_FIELDS, TrafficSim, traffic_reference_hash};
 

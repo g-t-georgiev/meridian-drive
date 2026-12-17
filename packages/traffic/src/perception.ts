@@ -1,11 +1,16 @@
 /**
- * Pedestrians' perception of cars: layer 1 of their behaviour (docs/pedestrians.md), run in
- * the Rust core (crates/traffic-core/src/perception.rs, in the physics WASM module) so it is
- * the same in every browser. Each pedestrian has seeded traits; it sees cars in its view cone
- * and hears them by their speed and horn, reacts after its reaction time, and weighs each
- * car's time to collision into a scare. Later layers choose what to do from that.
+ * Pedestrians' perception of cars and their evasion: layers 1 and 2 of their behaviour
+ * (docs/pedestrians.md), run in the Rust core (crates/traffic-core/src/perception.rs and
+ * evasion.rs, in the physics WASM module) so they are the same in every browser.
+ *
+ * - **Perception.** Each pedestrian has seeded traits; it sees cars in its view cone and hears
+ *   them by their speed and horn, reacts after its reaction time, and weighs each car's time to
+ *   collision into a scare.
+ * - **Evasion.** A pedestrian free to move whose top threat scares it enough picks a move:
+ *   freeze, step back, sidestep, run, jump or dive, which way, and how (`Evasion`).
  */
 import {
+  EVASION_FIELDS,
   PERCEIVE_CAR_FIELDS,
   PERCEIVE_PED_FIELDS,
   PERCEIVE_THREAT_FIELDS,
@@ -54,6 +59,40 @@ export interface PerceivingPed {
   z: number;
   /** Radians about +y from +z. */
   facing: number;
+  /** Free to start an evasion (not in one already). */
+  free?: boolean;
+  /** The way it would rather go when it evades (a unit vector), if any: away from the road. */
+  hintX?: number;
+  hintZ?: number;
+}
+
+/** The evasion moves. */
+export const MOVES = ['freeze', 'step-back', 'sidestep', 'run', 'jump', 'dive'] as const;
+export type Move = (typeof MOVES)[number];
+
+/** A pedestrian's way out of a car's path. */
+export interface Evasion {
+  move: Move;
+  /** The car it gets away from. */
+  car: number;
+  /** Unit direction it moves in (0, 0 for a freeze). */
+  dirX: number;
+  dirZ: number;
+  /** Seconds before it moves. */
+  delay: number;
+  /** m/s, and metres it goes. */
+  speed: number;
+  distance: number;
+  /** Seconds it holds afterwards: frozen, or on the ground after a dive. */
+  hold: number;
+  /** Highest point of a jump or dive above the ground, metres. */
+  lift: number;
+}
+
+/** What a pedestrian perceives in a step, and the evasion it starts (if any). */
+export interface Perceived {
+  threats: Threat[];
+  evasion?: Evasion;
 }
 
 /** A car as pedestrians perceive it. */
@@ -90,20 +129,23 @@ export class Perception {
 
   /**
    * One step for `peds` among `cars`: per pedestrian (by id), the cars it has noticed, the most
-   * threatening first (at most 3). A pedestrian left out forgets what it had noticed.
+   * threatening first (at most 3), and for one free to evade, the evasion it starts. A
+   * pedestrian left out forgets what it had noticed.
    */
-  perceive(peds: readonly PerceivingPed[], cars: readonly PerceivedCar[], dt: number): Map<number, Threat[]> {
+  perceive(peds: readonly PerceivingPed[], cars: readonly PerceivedCar[], dt: number): Map<number, Perceived> {
     if (this.pedBuf.length !== peds.length * PERCEIVE_PED_FIELDS)
       this.pedBuf = new Float64Array(peds.length * PERCEIVE_PED_FIELDS);
-    peds.forEach((p, k) => this.pedBuf.set([p.id, p.x, p.z, p.facing], k * PERCEIVE_PED_FIELDS));
+    peds.forEach((p, k) =>
+      this.pedBuf.set([p.id, p.x, p.z, p.facing, p.free ? 1 : 0, p.hintX ?? 0, p.hintZ ?? 0], k * PERCEIVE_PED_FIELDS),
+    );
     if (this.carBuf.length !== cars.length * PERCEIVE_CAR_FIELDS)
       this.carBuf = new Float64Array(cars.length * PERCEIVE_CAR_FIELDS);
     cars.forEach((c, k) =>
       this.carBuf.set([c.id, c.x, c.z, c.heading, c.speed, c.horn ? 1 : 0], k * PERCEIVE_CAR_FIELDS),
     );
     const f = this.core.perceive(this.pedBuf, this.carBuf, dt);
-    const out = new Map<number, Threat[]>();
-    const stride = 2 + PERCEIVE_THREATS * PERCEIVE_THREAT_FIELDS;
+    const out = new Map<number, Perceived>();
+    const stride = 2 + PERCEIVE_THREATS * PERCEIVE_THREAT_FIELDS + EVASION_FIELDS;
     for (let o = 0; o + stride <= f.length; o += stride) {
       const threats: Threat[] = [];
       for (let n = 0; n < f[o + 1]; n++) {
@@ -120,7 +162,22 @@ export class Perception {
           scare: f[t + 8],
         });
       }
-      out.set(f[o], threats);
+      const e = o + 2 + PERCEIVE_THREATS * PERCEIVE_THREAT_FIELDS;
+      const evasion: Evasion | undefined =
+        f[e] < 0
+          ? undefined
+          : {
+              move: MOVES[f[e]],
+              car: f[e + 1],
+              dirX: f[e + 2],
+              dirZ: f[e + 3],
+              delay: f[e + 4],
+              speed: f[e + 5],
+              distance: f[e + 6],
+              hold: f[e + 7],
+              lift: f[e + 8],
+            };
+      out.set(f[o], { threats, evasion });
     }
     return out;
   }

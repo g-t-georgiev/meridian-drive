@@ -58,17 +58,17 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
     // Facing the car, 40 m off, coming at 10 m/s.
     const ped = { id: 5, x: 0, z: 0, facing: 0 };
     const car = { id: 9, x: 0, z: 40, heading: Math.PI, speed: 10 };
-    let threats = p.perceive([ped], [car], 1 / 120).get(5)!;
+    let threats = p.perceive([ped], [car], 1 / 120).get(5)!.threats;
     expect(threats.length).toBe(1);
     expect(threats[0].car).toBe(9);
     expect(threats[0].ttc).toBeCloseTo((40 - 1.6) / 10, 6);
     expect(threats[0].reacted).toBe(false);
     const steps = Math.ceil(reaction * 120) + 1;
-    for (let k = 0; k < steps; k++) threats = p.perceive([ped], [car], 1 / 120).get(5)!;
+    for (let k = 0; k < steps; k++) threats = p.perceive([ped], [car], 1 / 120).get(5)!.threats;
     expect(threats[0].reacted).toBe(true);
     expect(threats[0].scare).toBeGreaterThan(0);
     // Driving away: no collision.
-    threats = p.perceive([ped], [{ ...car, heading: 0 }], 1 / 120).get(5)!;
+    threats = p.perceive([ped], [{ ...car, heading: 0 }], 1 / 120).get(5)!.threats;
     expect(threats[0].ttc).toBe(Infinity);
     expect(threats[0].scare).toBe(0);
     p.free();
@@ -91,5 +91,50 @@ describe.skipIf(!hasWasm)('pedestrian perception (the Rust model, through its vi
     for (let k = 0; k < 400; k++) crowd.step(1 / 120, undefined, [{ ...car, speed: 0, horn: false }]);
     expect(crowd.peds.every((p) => !p.threats.length)).toBe(true);
     crowd.perception.free();
+  });
+  test('a pedestrian gets out of the way of a car coming at it, the same way for the same seed, and walks on after', () => {
+    // Each run: a car comes along the road at a pedestrian on the sidewalk, its path through it.
+    const run = (seed: number, speed: number) => {
+      const crowd = new Crowd(new SidewalkGraph(street()), { seed, density: 1, radius: 400 });
+      crowd.perception = new Perception(mod, seed);
+      crowd.step(1 / 120, { x: 0, z: 0 });
+      const ped = crowd.peds[0];
+      const at = crowd.position(ped);
+      const start = { ...at };
+      const states = new Set<string>();
+      let lifted = 0;
+      let leaned = 0;
+      for (let k = 0; k < 120 * 6; k++) {
+        const t = k / 120;
+        // From 40 m west of it along its x, straight at it; gone once past.
+        const x = at.x - 40 + speed * t;
+        const car = { id: 3, x, z: at.z, heading: Math.PI / 2, speed: x < at.x + 10 ? speed : 0 };
+        crowd.step(1 / 120, undefined, x < at.x + 10 ? [car] : []);
+        states.add(ped.state);
+        lifted = Math.max(lifted, ped.lift);
+        leaned = Math.max(leaned, ped.lean);
+      }
+      const offPath = Math.hypot(crowd.position(ped).x - start.x, crowd.position(ped).z - start.z);
+      const out = { states: [...states].sort().join(' '), lifted, leaned, offPath, hash: crowd.hash(), ped };
+      crowd.perception.free();
+      return out;
+    };
+    const evasions = ['freezing', 'stepping', 'sidestepping', 'running', 'jumping', 'diving'];
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 24; seed++) {
+      const a = run(seed, 16);
+      expect(a.hash).toBe(run(seed, 16).hash);
+      const moves = evasions.filter((m) => a.states.includes(m));
+      expect(moves.length, a.states).toBeGreaterThan(0);
+      moves.forEach((m) => seen.add(m));
+      if (a.states.includes('diving')) expect(a.states).toContain('down');
+      if (a.states.includes('jumping') || a.states.includes('diving')) expect(a.lifted).toBeGreaterThan(0.1);
+      // Done with it: walking again, upright, on the ground.
+      expect(['walking', 'waiting']).toContain(a.ped.state);
+      expect(a.ped.evasion).toBeUndefined();
+      expect(a.ped.lean + a.ped.lift).toBe(0);
+    }
+    // Across pedestrians, more than one way of getting out of the way.
+    expect(seen.size, [...seen].join(' ')).toBeGreaterThanOrEqual(3);
   });
 });

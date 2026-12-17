@@ -77,6 +77,9 @@ export interface FigureVisual {
   asset: GltfAsset;
   item: DrawItem;
   stride: number;
+  /** Height above the ground (a jump or dive), metres; 0 standing .. 1 lying (a dive). */
+  lift: number;
+  lean: number;
   shown: boolean;
   /** No pose yet to draw from. */
   fresh: boolean;
