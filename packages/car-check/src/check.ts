@@ -15,6 +15,7 @@ import {
   LIGHTS,
   LOADER_DEFAULT,
   LOD_BUDGETS,
+  LODS,
   MATERIAL_ROLES,
   materialRole,
   RADIUS_TOLERANCE,
@@ -208,9 +209,13 @@ export function checkSet(levels: { lod: Lod; asset: GltfAsset; bytes?: number }[
       });
   }
   const lods = new Set(levels.map((l) => l.lod));
-  for (const lod of [0, 1, 2] as const)
+  for (const lod of LODS)
     if (!lods.has(lod))
-      issues.push({ level: 'warning', code: 'lod-missing', message: `no LOD${lod}: the next level is drawn instead` });
+      issues.push({
+        level: 'warning',
+        code: 'lod-missing',
+        message: `no LOD${lod}: ${lod === 3 ? 'the level before it is drawn out to any distance' : 'the next level is drawn instead'}`,
+      });
   const total = levels.reduce((n, l) => n + (l.bytes ?? 0), 0);
   if (total > CAR_BYTES)
     issues.push({

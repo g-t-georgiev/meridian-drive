@@ -20,8 +20,8 @@ const walk = (dir: string): string[] =>
 /** The modelled cars: each set's base path under content/cars/ and its files by level. */
 const sets = new Map<string, Map<Lod, string>>();
 for (const file of walk(carsDir)) {
-  const m = /^(.*)_lod([0-2])\.glb$/.exec(relative(carsDir, file).replaceAll('\\', '/'));
-  if (!m) throw new Error(`${file}: a car's files are named <id>_lod0.glb, _lod1, _lod2`);
+  const m = /^(.*)_lod([0-3])\.glb$/.exec(relative(carsDir, file).replaceAll('\\', '/'));
+  if (!m) throw new Error(`${file}: a car's files are named <id>_lod0.glb, _lod1, _lod2, _lod3`);
   if (!sets.has(m[1])) sets.set(m[1], new Map());
   sets.get(m[1])!.set(Number(m[2]) as Lod, file);
 }

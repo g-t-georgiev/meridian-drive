@@ -3,12 +3,12 @@
 # Install: Edit > Preferences > Add-ons > Install from Disk, pick this file, tick it. A
 # "Meridian" tab appears in the 3D view's sidebar (N), with three buttons:
 #
-# - Make LOD collections: copies the car in the `lod0` collection into `lod1` and `lod2`,
-#   naming the copies `<name>.lod1` and `<name>.lod2` (Blender keeps names unique in a file),
+# - Make LOD collections: copies the car in the `lod0` collection into `lod1`, `lod2` and
+#   `lod3`, naming the copies `<name>.lod1` … (Blender keeps names unique in a file),
 #   to simplify for the lower levels.
 # - Check: checks each lodN collection against the asset contract's names and transforms (the
 #   full check, against the spec, is `bun run car-check` on the exported files).
-# - Export LODs (with the Credit set: author and licence): writes `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb` to the folder
+# - Export LODs (with the Credit set: author and licence): writes `<id>_lod0.glb` … `<id>_lod3.glb` to the folder
 #   set in the panel, one per collection, with the `.lodN` suffixes taken off the names and
 #   the export settings the contract asks for. Then it prints the car-check command.
 #
@@ -32,7 +32,7 @@ ROOT = "chassis"
 BODY = "body"
 LIGHTS = ("light_head_L", "light_head_R", "light_tail_L", "light_tail_R")
 ROLES = ("paint", "glass", "tyre", "rim", "light_head", "light_tail", "trim", "chrome")
-LODS = (0, 1, 2)
+LODS = (0, 1, 2, 3)
 SUFFIX = re.compile(r"\.lod[0-9]$")
 
 
@@ -132,7 +132,7 @@ if bpy:
     class MERIDIAN_OT_make_lods(bpy.types.Operator):
         bl_idname = "meridian.make_lods"
         bl_label = "Make LOD collections"
-        bl_description = "Copy the car in lod0 into lod1 and lod2, to simplify"
+        bl_description = "Copy the car in lod0 into lod1, lod2 and lod3, to simplify"
         bl_options = {"REGISTER", "UNDO"}
 
         def execute(self, context):
@@ -140,7 +140,7 @@ if bpy:
             if not source:
                 self.report({"ERROR"}, 'No collection named "lod0": put the car in one')
                 return {"CANCELLED"}
-            for lod in (1, 2):
+            for lod in LODS[1:]:
                 if lod_collection(lod):
                     self.report({"WARNING"}, f"lod{lod} already exists: left as it is")
                     continue
@@ -158,7 +158,7 @@ if bpy:
                     if obj.parent in copies:
                         copy.parent = copies[obj.parent]
                         copy.matrix_parent_inverse = obj.matrix_parent_inverse.copy()
-            self.report({"INFO"}, "Made lod1 and lod2: simplify them (Decimate, fewer segments)")
+            self.report({"INFO"}, "Made lod1 to lod3: simplify them (Decimate, fewer segments) to 60k, 15k and 2k triangles")
             return {"FINISHED"}
 
     class MERIDIAN_OT_check(bpy.types.Operator):
@@ -178,7 +178,7 @@ if bpy:
                     errors += level == "ERROR"
                     self.report({level}, f"lod{lod}: {message}")
             if not found:
-                self.report({"ERROR"}, "No lod0, lod1 or lod2 collection")
+                self.report({"ERROR"}, "No lod0 to lod3 collection")
                 return {"CANCELLED"}
             self.report({"INFO"} if errors == 0 else {"ERROR"}, "Names and transforms OK" if errors == 0 else f"{errors} errors")
             return {"FINISHED"}

@@ -98,7 +98,7 @@ export interface GameOptions {
     voices?: { bank: VoiceBank; sink: VoiceSink };
   };
   /** Quality settings the simulation side needs (terrain reach, car detail distances). */
-  quality?: { terrainFar: number; carLodScale: number };
+  quality?: { terrainFar: number; carLodScale: number; carTopLod?: 0 | 1 };
   /** Races: this world's name and courses, where personal bests are kept, the race HUD and keys. */
   race?: { world: string; courses: Course[]; store: GhostStore; hud?: RaceHudSink; input?: InputSource };
   /** Where a modelled car's files (content/cars/…) are served; default: as named. */
@@ -206,7 +206,7 @@ export class Game implements RaceHost {
         if (options.events.hud) this.services.provide(EventsHudService, options.events.hud);
       }
     }
-    this.carModels = new CarModels(options.carModelUrl);
+    this.carModels = new CarModels(options.carModelUrl, undefined, options.quality?.carTopLod ?? 0);
     this.trafficSettings = options.traffic;
     this.pedestrianSettings = options.pedestrians;
     this.scheduler = new Scheduler(this.world, this.services, { tickRate: this.tickRate });

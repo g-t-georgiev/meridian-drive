@@ -11,6 +11,7 @@ import {
   type Issue,
   type Lod,
   type Report,
+  LOD_DISTANCES,
 } from '@meridian/car-check';
 import {
   DEFAULT_ENVIRONMENT,
@@ -20,6 +21,7 @@ import {
   NIGHT_ENVIRONMENT,
   placeholderCarGlb,
   type Environment,
+  type HeroLod,
   type GltfAsset,
   type Material,
 } from '@meridian/render';
@@ -43,6 +45,8 @@ export interface CarSet {
   label: string;
   levels: LevelFile[];
   spec: ViewerSpec;
+  /** Distances (m, at the medium tier) beyond which LOD1, LOD2, LOD3 are drawn. */
+  distances: readonly number[];
 }
 
 /** The generated cars on offer, for a spec. */
@@ -58,7 +62,7 @@ export function generatedSet(kind: Generated, spec: ViewerSpec): CarSet {
   const lods: Lod[] = kind === 'hero' ? [0, 1, 2] : [0];
   const bytes = (lod: Lod) =>
     kind === 'hero'
-      ? heroCarGlb({ wheels: spec.wheels, paint: spec.overrides?.meridian?.paint }, lod)
+      ? heroCarGlb({ wheels: spec.wheels, paint: spec.overrides?.meridian?.paint }, lod as HeroLod)
       : kind === 'template'
         ? carTemplateGlb(spec)
         : placeholderCarGlb();
@@ -66,12 +70,14 @@ export function generatedSet(kind: Generated, spec: ViewerSpec): CarSet {
     label: `${GENERATED[kind]} · ${id}`,
     levels: lods.map((lod) => ({ lod, name: `${id}_${kind}_lod${lod}.glb`, bytes: bytes(lod) })),
     spec,
+    // The generated car's own (its LOD0 is light); a modelled car's are the contract's.
+    distances: kind === 'hero' ? HERO_LOD_DISTANCES : LOD_DISTANCES,
   };
 }
 
 /** A file's level of detail from its name (`_lod1.glb`); LOD0 when it has none. */
 export function lodOfName(name: string): Lod {
-  const m = /_lod([0-2])\.glb$/i.exec(name);
+  const m = /_lod([0-3])\.glb$/i.exec(name);
   return (m ? Number(m[1]) : 0) as Lod;
 }
 
@@ -108,7 +114,12 @@ export function droppedSet(
   const sorted = [...levels.values()].sort((a, b) => a.lod - b.lod);
   const base = sorted[0].name.replace(/(_lod\d)?\.glb$/i, '');
   return {
-    set: { label: `${base} · checked against ${spec.id ?? 'the dropped spec'}`, levels: sorted, spec },
+    set: {
+      label: `${base} · checked against ${spec.id ?? 'the dropped spec'}`,
+      levels: sorted,
+      spec,
+      distances: LOD_DISTANCES,
+    },
     problems,
   };
 }
@@ -142,8 +153,13 @@ export function tally(car: LoadedCar): { errors: number; warnings: number } {
 }
 
 /** The level to draw: `fixed` if the car has it (else the nearest it has), or by distance. */
-export function levelAt(levels: readonly Lod[], distance: number, fixed?: Lod): number {
-  const want = fixed ?? (HERO_LOD_DISTANCES.filter((d) => distance > d).length as Lod);
+export function levelAt(
+  levels: readonly Lod[],
+  distance: number,
+  fixed?: Lod,
+  distances: readonly number[] = LOD_DISTANCES,
+): number {
+  const want = fixed ?? (distances.filter((d) => distance > d).length as Lod);
   let best = 0;
   for (const [i, lod] of levels.entries()) if (lod <= want) best = i;
   return best;
