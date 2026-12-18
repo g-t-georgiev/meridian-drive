@@ -12,9 +12,6 @@
   "scripts": {
     "typecheck": "tsc -p ."
   },
-  "dependencies": {
-    "three": "0.187.0"
-  },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@webgpu/types": "^0.1.74",

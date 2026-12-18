@@ -1,12 +1,13 @@
 /**
- * The Basis Universal transcoder in the browser: Binomial's WebAssembly build from the `three`
- * package (Apache-2.0; credited in DATA_SOURCES.md). Vite emits both files as assets, fetched
- * only when the first KTX2 texture loads (about 58 KB of script and 527 KB of WebAssembly).
+ * The Basis Universal transcoder in the browser: Binomial's own WebAssembly build, vendored in
+ * `vendor/basis-universal/` (Apache-2.0; credited in DATA_SOURCES.md). Vite emits both files as
+ * assets, fetched only when the first KTX2 texture loads (51 KB of script and 1.06 MB of
+ * WebAssembly; 13 KB and 453 KB gzipped).
  *
  * Kept out of the package's main entry: the `?url` imports need a bundler.
  */
-import transcoderScriptUrl from 'three/examples/jsm/libs/basis/basis_transcoder.js?url';
-import transcoderWasmUrl from 'three/examples/jsm/libs/basis/basis_transcoder.wasm?url';
+import transcoderScriptUrl from '../vendor/basis-universal/basis_transcoder.js?url';
+import transcoderWasmUrl from '../vendor/basis-universal/basis_transcoder.wasm?url';
 import { ktx2Decoder, startBasis, type BasisFactory, type BasisModule } from './ktx2.ts';
 import { registerTextureDecoder } from './textures.ts';
 

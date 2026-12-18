@@ -4,7 +4,7 @@ Notices that ship with the game. Licences of everything else are listed in [DATA
 
 ## Basis Universal
 
-The game ships Binomial's WebAssembly build of the Basis Universal transcoder (`basis_transcoder.js` and `basis_transcoder.wasm`, from the [`three`](https://www.npmjs.com/package/three) package, version 0.187.0) to load KTX2 textures. The car kit's `car-ktx2` tool uses the Basis Universal encoder build from the [`ktx2-encoder`](https://www.npmjs.com/package/ktx2-encoder) package, version 0.6.0; the encoder isn't shipped.
+The game ships Binomial's own WebAssembly build of the Basis Universal transcoder (`basis_transcoder.js` and `basis_transcoder.wasm`, release `v2_50`, commit `9bebe16726b3a61c8c213eeee3b7cffb462ef34e`, unmodified; vendored in [`packages/render/vendor/basis-universal/`](packages/render/vendor/basis-universal/README.md) with its LICENSE and NOTICE) to load KTX2 textures. The car kit's `car-ktx2` tool uses the Basis Universal encoder build from the [`ktx2-encoder`](https://www.npmjs.com/package/ktx2-encoder) package, version 0.6.0; the encoder isn't shipped.
 
 - Project: [Basis Universal](https://github.com/BinomialLLC/basis_universal)
 - Licence: [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)

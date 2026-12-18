@@ -95,12 +95,12 @@ Today, measured on 18 December 2026:
 | ------------------------------------------------ | ------- | ------ |
 | Game build (JS, physics WASM, HTML)              | 3.2 MB  | 1.1 MB |
 | Coupe Proto-7 (its four levels)                  | 8.6 MB  | 2.7 MB |
-| Basis Universal transcoder (for KTX2 textures)   | 0.6 MB  | 0.3 MB |
+| Basis Universal transcoder (for KTX2 textures)   | 1.1 MB  | 0.5 MB |
 | Hollywood first load (manifest, graph, 49 tiles) | 3.4 MB  | 0.9 MB |
-| **First download**                               | 15.8 MB | 5.0 MB |
+| **First download**                               | 16.3 MB | 5.2 MB |
 | The whole Hollywood world, for comparison        | 13.0 MB |        |
 
-The transcoder (58 KB of script, 527 KB of WebAssembly) is fetched only when the first KTX2 texture loads, and a car's levels only when it's driven, but the check counts every file in the build, so the figure is an upper bound.
+The transcoder (51 KB of script, 1.06 MB of WebAssembly) is fetched only when the first KTX2 texture loads, and a car's levels only when it's driven, but the check counts every file in the build, so the figure is an upper bound.
 
 ## Checks in CI
 

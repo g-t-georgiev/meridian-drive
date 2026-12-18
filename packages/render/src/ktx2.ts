@@ -4,8 +4,8 @@
  * phones), with plain RGBA as the fallback. Compressed, a texture takes a quarter of its RGBA
  * size in GPU memory (ETC2 without alpha, an eighth).
  *
- * The transcoder is Binomial's official WebAssembly build (Apache-2.0), shipped in the `three`
- * package; `basis-web.ts` loads it in the browser. This module only drives it, so it runs in
+ * The transcoder is Binomial's own WebAssembly build (Apache-2.0), vendored in
+ * `vendor/basis-universal/`; `basis-web.ts` loads it in the browser. This module only drives it, so it runs in
  * Node too (the car kit's tests transcode what its encoder wrote).
  */
 import type { TextureDecoder } from './textures.ts';

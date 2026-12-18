@@ -1,17 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { describe, expect, test } from 'vite-plus/test';
 import { DEFAULT_MATERIAL, loadGltf, writeGlb } from '@meridian/render';
 import { startBasis, transcodeKtx2, type BasisFactory } from '@meridian/render/ktx2';
 import { compressGlbTextures, readGlb } from '../src/ktx2.ts';
 
-/** Binomial's transcoder from the `three` package, as the game loads it, in Node. */
+/** Binomial's transcoder build vendored in the render package, as the game loads it, in Node. */
 async function transcoder() {
-  const require = createRequire(new URL('../../render/src/ktx2.ts', import.meta.url));
-  const script = require.resolve('three/examples/jsm/libs/basis/basis_transcoder.js');
-  // A classic script in a `"type": "module"` package: evaluated, as a <script> tag would.
+  const script = fileURLToPath(new URL('../../render/vendor/basis-universal/basis_transcoder.js', import.meta.url));
+  const require = createRequire(script);
+  // A classic script in a `"type": "module"` package: evaluated, as a <script> tag runs it.
   // eslint-disable-next-line typescript/no-implied-eval
   const factory = new Function('require', '__filename', '__dirname', `${readFileSync(script, 'utf8')}\nreturn BASIS;`)(
     require,
