@@ -124,6 +124,34 @@ export function droppedSet(
   };
 }
 
+/** A modelled car in the repository (content/cars/<base>_lodN.glb) and the spec that draws it. */
+export interface RepoCar {
+  /** The set's path under content/cars/: the spec's overrides.meridian.model. */
+  base: string;
+  spec: ViewerSpec;
+  files: { lod: Lod; name: string; url: string }[];
+}
+
+/**
+ * The modelled cars in content/cars/, from the build's URLs by file path (`…/content/cars/<path>`),
+ * each with the spec whose `overrides.meridian.model` names it (cars no spec names are left out).
+ */
+export function repoCars(urls: Record<string, string>, specs: ViewerSpec[]): RepoCar[] {
+  const sets = new Map<string, RepoCar['files']>();
+  for (const [path, url] of Object.entries(urls)) {
+    const m = /content\/cars\/(.+)_lod([0-3])\.glb$/.exec(path);
+    if (!m) continue;
+    if (!sets.has(m[1])) sets.set(m[1], []);
+    sets.get(m[1])!.push({ lod: Number(m[2]) as Lod, name: path.split('/').pop()!, url });
+  }
+  const cars: RepoCar[] = [];
+  for (const [base, files] of sets) {
+    const spec = specs.find((s) => (s.overrides?.meridian as { model?: string } | undefined)?.model === base);
+    if (spec) cars.push({ base, spec, files: files.sort((a, b) => a.lod - b.lod) });
+  }
+  return cars.sort((a, b) => a.base.localeCompare(b.base));
+}
+
 /** A loaded car: its glTF assets per level, and the checker's reports. */
 export interface LoadedCar {
   set: CarSet;

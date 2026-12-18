@@ -118,3 +118,21 @@ test("a file's credit (asset.copyright) round-trips, and none reads as none", as
   assert.equal((await loadGltf(writeGlb(node, [m]))).copyright, undefined);
   assert.equal((await loadGltf(writeGlb(node, [m], [], { copyright: '  ' }))).copyright, undefined);
 });
+
+test('KHR_materials_emissive_strength scales the emissive factor', async () => {
+  const json = {
+    asset: { version: '2.0' },
+    extensionsUsed: ['KHR_materials_emissive_strength'],
+    materials: [
+      {
+        name: 'lamp',
+        emissiveFactor: [1, 0.5, 0],
+        extensions: { KHR_materials_emissive_strength: { emissiveStrength: 8 } },
+      },
+      { name: 'plain', emissiveFactor: [0.2, 0.2, 0.2] },
+    ],
+  };
+  const asset = await loadGltf(new TextEncoder().encode(JSON.stringify(json)));
+  assert.deepEqual(asset.materials[0].emissive, [8, 4, 0]);
+  assert.deepEqual(asset.materials[1].emissive, [0.2, 0.2, 0.2]);
+});

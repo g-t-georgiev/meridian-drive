@@ -11,6 +11,7 @@ import {
   loadCar,
   lodOfName,
   paintMap,
+  repoCars,
   tally,
   type ViewerSpec,
 } from '../src/viewer.ts';
@@ -86,5 +87,24 @@ describe('car viewer', () => {
 
   test('the ground sits under the lowest tyre', () => {
     expect(groundOf(hero)).toBeCloseTo(-0.55, 6);
+  });
+  test("the repository's modelled cars, each with the spec that names it", () => {
+    const coupe7 = spec('coupe-proto7');
+    const urls = {
+      '../../../content/cars/coupe-proto7/coupe-proto7_lod1.glb': '/a1',
+      '../../../content/cars/coupe-proto7/coupe-proto7_lod0.glb': '/a0',
+      '../../../content/cars/orphan/orphan_lod0.glb': '/o0',
+      '../../../content/cars/readme.glb': '/x',
+    };
+    expect(repoCars(urls, [hero, coupe7])).toEqual([
+      {
+        base: 'coupe-proto7/coupe-proto7',
+        spec: coupe7,
+        files: [
+          { lod: 0, name: 'coupe-proto7_lod0.glb', url: '/a0' },
+          { lod: 1, name: 'coupe-proto7_lod1.glb', url: '/a1' },
+        ],
+      },
+    ]);
   });
 });

@@ -5,7 +5,9 @@
  *   `data/world/<area>` by the dev and preview servers; default `hollywood`).
  * - `?world=test` uses a generated world instead (no data needed; the CI smoke test).
  * - `?car=sample` drives the physics' sample coupe (placeholder model) instead of the
- *   hero car (crates/vehicle/cars/hero-gt.json, generated model in three levels of detail).
+ *   hero car (crates/vehicle/cars/hero-gt.json, generated model in three levels of detail);
+ *   `?car=coupe` drives the Coupe Proto-7, a modelled car (crates/vehicle/cars/coupe-proto7.json,
+ *   its files in content/cars/coupe-proto7/).
  * - `?quality=high|medium|low` picks a quality tier (default: low on touch screens, else
  *   medium; see quality.ts). Low caps at 30 fps with dynamic resolution and shows the
  *   on-screen touch controls (`?touch` shows them on any tier).
@@ -33,6 +35,7 @@ import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
 import carSounds from '../../../content/audio/car.json' with { type: 'json' };
 import voiceSounds from '../../../content/audio/voices.json' with { type: 'json' };
 import heroCarSpec from '../../../crates/vehicle/cars/hero-gt.json?raw';
+import coupeSpec from '../../../crates/vehicle/cars/coupe-proto7.json?raw';
 import type { VolumeState } from './audio/audio-controls.ts';
 import { parseSoundBank, parseVoiceBank } from '@meridian/audio';
 import { WebVoiceOutput } from './audio/voices.ts';
@@ -141,7 +144,12 @@ async function main(): Promise<void> {
     input,
   };
   // The hero car by default; `?car=sample` drives the physics' sample coupe instead.
-  const carSpec = params.get('car') === 'sample' ? physics.sample_car_json() : heroCarSpec;
+  const carSpec =
+    params.get('car') === 'sample'
+      ? physics.sample_car_json()
+      : params.get('car') === 'coupe'
+        ? coupeSpec
+        : heroCarSpec;
   // Ambient traffic, sized by the quality tier: `?traffic=off` leaves the roads empty,
   // `?traffic=<number>` seeds it (the same seed and driving give the same traffic).
   const trafficParam = params.get('traffic');

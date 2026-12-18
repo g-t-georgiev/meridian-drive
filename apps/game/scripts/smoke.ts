@@ -151,6 +151,25 @@ try {
   if (low.traffic < 5) throw new Error(`expected traffic on the low tier, got ${low.traffic} cars`);
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
   await phone.close();
+  // The modelled Coupe Proto-7 (content/cars/coupe-proto7): it loads and its credit shows.
+  const coupe = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  coupe.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  coupe.on('pageerror', (e) => errors.push(e.message));
+  await coupe.goto(`${url}?world=test&offscreen&traffic=off&car=coupe`, { waitUntil: 'commit', timeout: 90_000 });
+  await coupe.waitForFunction(
+    () => window.__error || (window.__frames > 2 && document.querySelector('#credit')?.textContent?.includes('Car:')),
+    null,
+    { timeout: 90_000 },
+  );
+  const coupeState = await coupe.evaluate(() => ({
+    error: window.__error,
+    credit: document.querySelector('#credit')?.textContent ?? '',
+  }));
+  console.log(`coupe: credit "${coupeState.credit}"`);
+  if (coupeState.error) throw new Error(`the coupe failed to start: ${coupeState.error}`);
+  if (!coupeState.credit.includes('Coupe Proto-7')) throw new Error("the coupe's credit is not shown");
+  if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
+  await coupe.close();
   await denseWorld(browser, url, errors);
 } catch (e) {
   failed = true;

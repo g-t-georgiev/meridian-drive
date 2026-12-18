@@ -17,7 +17,21 @@ export const STEERING_WHEEL = 'steering_wheel';
  * Material roles, by material name: a role, or a role and a variant (`rim_dark`). `paint`
  * (exactly) is the one the game recolours.
  */
-export const MATERIAL_ROLES = ['paint', 'glass', 'tyre', 'rim', 'light_head', 'light_tail', 'trim', 'chrome'] as const;
+/**
+ * Material roles. `light` covers the other lamps (`light_reverse`, `light_indicator`,
+ * `light_accent`); it comes after `light_head` and `light_tail`, which match first.
+ */
+export const MATERIAL_ROLES = [
+  'paint',
+  'glass',
+  'tyre',
+  'rim',
+  'light_head',
+  'light_tail',
+  'trim',
+  'chrome',
+  'light',
+] as const;
 export type MaterialRole = (typeof MATERIAL_ROLES)[number];
 
 /** The role a material name has (undefined: none). */

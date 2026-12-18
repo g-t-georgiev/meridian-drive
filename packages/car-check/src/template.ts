@@ -27,6 +27,7 @@ const COLOURS: Record<MaterialRole, [number, number, number]> = {
   light_tail: [0.6, 0, 0],
   trim: [0.04, 0.04, 0.04],
   chrome: [0.9, 0.9, 0.9],
+  light: [1, 0.6, 0.1],
 };
 
 const material = (role: MaterialRole): Material => ({
@@ -34,7 +35,14 @@ const material = (role: MaterialRole): Material => ({
   baseColor: [...COLOURS[role], role === 'glass' ? 0.4 : 1],
   metallic: role === 'chrome' || role === 'rim' ? 1 : 0,
   roughness: role === 'chrome' ? 0.1 : 0.6,
-  emissive: role === 'light_head' ? [1, 1, 0.95] : role === 'light_tail' ? [0.6, 0, 0] : [0, 0, 0],
+  emissive:
+    role === 'light_head'
+      ? [1, 1, 0.95]
+      : role === 'light_tail'
+        ? [0.6, 0, 0]
+        : role === 'light'
+          ? [1, 0.6, 0.1]
+          : [0, 0, 0],
   clearcoat: role === 'paint' ? 1 : 0,
   clearcoatRoughness: 0.05,
   opacity: role === 'glass' ? 0.4 : undefined,

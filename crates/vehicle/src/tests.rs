@@ -161,10 +161,11 @@ fn json_schema_matches_the_spec_and_the_surface_table() {
 }
 
 const HERO: &str = include_str!("../cars/hero-gt.json");
+const COUPE_PROTO7: &str = include_str!("../cars/coupe-proto7.json");
 
 #[test]
 fn every_shipped_car_parses_and_validates() {
-    for (name, json) in [("sample-coupe", SPEC), ("hero-gt", HERO)] {
+    for (name, json) in [("sample-coupe", SPEC), ("hero-gt", HERO), ("coupe-proto7", COUPE_PROTO7)] {
         let s = CarSpec::from_json(json).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(s.id, name);
         assert_eq!(s.schema_version, CAR_SCHEMA_VERSION);
