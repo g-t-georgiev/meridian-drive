@@ -106,16 +106,20 @@ try {
     tick: window.__game!.scheduler.tick,
     frames: window.__frames,
     tiles: window.__game!.terrain.stats,
+    probes: window.__game!.renderer!.liveUpdates,
     ...window.__game!.playerState,
   }));
   const moved = Math.hypot(end.position[0] - start.position[0], end.position[2] - start.position[2]);
   console.log(
     `ticks ${end.tick - start.tick}, frames ${end.frames}, speed ${end.speed.toFixed(1)} m/s, gear ${end.gear}, ` +
-      `moved ${moved.toFixed(1)} m, terrain ${end.tiles.full} full / ${end.tiles.loaded} tiles, console errors ${errors.length}`,
+      `moved ${moved.toFixed(1)} m, terrain ${end.tiles.full} full / ${end.tiles.loaded} tiles, ` +
+      `car reflections captured ${end.probes} times, console errors ${errors.length}`,
   );
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
   if (!(end.speed > 5)) throw new Error(`the car didn't get going: ${end.speed} m/s`);
   if (!(moved > 5)) throw new Error(`the car didn't move: ${moved} m`);
+  // The medium tier's live reflection probe follows the car, a cube every six frames.
+  if (!(end.probes > 0)) throw new Error("the car's live reflection probe was never captured");
   if (end.tiles.full !== 9) throw new Error(`expected 9 full-resolution terrain tiles, got ${end.tiles.full}`);
 
   // Draw calls against the tier's budget (desktop tiers first, on this page).

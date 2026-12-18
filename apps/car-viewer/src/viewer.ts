@@ -241,6 +241,15 @@ export const ENVIRONMENTS: Record<
       skyHorizon: [0.254, 0.262, 0.27],
       ground: [0.254, 0.262, 0.27],
       exposure: 1,
+      // A studio's lights, seen in the paint and glass: two long strips overhead, a card in
+      // front and low panels either side.
+      softboxes: [
+        { direction: [-0.28, 1, 0], halfWidth: 0.2, halfHeight: 1, radiance: [4, 4, 4] },
+        { direction: [0.28, 1, 0], halfWidth: 0.2, halfHeight: 1, radiance: [4, 4, 4] },
+        { direction: [0, 0.25, 1], halfWidth: 0.9, halfHeight: 0.25, radiance: [1.2, 1.2, 1.2] },
+        { direction: [1, 0.2, 0], halfWidth: 1, halfHeight: 0.25, radiance: [1, 1, 1] },
+        { direction: [-1, 0.2, 0], halfWidth: 1, halfHeight: 0.25, radiance: [1, 1, 1] },
+      ],
     },
   },
   studio: {

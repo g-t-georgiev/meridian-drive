@@ -10,7 +10,7 @@
  * 1..MAX_PROBES the probes. The WGSL constants come from ibl.ts so CPU and GPU agree.
  */
 import { ENV_SIZE, MAX_PROBES, PREFILTER_MIPS, type ReflectionProbe } from './ibl.ts';
-import type { Vec3 } from './math.ts';
+import { packSky, SKY_FLOATS, SKY_RADIANCE_WGSL, type SkyParams } from './sky.ts';
 
 export const ENV_FORMAT: GPUTextureFormat = 'rgba16float';
 export const BRDF_LUT_SIZE = 128;
@@ -55,19 +55,17 @@ fn sampleGgx(xi: vec2f, a: f32) -> vec3f {
 }
 `;
 
-/** The analytic sky (no sun disk: the sun is lit analytically) for each cube face. */
+/** The sky with its softboxes (no sun disk: the sun is lit analytically) for each cube face. */
 const SKY_CUBE_WGSL = /* wgsl */ `
 ${CUBE_DIR_WGSL}
-struct Sky { zenith: vec4f, horizon: vec4f, ground: vec4f };
+${SKY_RADIANCE_WGSL}
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<uniform> sky: Sky;
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let uv = pos.xy / params.size * 2.0 - 1.0;
   let d = normalize(cubeDir(params.face, uv.x, uv.y));
-  var c = mix(sky.horizon.rgb, sky.zenith.rgb, pow(clamp(d.y, 0.0, 1.0), 0.5));
-  if (d.y < 0.0) { c = mix(sky.horizon.rgb, sky.ground.rgb, clamp(-d.y * 4.0, 0.0, 1.0)); }
-  return vec4f(c, 1.0);
+  return vec4f(skyRadiance(d, sky, true), 1.0);
 }
 `;
 
@@ -386,7 +384,7 @@ export class EnvironmentMaps {
     });
     this.skyBuffer = device.createBuffer({
       label: 'env-sky',
-      size: 48,
+      size: SKY_FLOATS * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
 
@@ -552,9 +550,9 @@ export class EnvironmentMaps {
     pass.end();
   }
 
-  /** Renders the analytic sky into the source cube. */
-  encodeSky(encoder: GPUCommandEncoder, zenith: Vec3, horizon: Vec3, ground: Vec3): void {
-    this.device.queue.writeBuffer(this.skyBuffer, 0, new Float32Array([...zenith, 0, ...horizon, 0, ...ground, 0]));
+  /** Renders the sky (with its softboxes) into the source cube. */
+  encodeSky(encoder: GPUCommandEncoder, sky: SkyParams): void {
+    this.device.queue.writeBuffer(this.skyBuffer, 0, packSky(sky));
     for (let face = 0; face < 6; face++) {
       const pass = encoder.beginRenderPass({
         label: `env-sky-${face}`,

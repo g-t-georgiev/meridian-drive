@@ -11,7 +11,7 @@ describe('quality tiers', () => {
     expect(pickQuality({ requested: 'high', touchOnly: true }).tier).toBe('high');
     expect(pickQuality({ requested: 'ultra', touchOnly: false }).tier).toBe('medium');
     const low = pickQuality({ requested: 'low', touchOnly: false });
-    expect(low).toMatchObject({ msaa: 1, fpsCap: 30, terrainFar: 2, taa: false, ao: false });
+    expect(low).toMatchObject({ msaa: 1, fpsCap: 30, terrainFar: 2, taa: false, ao: false, liveReflections: false });
     expect(low.budget).toBe(PERF_BUDGETS.low);
   });
 

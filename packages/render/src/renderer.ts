@@ -45,6 +45,7 @@ import { EnvironmentMaps } from './ibl-gpu.ts';
 import { ClusteredLights } from './light-pass.ts';
 import { relativeCamera, relativeModel } from './origin.ts';
 import { GpuTimer } from './gpu-timer.ts';
+import type { Softbox } from './sky.ts';
 import { ShadowMaps } from './shadow-pass.ts';
 import { addShadowPasses, cameraFrustum, SHADOW_MAP, type ShadowSettings } from './shadows.ts';
 import { aoBlurWgsl, aoWgsl, PBR_WGSL, PREPASS_WGSL, SKY_WGSL, TAA_WGSL, TONEMAP_WGSL } from './shaders.ts';
@@ -60,6 +61,8 @@ export interface Environment {
   exposure: number;
   /** Multiplies every material's emissive (lamps glow brighter at night). Default 1. */
   emissiveScale?: number;
+  /** Panels of light seen only in reflections and the ambient light (a studio's softboxes). */
+  softboxes?: Softbox[];
 }
 
 /** Late-afternoon Los Angeles, roughly. */
@@ -216,6 +219,24 @@ export class Renderer {
   readonly environmentMaps: EnvironmentMaps;
   /** Local reflection probes (at most MAX_PROBES). Changing the list recaptures them. */
   probes: ReflectionProbe[] = [];
+  /**
+   * A probe that follows something (the player's car): recaptured continuously, one cube
+   * face a frame (`liveFacesPerFrame`), so what's around it shows in its paint and glass.
+   * It takes the last probe slot, after at most MAX_PROBES - 1 static probes. Captures draw
+   * only what's within `liveRadius` metres of it; leave the car itself out (`inProbes: false`).
+   */
+  liveProbe: ReflectionProbe | null = null;
+  liveFacesPerFrame = 1;
+  liveRadius = 120;
+  /** The next live face to capture, and the probe slot the faces so far belong to. */
+  private liveFace = 0;
+  private liveSlot = -1;
+  /** The live probe's slot holds a whole capture (until then it isn't used). */
+  private liveReady = false;
+  /** This frame's live capture: its faces, and whether the cube is then complete. */
+  private liveFaces: number[] = [];
+  /** Live captures so far (filtered cubes), for tests and stats. */
+  liveUpdates = 0;
   /** Off: reflections and ambient come from the sky alone. */
   useProbes = true;
   /** Tints surfaces by probe weight (red strongest, green second, blue sky). */
@@ -230,6 +251,8 @@ export class Renderer {
   private readonly captureFrames: { buffer: GPUBuffer; group: GPUBindGroup; data: Float32Array<ArrayBuffer> }[];
   /** This frame's probe capture (index into `probes`), or -1. */
   private capturing = -1;
+  /** This frame's capture draws only instances within this sphere (relative), if set. */
+  private captureNear?: { center: Vec3; radius: number };
   private readonly frameBuffer: GPUBuffer;
   private frameGroup: GPUBindGroup;
   /** Screen-space AO and contact shadows (a depth prepass, then the ao pass). */
@@ -824,7 +847,8 @@ export class Renderer {
   /** Marks the sky and probes dirty when the environment or the probe set changed. */
   private trackEnvironment(): void {
     const e = this.environment;
-    const sky = JSON.stringify([e.skyZenith, e.skyHorizon, e.ground]);
+    // The sky cube has the sun's aureole and the softboxes too.
+    const sky = JSON.stringify([e.skyZenith, e.skyHorizon, e.ground, e.sunDirection, e.sunColor, e.softboxes]);
     if (sky !== this.skyKey) {
       this.skyKey = sky;
       this.skyDirty = true;
@@ -836,6 +860,24 @@ export class Renderer {
       this.updateProbes();
     }
     this.capturing = this.dirtyProbes.shift() ?? -1;
+    // The live probe: a few faces a frame into the shared source cube, then the filter. A
+    // static capture (which uses the source cube) restarts it.
+    this.liveFaces = [];
+    const slot = Math.min(this.probes.length, MAX_PROBES - 1);
+    if (!this.liveProbe || this.capturing >= 0 || slot !== this.liveSlot) {
+      this.liveFace = 0;
+      if (!this.liveProbe || slot !== this.liveSlot) this.liveReady = false;
+      this.liveSlot = this.liveProbe ? slot : -1;
+      if (this.capturing >= 0 || !this.liveProbe) return;
+    }
+    const n = Math.max(1, Math.min(6, this.liveFacesPerFrame));
+    for (let k = 0; k < n && this.liveFace < 6; k++) this.liveFaces.push(this.liveFace++);
+  }
+
+  /** Static probes (at most MAX_PROBES - 1 with a live probe) and the live probe last. */
+  private allProbes(): ReflectionProbe[] {
+    if (!this.liveProbe || !this.liveReady) return this.probes.slice(0, this.liveProbe ? MAX_PROBES - 1 : MAX_PROBES);
+    return [...this.probes.slice(0, MAX_PROBES - 1), this.liveProbe];
   }
 
   /** The environment pass: LUT once, the sky cube when dirty, then this frame's probe. */
@@ -845,11 +887,35 @@ export class Renderer {
     if (this.skyDirty) {
       this.skyDirty = false;
       const e = this.environment;
-      env.encodeSky(encoder, e.skyZenith, e.skyHorizon, e.ground);
+      env.encodeSky(encoder, {
+        zenith: e.skyZenith,
+        horizon: e.skyHorizon,
+        ground: e.ground,
+        sunDirection: e.sunDirection,
+        sunColor: e.sunColor,
+        softboxes: e.softboxes,
+      });
       env.encodeFilter(encoder, 0);
     }
+    if (this.liveFaces.length) {
+      this.encodeCaptureFaces(encoder, this.liveFaces);
+      if (this.liveFace === 6) {
+        env.encodeFilter(encoder, this.liveSlot + 1);
+        this.liveFace = 0;
+        this.liveReady = true;
+        this.liveUpdates++;
+      }
+      return;
+    }
     if (this.capturing < 0) return;
-    for (let face = 0; face < 6; face++) {
+    this.encodeCaptureFaces(encoder, [0, 1, 2, 3, 4, 5]);
+    env.encodeFilter(encoder, this.capturing + 1);
+  }
+
+  /** Renders cube faces of this frame's capture into the source cube. */
+  private encodeCaptureFaces(encoder: GPUCommandEncoder, faces: number[]): void {
+    const env = this.environmentMaps;
+    for (const face of faces) {
       const target = env.captureTarget(face);
       const pass = encoder.beginRenderPass({
         label: `probe-capture-${face}`,
@@ -866,7 +932,6 @@ export class Renderer {
       pass.draw(3);
       pass.end();
     }
-    env.encodeFilter(encoder, this.capturing + 1);
   }
 
   /** Draws one frame into `target` (a canvas's current texture or an offscreen texture). */
@@ -885,7 +950,7 @@ export class Renderer {
     this.viewport = [target.width, target.height];
     this.trackEnvironment();
     this.environmentMaps.writeProbes(
-      this.probes.map((p) => ({
+      this.allProbes().map((p) => ({
         ...p,
         position: sub(p.position, origin),
         boxMin: sub(p.boxMin, origin),
@@ -905,7 +970,14 @@ export class Renderer {
       drawn = { ...relative, proj };
     }
     this.writeFrame(drawn, relative, jitter);
-    if (this.capturing >= 0) this.writeCaptureFrames(sub(this.probes[this.capturing].position, origin));
+    const captureAt = this.liveFaces.length
+      ? this.liveProbe!.position
+      : this.capturing >= 0
+        ? this.probes[this.capturing].position
+        : undefined;
+    if (captureAt) this.writeCaptureFrames(sub(captureAt, origin));
+    // Live captures draw only what's near the probe.
+    this.captureNear = this.liveFaces.length ? { center: sub(captureAt!, origin), radius: this.liveRadius } : undefined;
 
     this.prepareInstances(relative, items);
 
@@ -1002,7 +1074,7 @@ export class Renderer {
     const capture: number[] = [];
     const inputs: BatchInput[] = batches.map((b) => {
       const captureOffset = capture.length;
-      for (const i of b.instances) if (inProbes[i]) capture.push(i);
+      for (const i of b.instances) if (inProbes[i] && this.nearCapture(i)) capture.push(i);
       return { indexCount: b.key.count, count: b.instances.length, offset: b.offset, captureOffset };
     });
     this.batches = batches.map((b, i) => ({
@@ -1158,6 +1230,15 @@ export class Renderer {
   }
   private nextViewId = 0;
 
+  /** Whether instance i is near enough this frame's capture to be drawn into it. */
+  private nearCapture(i: number): boolean {
+    const near = this.captureNear;
+    if (!near) return true;
+    const { center, radius } = this.spheres[i];
+    const d = Math.hypot(center[0] - near.center[0], center[1] - near.center[1], center[2] - near.center[2]);
+    return d - radius < near.radius;
+  }
+
   /** Frame uniforms for the six faces of a probe captured at `position`. */
   private writeCaptureFrames(position: Vec3): void {
     const proj = perspective(mat4(), Math.PI / 2, 1, 0.1, 1000);
@@ -1201,7 +1282,7 @@ export class Renderer {
     f.set([w, h, 1 / w, 1 / h], 140);
     const far = capture ? 0 : CLUSTER_FAR;
     f.set([frustum.near, far, CLUSTER_Z / Math.log(CLUSTER_FAR / frustum.near), this.lights.length], 144);
-    const probes = !capture && this.useProbes && this.probes.length > 0;
+    const probes = !capture && this.useProbes && (this.probes.length > 0 || this.liveProbe !== null);
     f.set([probes ? 1 : 0, this.debugProbes && !capture ? 1 : 0, capture ? 1 : 0, 0], 148);
   }
 
