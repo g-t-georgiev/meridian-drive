@@ -38,7 +38,7 @@ export interface RaceHost {
   /** Plays a race sound (the bank's event for this trigger), if the game has sound. */
   sound?(trigger: Trigger): void;
   /** The model the ghost car is drawn with. */
-  ghostGlb(): Uint8Array;
+  ghostGlb(): Promise<Uint8Array>;
   /** The physics state hash now. */
   stateHash(): string;
   /** The world's roads (for a course's route), if it has any. */
@@ -235,7 +235,7 @@ export class RaceDirector {
       return;
     }
     if (this.ghost) return;
-    const asset = await loadGltf(this.host.ghostGlb());
+    const asset = await loadGltf(await this.host.ghostGlb());
     for (const m of asset.materials) {
       m.opacity = GHOST_OPACITY;
       m.emissive = [m.emissive[0] + 0.05, m.emissive[1] + 0.12, m.emissive[2] + 0.25];

@@ -100,7 +100,24 @@ Blender keeps object names unique across the file, so the same name can't be use
 6. **Make the lower levels:** duplicate the collection into `lod1` and `lod2`, rename with suffixes, and simplify (Decimate, fewer wheel segments, merged trim).
 7. **Export** each level as above, to `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb`.
 8. **Check:** `bun run car-check <id>_lod0.glb <id>_lod1.glb <id>_lod2.glb --spec <spec>.json`. Fix every error; read the warnings.
-9. **Look at it** in the car viewer (step 4 of this kit), then in the game (step 2: the spec's `overrides.meridian.model` names the files).
+9. **Look at it** in the car viewer (coming in a later step of this kit), then in the game: put the files under `content/cars/<id>/` and name them in the spec (see [In the game](#in-the-game)).
+
+## In the game
+
+A car spec names its model in `overrides.meridian`:
+
+```jsonc
+"overrides": { "meridian": { "model": "vela/vela-gt", "paint": [0.04, 0.16, 0.42] } }
+```
+
+- **`model`** names one of these:
+  - `hero-gt`: the generated hero car;
+  - a **.glb set**: a path under `content/cars/` (`vela/vela-gt` loads `content/cars/vela/vela-gt_lod0.glb`, `_lod1` and `_lod2`), a URL, or one of the files by name (`vela-gt_lod0.glb`).
+- **Missing levels:** a missing lower level is skipped, and the last level loaded is drawn from there on.
+- **Fallback:** when LOD0 can't be loaded, the car is drawn as the generated hero car, and the console says why.
+- **Check on load:** a loaded model is checked against the spec, and any contract errors (a wheel off its hub, say) are logged as warnings. The model is still drawn, so the mistake shows.
+- **`paint`** recolours the `paint` material of whatever is loaded. Traffic cars share the player's model and repaint it per car.
+- **Shared loading:** the player's car, its race ghost and the traffic load the model once (`CarModels` in `apps/game/src/car-model.ts`).
 
 ## Checking a car
 

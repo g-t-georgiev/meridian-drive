@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@meridian/audio": "workspace:*",
+    "@meridian/car-check": "workspace:*",
     "@meridian/ecs": "workspace:*",
     "@meridian/perf": "workspace:*",
     "@meridian/physics": "workspace:*",

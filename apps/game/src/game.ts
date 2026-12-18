@@ -6,7 +6,7 @@
 import { indexOf, Scheduler, Services, World, type Entity } from '@meridian/ecs';
 import type { AssistLevel, Physics, PhysicsModule } from '@meridian/physics';
 import { findNode, loadGltf, Renderer, worldMatrices, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
-import { carModelGlbs } from './car-model.ts';
+import { carAssets, CarModels } from './car-model.ts';
 import { ChaseCamera } from './chase-camera.ts';
 import {
   AudioControlsService,
@@ -101,6 +101,8 @@ export interface GameOptions {
   quality?: { terrainFar: number; carLodScale: number };
   /** Races: this world's name and courses, where personal bests are kept, the race HUD and keys. */
   race?: { world: string; courses: Course[]; store: GhostStore; hud?: RaceHudSink; input?: InputSource };
+  /** Where a modelled car's files (content/cars/…) are served; default: as named. */
+  carModelUrl?: (path: string) => string;
   /** Ambient traffic around the player; left out, the roads stay empty. */
   traffic?: TrafficSettings;
   /** Events (with races): this world's event files, where progress is kept, their screens. */
@@ -120,6 +122,8 @@ export class Game implements RaceHost {
   terrain: TerrainStreamer;
   readonly tickRate: number;
   carSpec = '';
+  /** Car models by spec (generated, or a modelled car's .glb set), loaded once each. */
+  readonly carModels: CarModels;
   /** Draw items systems add (race gates, the ghost car). */
   readonly scene = new Set<DrawItem>();
   race?: RaceDirector;
@@ -202,6 +206,7 @@ export class Game implements RaceHost {
         if (options.events.hud) this.services.provide(EventsHudService, options.events.hud);
       }
     }
+    this.carModels = new CarModels(options.carModelUrl);
     this.trafficSettings = options.traffic;
     this.pedestrianSettings = options.pedestrians;
     this.scheduler = new Scheduler(this.world, this.services, { tickRate: this.tickRate });
@@ -241,7 +246,7 @@ export class Game implements RaceHost {
     if (game.trafficSettings && !options.world.noTraffic) {
       // Traffic cars are the player's car (its physics and model), repainted.
       const traffic = new TrafficDirector(options.physics, options.world.roads, game.carSpec, game.trafficSettings);
-      if (game.renderer) await traffic.load(game.renderer, game.carLodScale);
+      if (game.renderer) await traffic.load(game.renderer, game.carLodScale, game.carModels);
       game.traffic = traffic;
       game.services.provide(TrafficService, traffic);
     }
@@ -289,8 +294,7 @@ export class Game implements RaceHost {
     this.world.add(e, CarTelemetry, { state: this.physics.car_state(id), drive: this.physics.car_telemetry(id) });
     this.world.add(e, CarInput, { input: { ...NEUTRAL } });
     if (this.renderer) {
-      const glbs = carModelGlbs(spec);
-      const assets = await Promise.all(glbs.lods.map((g) => loadGltf(g)));
+      const { assets, glbs } = await carAssets(this.carModels, spec);
       const renderer = this.renderer;
       const models = await Promise.all(assets.map((a) => renderer.createModel(a)));
       const asset = assets[0];
@@ -363,7 +367,7 @@ export class Game implements RaceHost {
     const look = this.traffic ?? this.trafficLook;
     if (look) director.shareLook(look);
     else if (this.renderer) {
-      await director.load(this.renderer, this.carLodScale);
+      await director.load(this.renderer, this.carLodScale, this.carModels);
       this.trafficLook = director;
     }
     return director;
@@ -383,8 +387,8 @@ export class Game implements RaceHost {
   }
 
   /** The ghost car's model: the player's car at its middle level of detail. */
-  ghostGlb(): Uint8Array {
-    const { lods } = carModelGlbs(this.carSpec);
+  async ghostGlb(): Promise<Uint8Array> {
+    const { lods } = await this.carModels.glbs(this.carSpec);
     return lods[Math.min(1, lods.length - 1)];
   }
 
