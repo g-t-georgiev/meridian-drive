@@ -40,7 +40,15 @@ import {
 } from './culling.ts';
 import { CAPTURE_VIEW, GpuCuller, type BatchInput } from './cull-pass.ts';
 import { FrameGraph, type PassContext } from './frame-graph.ts';
-import { addEnvironmentPass, cubeFaceView, ENV_MAPS, ENV_SIZE, MAX_PROBES, type ReflectionProbe } from './ibl.ts';
+import {
+  addEnvironmentPass,
+  cubeFaceView,
+  ENV_MAPS,
+  ENV_SIZE,
+  inCubeFace,
+  MAX_PROBES,
+  type ReflectionProbe,
+} from './ibl.ts';
 import { EnvironmentMaps } from './ibl-gpu.ts';
 import { ClusteredLights } from './light-pass.ts';
 import { relativeCamera, relativeModel } from './origin.ts';
@@ -227,7 +235,17 @@ export class Renderer {
    */
   liveProbe: ReflectionProbe | null = null;
   liveFacesPerFrame = 1;
-  liveRadius = 120;
+  liveRadius = 100;
+  /**
+   * A whole live capture is redone once the probe has moved `liveMove` metres since the last
+   * one began, or `liveRefreshFrames` frames after it (traffic passing a parked car); a still
+   * probe isn't recaptured every frame.
+   */
+  liveMove = 0.5;
+  liveRefreshFrames = 60;
+  /** Where the last live capture began, and frames since it finished. */
+  private liveFrom?: Vec3;
+  private liveAge = 0;
   /** The next live face to capture, and the probe slot the faces so far belong to. */
   private liveFace = 0;
   private liveSlot = -1;
@@ -252,7 +270,7 @@ export class Renderer {
   /** This frame's probe capture (index into `probes`), or -1. */
   private capturing = -1;
   /** This frame's capture draws only instances within this sphere (relative), if set. */
-  private captureNear?: { center: Vec3; radius: number };
+  private captureNear?: { center: Vec3; radius: number; faces: number[] };
   private readonly frameBuffer: GPUBuffer;
   private frameGroup: GPUBindGroup;
   /** Screen-space AO and contact shadows (a depth prepass, then the ao pass). */
@@ -870,6 +888,18 @@ export class Renderer {
       this.liveSlot = this.liveProbe ? slot : -1;
       if (this.capturing >= 0 || !this.liveProbe) return;
     }
+    // Between captures: wait until the probe moves or the last one gets old.
+    if (this.liveFace === 0 && this.liveReady) {
+      this.liveAge++;
+      const p = this.liveProbe.position;
+      const from = this.liveFrom ?? p;
+      const moved = Math.hypot(p[0] - from[0], p[1] - from[1], p[2] - from[2]);
+      if (moved < this.liveMove && this.liveAge < this.liveRefreshFrames) return;
+    }
+    if (this.liveFace === 0) {
+      this.liveFrom = [...this.liveProbe.position];
+      this.liveAge = 0;
+    }
     const n = Math.max(1, Math.min(6, this.liveFacesPerFrame));
     for (let k = 0; k < n && this.liveFace < 6; k++) this.liveFaces.push(this.liveFace++);
   }
@@ -900,7 +930,7 @@ export class Renderer {
     if (this.liveFaces.length) {
       this.encodeCaptureFaces(encoder, this.liveFaces);
       if (this.liveFace === 6) {
-        env.encodeFilter(encoder, this.liveSlot + 1);
+        env.encodeFilter(encoder, this.liveSlot + 1, true);
         this.liveFace = 0;
         this.liveReady = true;
         this.liveUpdates++;
@@ -977,7 +1007,9 @@ export class Renderer {
         : undefined;
     if (captureAt) this.writeCaptureFrames(sub(captureAt, origin));
     // Live captures draw only what's near the probe.
-    this.captureNear = this.liveFaces.length ? { center: sub(captureAt!, origin), radius: this.liveRadius } : undefined;
+    this.captureNear = this.liveFaces.length
+      ? { center: sub(captureAt!, origin), radius: this.liveRadius, faces: this.liveFaces }
+      : undefined;
 
     this.prepareInstances(relative, items);
 
@@ -1235,8 +1267,11 @@ export class Renderer {
     const near = this.captureNear;
     if (!near) return true;
     const { center, radius } = this.spheres[i];
-    const d = Math.hypot(center[0] - near.center[0], center[1] - near.center[1], center[2] - near.center[2]);
-    return d - radius < near.radius;
+    const d: Vec3 = [center[0] - near.center[0], center[1] - near.center[1], center[2] - near.center[2]];
+    if (Math.hypot(...d) - radius >= near.radius) return false;
+    // And inside one of this frame's cube faces (a 90° frustum: off its axis by at most the
+    // distance along it, give or take the radius).
+    return near.faces.some((face) => inCubeFace(face, d, radius));
   }
 
   /** Frame uniforms for the six faces of a probe captured at `position`. */

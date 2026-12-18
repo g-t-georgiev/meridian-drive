@@ -19,6 +19,7 @@ const SOURCE_MIPS = Math.log2(ENV_SIZE) + 1;
 /** The SH pass integrates this mip of the source cube (32 x 32 per face). */
 const SH_MIP = 2;
 const PREFILTER_SAMPLES = 128;
+const QUICK_PREFILTER_SAMPLES = 32;
 const PARAM_STRIDE = 256;
 
 const CUBE_DIR_WGSL = /* wgsl */ `
@@ -84,7 +85,7 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 const PREFILTER_WGSL = /* wgsl */ `
 ${CUBE_DIR_WGSL}
 ${HAMMERSLEY_WGSL}
-const SAMPLES = ${PREFILTER_SAMPLES}u;
+override SAMPLES: u32 = ${PREFILTER_SAMPLES}u;
 const SOURCE_SIZE = ${ENV_SIZE}.0;
 @group(0) @binding(0) var src: texture_cube<f32>;
 @group(0) @binding(1) var smp: sampler;
@@ -326,6 +327,8 @@ export class EnvironmentMaps {
   private readonly skyPipeline: GPURenderPipeline;
   private readonly downsamplePipeline: GPURenderPipeline;
   private readonly prefilterPipeline: GPURenderPipeline;
+  /** The same with fewer samples, for a live probe (refiltered many times a second). */
+  private readonly quickPrefilterPipeline: GPURenderPipeline;
   private readonly shPipeline: GPUComputePipeline;
   private readonly skyGroup: GPUBindGroup;
   private readonly downsampleGroups: GPUBindGroup[] = [];
@@ -467,13 +470,22 @@ export class EnvironmentMaps {
       paramLayoutEntry(2, GPUShaderStage.FRAGMENT),
     ]);
     const prefilterModule = device.createShaderModule({ label: 'env-prefilter', code: PREFILTER_WGSL });
-    this.prefilterPipeline = device.createRenderPipeline({
-      label: 'env-prefilter',
-      layout: device.createPipelineLayout({ bindGroupLayouts: [prefilterLayout] }),
-      vertex: { module: prefilterModule, entryPoint: 'vs' },
-      fragment: { module: prefilterModule, entryPoint: 'fs', targets: [{ format: ENV_FORMAT }] },
-      primitive: { topology: 'triangle-list' },
-    });
+    const prefilter = (samples: number) =>
+      device.createRenderPipeline({
+        label: `env-prefilter-${samples}`,
+        layout: device.createPipelineLayout({ bindGroupLayouts: [prefilterLayout] }),
+        vertex: { module: prefilterModule, entryPoint: 'vs' },
+        fragment: {
+          module: prefilterModule,
+          entryPoint: 'fs',
+          targets: [{ format: ENV_FORMAT }],
+          constants: { SAMPLES: samples },
+        },
+        primitive: { topology: 'triangle-list' },
+      });
+    this.prefilterPipeline = prefilter(PREFILTER_SAMPLES);
+    // The PDF-based source mips keep few samples smooth; a live probe is refiltered often.
+    this.quickPrefilterPipeline = prefilter(QUICK_PREFILTER_SAMPLES);
     this.prefilterGroup = device.createBindGroup({
       layout: prefilterLayout,
       entries: [
@@ -569,7 +581,7 @@ export class EnvironmentMaps {
    * After the source cube's mip 0 holds an environment: builds its mips, prefilters it into
    * cube-array slot `slot` and projects it into that slot's SH coefficients.
    */
-  encodeFilter(encoder: GPUCommandEncoder, slot: number): void {
+  encodeFilter(encoder: GPUCommandEncoder, slot: number, quick = false): void {
     for (let mip = 1; mip < SOURCE_MIPS; mip++)
       for (let face = 0; face < 6; face++) {
         const pass = encoder.beginRenderPass({
@@ -589,7 +601,7 @@ export class EnvironmentMaps {
             { view: this.faceView(this.texture, slot * 6 + face, mip), loadOp: 'clear', storeOp: 'store' },
           ],
         });
-        pass.setPipeline(this.prefilterPipeline);
+        pass.setPipeline(quick ? this.quickPrefilterPipeline : this.prefilterPipeline);
         pass.setBindGroup(0, this.prefilterGroup, [(mip * 6 + face) * PARAM_STRIDE]);
         pass.draw(3);
         pass.end();

@@ -262,3 +262,17 @@ interface GraphLike {
 export function addEnvironmentPass(graph: GraphLike, run: (encoder: GPUCommandEncoder) => void): void {
   graph.addPass({ name: 'environment', reads: [SHADOW_MAP], writes: [ENV_MAPS], execute: (ctx) => run(ctx.encoder) });
 }
+
+/**
+ * Whether a sphere (centre `d` relative to the capture point, radius `r`) can be seen in cube
+ * face `face`: conservative, against the face's four 45° side planes.
+ */
+export function inCubeFace(face: number, d: Vec3, r: number): boolean {
+  const a = cubeDir(face, 0, 0);
+  const u = cubeDir(face, 1, 0).map((x, i) => x - a[i]) as Vec3;
+  const v = cubeDir(face, 0, 1).map((x, i) => x - a[i]) as Vec3;
+  const dot = (x: Vec3, y: Vec3) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+  const t = dot(d, a);
+  const slack = r * Math.SQRT2;
+  return Math.abs(dot(d, u)) - t <= slack && Math.abs(dot(d, v)) - t <= slack;
+}
