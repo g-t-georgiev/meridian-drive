@@ -88,17 +88,49 @@ File → Export → glTF 2.0, once per level, with that level's collection activ
 - **Compression:** Draco **off** (the game's loader doesn't decode it).
 - **Animation, Shape Keys, Skinning:** off.
 
-Blender keeps object names unique across the file, so the same name can't be used in two collections. Name the lower levels' objects with a suffix (`wheel_FL.lod1`, `body.lod2`). The kit's export script, coming in step 3, strips the suffixes as it exports. Until then, keep each level in its own `.blend` file.
+Blender keeps object names unique across the file, so the same name can't be used in two collections. Name the lower levels' objects with a suffix (`wheel_FL.lod1`, `body.lod2`). The kit's add-on (below) makes the copies with those suffixes and strips them as it exports. Without the add-on, keep each level in its own `.blend` file.
+
+## The Blender kit
+
+[`tools/blender/meridian_car_kit.py`](../tools/blender/meridian_car_kit.py) is a Blender add-on for 4.2 or later.
+
+- **Install:** Edit → Preferences → Add-ons → Install from Disk, then tick it.
+- **Where:** a **Meridian** tab in the 3D view's sidebar (N).
+
+It has three buttons:
+
+- **Make LOD collections:** copies the car in the `lod0` collection into `lod1` and `lod2`, named `<name>.lod1` and `<name>.lod2`, ready to simplify.
+- **Check:** checks each level's names, parents and transforms against the contract, and lists problems in the status bar and the Info editor. It doesn't read the spec: run `car-check` on the exported files for that.
+- **Export LODs:** writes `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb` into the folder set in the panel, one per collection.
+  - It takes the `.lodN` suffixes off the names and uses the settings above.
+  - It skips a level with errors.
+  - It prints the `car-check` command for the files to the system console (Window → Toggle System Console).
+
+### A template from the spec
+
+```sh
+bun run car-template --spec crates/vehicle/cars/<id>.json --out <id>_template.glb
+```
+
+It writes the contract's node tree with everything where the spec puts it:
+
+- `chassis` at the origin;
+- a box `body` the size of a car on those wheels;
+- each `wheel_XX` at its hub, with a tyre of the spec's radius;
+- the four lamps;
+- one material per role.
+
+Import it into a collection named `lod0` (File → Import → glTF 2.0) and model over it. It passes `car-check`, so every pivot starts right.
 
 ## The first car, step by step
 
-1. **Start from the spec.** Copy `crates/vehicle/cars/hero-gt.json` to a new spec, or use the hero car's own. The wheel positions and radii are fixed by the physics, so note them.
-2. **Lay out the pivots.** Add an Empty named `chassis` at the origin. Add one Empty per wheel at its hub, converted to Blender as above (`x, −z, y`), and parent each to `chassis`.
+1. **Start from the spec.** Copy `crates/vehicle/cars/hero-gt.json` to a new spec, or use the hero car's own. The wheel positions and radii are fixed by the physics.
+2. **Lay out the pivots.** Make the spec's template (`bun run car-template`, above) and import it into a collection named `lod0`. By hand instead: add an Empty named `chassis` at the origin, and one Empty per wheel at its hub, converted to Blender as above (`x, −z, y`), each parented to `chassis`.
 3. **Model** the body facing −Y around the origin. Model each wheel (tyre, rim) centred on its Empty and parent the meshes to it. Name the body `body`. Add lamps as meshes named `light_head_L` and so on.
 4. **Materials:** name them by role (`paint`, `glass`, `tyre`, `rim`, …).
 5. **Apply transforms:** select everything and use Ctrl+A → Rotation & Scale. The wheel Empties keep their location and end up with no rotation or scale.
-6. **Make the lower levels:** duplicate the collection into `lod1` and `lod2`, rename with suffixes, and simplify (Decimate, fewer wheel segments, merged trim).
-7. **Export** each level as above, to `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb`.
+6. **Make the lower levels:** use **Make LOD collections**, then simplify `lod1` and `lod2` (Decimate, fewer wheel segments, merged trim). Press **Check**.
+7. **Export** with **Export LODs**, into `content/cars/<id>/`, as `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb`.
 8. **Check:** `bun run car-check <id>_lod0.glb <id>_lod1.glb <id>_lod2.glb --spec <spec>.json`. Fix every error; read the warnings.
 9. **Look at it** in the car viewer (coming in a later step of this kit), then in the game: put the files under `content/cars/<id>/` and name them in the spec (see [In the game](#in-the-game)).
 
