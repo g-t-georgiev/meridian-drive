@@ -5,7 +5,9 @@
   "description": "Custom WebGPU renderer: device setup, glTF loading, PBR shading with clearcoat car paint, analytic sky.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./ktx2": "./src/ktx2.ts",
+    "./basis-web": "./src/basis-web.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

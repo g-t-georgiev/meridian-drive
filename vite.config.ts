@@ -8,10 +8,17 @@ export default defineConfig({
     singleQuote: true,
     printWidth: 120,
     // The world editor writes the edits files in its own layout (one point per line).
-    ignorePatterns: ['**/pkg/**', 'target/**', '**/test-output/**', 'bun.lock', 'content/worlds/*/edits.json'],
+    ignorePatterns: [
+      '**/pkg/**',
+      '**/vendor/**',
+      'target/**',
+      '**/test-output/**',
+      'bun.lock',
+      'content/worlds/*/edits.json',
+    ],
   },
   lint: {
-    ignorePatterns: ['**/pkg/**', 'target/**'],
+    ignorePatterns: ['**/pkg/**', '**/vendor/**', 'target/**'],
     jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
     rules: { 'vite-plus/prefer-vite-plus-imports': 'error' },
     options: { typeAware: true, typeCheck: true },

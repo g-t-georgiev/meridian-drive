@@ -12,7 +12,8 @@
     "typecheck": "bun run --filter '*' typecheck",
     "prepare": "vp config",
     "car-check": "bun packages/car-check/src/cli.ts",
-    "car-template": "bun packages/car-check/src/template-cli.ts"
+    "car-template": "bun packages/car-check/src/template-cli.ts",
+    "car-ktx2": "bun packages/car-check/src/ktx2-cli.ts"
   },
   "devDependencies": {
     "vite": "catalog:",
