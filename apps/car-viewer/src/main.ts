@@ -30,6 +30,7 @@ import {
   type Quat,
 } from '@meridian/render';
 import { LOD_BUDGETS, LOD_DISTANCES, type Lod } from '@meridian/car-check';
+import { enableKtx2 } from '@meridian/render/basis-web';
 import heroSpec from '../../../crates/vehicle/cars/hero-gt.json?raw';
 import coupeSpec from '../../../crates/vehicle/cars/sample-coupe.json?raw';
 import coupeProto7Spec from '../../../crates/vehicle/cars/coupe-proto7.json?raw';
@@ -128,6 +129,7 @@ function segmented<T extends string>(el: HTMLElement, options: [T, string][], va
 }
 
 async function main(): Promise<void> {
+  enableKtx2();
   const gpu = await initWebGpu(canvas);
   // `?msaa=1` draws without multisampling, as the game's low tier does (for timing it).
   const sampleCount = params.get('msaa') === '1' ? 1 : 4;

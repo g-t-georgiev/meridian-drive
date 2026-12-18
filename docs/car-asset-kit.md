@@ -62,7 +62,7 @@ Materials are found by name, by their **role**. A name is a role, or a role and 
 - **Glass:** `alphaMode: BLEND` with the base colour's alpha as its opacity. It is drawn after the solid parts, farthest first, back faces then front faces, with its reflections at full strength. Keep each window one closed surface or one sheet; don't stack glass layers.
 - **Double-sided** (`doubleSided`) draws both faces, for single sheets seen from both sides (wheel-arch liners). Everything else has its back faces culled.
 - **Bright lamps:** `KHR_materials_emissive_strength` is read; the emissive factor times its strength is the lamp's radiance.
-- **Textures:** base colour, metal/roughness, normal, occlusion and emission, as PNG or JPEG. KTX2 comes later.
+- **Textures:** base colour, metal/roughness, normal, occlusion and emission. Export them as PNG, then compress them into KTX2 with `bun run car-ktx2` ([below](#compressing-textures)). Sides are multiples of 4 (powers of two are best).
 
 ### Credit
 
@@ -87,7 +87,7 @@ The game aims for car detail on a par with modern racing games, so a car's neare
 - **LOD0** is where the realism lives: bevelled panels, smooth normals, proper rims, tyres and lamp internals. Bake fine detail (grilles, vents, tread) into normal and occlusion maps where you can.
 
 - **Primitives:** a mesh has one primitive per material on it, and each is a draw call per batch. Merge parts that share a material. Each wheel's parts count once per wheel.
-- **Size:** all four files of one car together stay **under 30 MB**. KTX2 textures (coming) keep a 4K car well inside it; for now use PNG or JPEG.
+- **Size:** all four files of one car together stay **under 30 MB**. KTX2 textures keep a 4K car well inside it.
 - **For scale:** the generated hero car, a placeholder, has three levels of about 6,500, 2,300 and 500 triangles (31, 31 and 16 primitives) and no LOD3.
 
 ### Shared with Unreal
@@ -102,12 +102,24 @@ File → Export → glTF 2.0, once per level, with that level's collection activ
 - **Include:** Limit to **Active Collection**. Leave out cameras and lights (lamps are nodes, not Blender lights).
 - **Transform:** **+Y Up** on.
 - **Data → Mesh:** Apply Modifiers on; UVs and Normals on; Tangents optional (the game makes them if missing). Vertex colours off.
-- **Data → Material:** Export. **Images:** Automatic, or JPEG for large colour maps.
+- **Data → Material:** Export. **Images:** PNG (the KTX2 step below takes PNG only).
 - **Compression:** Draco **off** (the game's loader doesn't decode it).
 - **Animation, Shape Keys, Skinning:** off.
 - **Copyright:** the car's credit (author and licence).
 
 Blender keeps object names unique across the file, so the same name can't be used in two collections. Name the lower levels' objects with a suffix (`wheel_FL.lod1`, `body.lod3`). The kit's add-on (below) makes the copies with those suffixes and strips them as it exports. Without the add-on, keep each level in its own `.blend` file.
+
+### Compressing textures
+
+```sh
+bun run car-ktx2 content/cars/<id>/<id>_lod0.glb content/cars/<id>/<id>_lod1.glb … [--fit] [--no-rdo]
+```
+
+It recompresses each file's PNG textures into KTX2 with Basis Universal UASTC payloads (glTF `KHR_texture_basisu`, Zstandard-supercompressed, mips included), in place. The original is kept beside it as `<name>.png-textures.glb`; don't commit those. The game transcodes each texture as it loads: to BC7 on desktops, ASTC or ETC2 on phones, plain RGBA where the GPU has none of them. Compressed, a texture takes a quarter of its RGBA size in GPU memory.
+
+- **Colour** maps (base colour, emission) are encoded as sRGB, **normal maps** with the encoder's normal-map settings, the rest (metal/roughness, occlusion) as linear data. The tool finds out which is which from the materials.
+- **Left as they are,** with a note: JPEG images, sides that aren't multiples of 4, and images over the encoder's limit of about 12 megapixels. A 4096 × 4096 map is over it: `--fit` halves such an image until it fits (to 2048 × 2048), otherwise it stays PNG.
+- `--no-rdo` turns off rate-distortion optimisation: a slightly better image in a bigger file.
 
 ## The Blender kit
 
@@ -149,7 +161,7 @@ Import it into a collection named `lod0` (File → Import → glTF 2.0) and mode
 4. **Materials:** name them by role (`paint`, `glass`, `tyre`, `rim`, …).
 5. **Apply transforms:** select everything and use Ctrl+A → Rotation & Scale. The wheel Empties keep their location and end up with no rotation or scale.
 6. **Make the lower levels:** use **Make LOD collections**, then simplify `lod1`, `lod2` and `lod3` to their budgets (Decimate, fewer wheel segments, merged trim). Press **Check**.
-7. **Export** with **Export LODs**, into `content/cars/<id>/`, as `<id>_lod0.glb` to `<id>_lod3.glb`.
+7. **Export** with **Export LODs**, into `content/cars/<id>/`, as `<id>_lod0.glb` to `<id>_lod3.glb`. If the car has textures, compress them: `bun run car-ktx2` on the four files ([Compressing textures](#compressing-textures)).
 8. **Check:** `bun run car-check <id>_lod0.glb <id>_lod1.glb <id>_lod2.glb <id>_lod3.glb --spec <spec>.json`. Fix every error; read the warnings.
 9. **Look at it** in the car viewer ([below](#the-car-viewer)), then in the game: put the files under `content/cars/<id>/` and name them in the spec (see [In the game](#in-the-game)).
 

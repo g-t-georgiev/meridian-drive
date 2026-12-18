@@ -13,13 +13,17 @@
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "car-check": "bun src/cli.ts"
+    "car-check": "bun src/cli.ts",
+    "car-ktx2": "bun src/ktx2-cli.ts"
   },
   "dependencies": {
-    "@meridian/render": "workspace:*"
+    "@meridian/render": "workspace:*",
+    "ktx2-encoder": "0.6.0",
+    "pngjs": "^7.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/pngjs": "^6.0.5",
     "@webgpu/types": "^0.1.74",
     "typescript": "^5.9.0"
   }

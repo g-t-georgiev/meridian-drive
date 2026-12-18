@@ -32,6 +32,7 @@ import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
 import { FrameRateGovernor } from '@meridian/perf';
 import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
+import { enableKtx2 } from '@meridian/render/basis-web';
 import carSounds from '../../../content/audio/car.json' with { type: 'json' };
 import voiceSounds from '../../../content/audio/voices.json' with { type: 'json' };
 import heroCarSpec from '../../../crates/vehicle/cars/hero-gt.json?raw';
@@ -122,6 +123,7 @@ async function loadWorld(): Promise<WorldSource> {
 async function main(): Promise<void> {
   status.textContent = 'Loading physics and world…';
   const quality = pickQuality(browserHints(params));
+  enableKtx2();
   const [physics, world, gpu] = await Promise.all([
     loadPhysics({ moduleUrl: new URL(physicsGlueUrl, location.href), wasmUrl: physicsWasmUrl }),
     loadWorld(),

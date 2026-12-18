@@ -84,3 +84,5 @@ Modelled cars ([docs/car-asset-kit.md](docs/car-asset-kit.md)) live in `content/
 ## Code dependencies
 
 Third-party libraries come with their own licences, in `bun.lock` and `Cargo.lock`. Rapier, glam and wasm-bindgen are Apache-2.0 / MIT, and pngjs is MIT. A dependency licence report belongs in the release checklist.
+
+- **Basis Universal** (KTX2 textures), Apache-2.0, © Binomial LLC. The game ships its transcoder, taken from `three` 0.187.0 (MIT; only those two files are used). The car kit's `car-ktx2` tool uses its encoder through `ktx2-encoder` 0.6.0 (MIT, with `ktx-parse`, MIT). Both versions are pinned exactly. Its NOTICE must ship with the game: it is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which the release checklist must put on the credits screen.

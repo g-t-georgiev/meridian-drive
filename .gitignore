@@ -6,3 +6,6 @@ out/
 # Derived world data: rebuild with `bun run --filter @meridian/world-import area <area>` (see data/README.md)
 /data/osm/
 /data/world/
+
+# Originals the car-ktx2 tool keeps beside each recompressed car file
+*.png-textures.glb

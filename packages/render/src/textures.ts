@@ -130,9 +130,8 @@ export function sniffMimeType(bytes: Uint8Array): string | undefined {
 
 /**
  * Hook for image formats the browser can't decode, such as KTX2/Basis (KHR_texture_basisu).
- * A decoder returns a finished GPU texture, mips included.
- *
- * TODO(render): a KTX2 decoder that transcodes Basis to BC7/ASTC/ETC2 by device features.
+ * A decoder returns a finished GPU texture, mips included. `enableKtx2()` from
+ * `@meridian/render/basis-web` registers the KTX2 one (ktx2.ts).
  */
 export interface TextureDecoder {
   readonly mimeTypes: readonly string[];

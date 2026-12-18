@@ -89,14 +89,18 @@ They press the same keys the keyboard does, so the driver controls' ramps, the H
 
 A player's first download is the game build plus the world data fetched before the first drive: the manifest, the road graph and the terrain tiles around the spawn point. The budget is `FIRST_DOWNLOAD_BUDGET_BYTES`, 50 MB. `vp run --filter @meridian/game budget` checks a build ([`apps/game/scripts/download-budget.ts`](../apps/game/scripts/download-budget.ts)). The spawn point isn't known there, so it counts the 49 largest tiles (the 7 × 7 ring) as an upper bound.
 
-Today, measured on 17 December 2026:
+Today, measured on 18 December 2026:
 
 | Part                                             | Raw     | gzip   |
 | ------------------------------------------------ | ------- | ------ |
-| Game build (JS, physics WASM, HTML)              | 2.5 MB  | 0.9 MB |
+| Game build (JS, physics WASM, HTML)              | 3.2 MB  | 1.1 MB |
+| Coupe Proto-7 (its four levels)                  | 8.6 MB  | 2.7 MB |
+| Basis Universal transcoder (for KTX2 textures)   | 0.6 MB  | 0.3 MB |
 | Hollywood first load (manifest, graph, 49 tiles) | 3.4 MB  | 0.9 MB |
-| **First download**                               | 5.9 MB  | 1.8 MB |
+| **First download**                               | 15.8 MB | 5.0 MB |
 | The whole Hollywood world, for comparison        | 13.0 MB |        |
+
+The transcoder (58 KB of script, 527 KB of WebAssembly) is fetched only when the first KTX2 texture loads, and a car's levels only when it's driven, but the check counts every file in the build, so the figure is an upper bound.
 
 ## Checks in CI
 
