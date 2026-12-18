@@ -1,0 +1,203 @@
+/**
+ * The car viewer's logic, apart from the page: which cars it offers, reading dropped files
+ * into a car (its levels of detail and maybe its spec), checking a car against its spec,
+ * picking the level to draw, the paint, and the lighting environments.
+ */
+import {
+  carTemplateGlb,
+  checkCar,
+  checkSet,
+  type CarSpecWheels,
+  type Issue,
+  type Lod,
+  type Report,
+} from '@meridian/car-check';
+import {
+  DEFAULT_ENVIRONMENT,
+  HERO_LOD_DISTANCES,
+  heroCarGlb,
+  loadGltf,
+  NIGHT_ENVIRONMENT,
+  placeholderCarGlb,
+  type Environment,
+  type GltfAsset,
+  type Material,
+} from '@meridian/render';
+
+/** A car spec, as far as the viewer reads it. */
+export interface ViewerSpec extends CarSpecWheels {
+  id?: string;
+  name?: string;
+  overrides?: { meridian?: { paint?: [number, number, number] } };
+}
+
+/** One level's file. */
+export interface LevelFile {
+  lod: Lod;
+  name: string;
+  bytes: Uint8Array;
+}
+
+/** A car to view: its levels (nearest first) and the spec it is checked against. */
+export interface CarSet {
+  label: string;
+  levels: LevelFile[];
+  spec: ViewerSpec;
+}
+
+/** The generated cars on offer, for a spec. */
+export const GENERATED = {
+  hero: 'Hero car (generated)',
+  template: 'Blender template (car-template)',
+  placeholder: 'Placeholder car',
+} as const;
+export type Generated = keyof typeof GENERATED;
+
+export function generatedSet(kind: Generated, spec: ViewerSpec): CarSet {
+  const id = spec.id ?? 'car';
+  const lods: Lod[] = kind === 'hero' ? [0, 1, 2] : [0];
+  const bytes = (lod: Lod) =>
+    kind === 'hero'
+      ? heroCarGlb({ wheels: spec.wheels, paint: spec.overrides?.meridian?.paint }, lod)
+      : kind === 'template'
+        ? carTemplateGlb(spec)
+        : placeholderCarGlb();
+  return {
+    label: `${GENERATED[kind]} · ${id}`,
+    levels: lods.map((lod) => ({ lod, name: `${id}_${kind}_lod${lod}.glb`, bytes: bytes(lod) })),
+    spec,
+  };
+}
+
+/** A file's level of detail from its name (`_lod1.glb`); LOD0 when it has none. */
+export function lodOfName(name: string): Lod {
+  const m = /_lod([0-2])\.glb$/i.exec(name);
+  return (m ? Number(m[1]) : 0) as Lod;
+}
+
+/**
+ * Dropped files as a car: .glb files are its levels (one per level, by name), a .json file is
+ * its spec (else `fallback`). Problems with the files themselves come back as issues.
+ */
+export function droppedSet(
+  files: { name: string; bytes: Uint8Array }[],
+  fallback: ViewerSpec,
+): { set?: CarSet; problems: string[] } {
+  const problems: string[] = [];
+  let spec = fallback;
+  const specs = files.filter((f) => /\.json$/i.test(f.name));
+  if (specs.length > 1) problems.push(`${specs.length} specs dropped: using ${specs[0].name}`);
+  if (specs.length) {
+    try {
+      const parsed = JSON.parse(new TextDecoder().decode(specs[0].bytes)) as ViewerSpec;
+      if (!Array.isArray(parsed.wheels) || parsed.wheels.length === 0) throw new Error('no "wheels"');
+      spec = parsed;
+    } catch (e) {
+      problems.push(`${specs[0].name} is not a car spec (${e instanceof Error ? e.message : String(e)})`);
+    }
+  }
+  const levels = new Map<Lod, LevelFile>();
+  for (const f of files.filter((f) => /\.glb$/i.test(f.name))) {
+    const lod = lodOfName(f.name);
+    if (levels.has(lod)) problems.push(`two files for LOD${lod}: using ${levels.get(lod)!.name}`);
+    else levels.set(lod, { lod, name: f.name, bytes: f.bytes });
+  }
+  const other = files.filter((f) => !/\.(glb|json)$/i.test(f.name));
+  for (const f of other) problems.push(`${f.name}: not a .glb or a .json spec`);
+  if (levels.size === 0) return { problems: [...problems, 'no .glb file dropped'] };
+  const sorted = [...levels.values()].sort((a, b) => a.lod - b.lod);
+  const base = sorted[0].name.replace(/(_lod\d)?\.glb$/i, '');
+  return {
+    set: { label: `${base} · checked against ${spec.id ?? 'the dropped spec'}`, levels: sorted, spec },
+    problems,
+  };
+}
+
+/** A loaded car: its glTF assets per level, and the checker's reports. */
+export interface LoadedCar {
+  set: CarSet;
+  assets: GltfAsset[];
+  reports: Report[];
+  /** Across the levels (one node tree, none missing, total size). */
+  setIssues: Issue[];
+}
+
+export async function loadCar(set: CarSet): Promise<LoadedCar> {
+  const assets = await Promise.all(set.levels.map((l) => loadGltf(l.bytes)));
+  const reports = set.levels.map((l, i) => checkCar(assets[i], set.spec, l.lod, l.bytes));
+  const setIssues =
+    set.levels.length > 1 || set.levels[0].lod !== 0
+      ? checkSet(set.levels.map((l, i) => ({ lod: l.lod, asset: assets[i], bytes: l.bytes.byteLength })))
+      : [];
+  return { set, assets, reports, setIssues };
+}
+
+/** Errors and warnings over all of a car's reports. */
+export function tally(car: LoadedCar): { errors: number; warnings: number } {
+  const all = [...car.reports.flatMap((r) => r.issues), ...car.setIssues];
+  return {
+    errors: all.filter((i) => i.level === 'error').length,
+    warnings: all.filter((i) => i.level === 'warning').length,
+  };
+}
+
+/** The level to draw: `fixed` if the car has it (else the nearest it has), or by distance. */
+export function levelAt(levels: readonly Lod[], distance: number, fixed?: Lod): number {
+  const want = fixed ?? (HERO_LOD_DISTANCES.filter((d) => distance > d).length as Lod);
+  let best = 0;
+  for (const [i, lod] of levels.entries()) if (lod <= want) best = i;
+  return best;
+}
+
+/** `#rrggbb` (sRGB) as linear RGB. */
+export function hexToLinear(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.replace('#', ''), 16);
+  const c = (v: number) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return [c((n >> 16) & 255), c((n >> 8) & 255), c(n & 255)];
+}
+
+/** Linear RGB as `#rrggbb` (sRGB). */
+export function linearToHex(rgb: readonly number[]): string {
+  const c = (v: number) => {
+    const s = v <= 0.0031308 ? v * 12.92 : 1.055 * Math.max(0, v) ** (1 / 2.4) - 0.055;
+    return Math.round(Math.min(1, Math.max(0, s)) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${c(rgb[0])}${c(rgb[1])}${c(rgb[2])}`;
+}
+
+/** Draw-item materials that repaint an asset's `paint` material (as the game's traffic does). */
+export function paintMap(asset: GltfAsset, rgb: [number, number, number]): Map<Material, Material> {
+  return new Map(
+    asset.materials
+      .filter((m) => m.name === 'paint')
+      .map((m): [Material, Material] => [m, { ...m, baseColor: [...rgb, m.baseColor[3]] }]),
+  );
+}
+
+/** The lighting environments: the game's day and night, and a neutral studio. */
+export const ENVIRONMENTS: Record<'light' | 'dark' | 'studio', { label: string; environment: Environment }> = {
+  light: { label: 'Light (day)', environment: DEFAULT_ENVIRONMENT },
+  dark: { label: 'Dark (night, lamps on)', environment: NIGHT_ENVIRONMENT },
+  studio: {
+    label: 'Studio',
+    environment: {
+      sunDirection: [0.24, 0.94, 0.24],
+      sunColor: [2.2, 2.2, 2.2],
+      skyZenith: [0.42, 0.42, 0.44],
+      skyHorizon: [0.55, 0.55, 0.57],
+      ground: [0.18, 0.18, 0.18],
+      exposure: 1.1,
+    },
+  },
+};
+export type EnvironmentName = keyof typeof ENVIRONMENTS;
+
+/** Where the car's tyres touch the ground (its lowest wheel's bottom), metres. */
+export function groundOf(spec: CarSpecWheels): number {
+  return Math.min(...spec.wheels.map((w) => w.position[1] - w.radius));
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@meridian/car-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The car viewer: a car's levels of detail under the game's renderer, with its wheels, paint, lighting and the asset checker's report. Generated cars, or a modelled car's .glb files dropped in.",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "typecheck": "tsc -p .",
+    "smoke": "node scripts/smoke.ts"
+  },
+  "dependencies": {
+    "@meridian/car-check": "workspace:*",
+    "@meridian/render": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pngjs": "^6.0.5",
+    "@webgpu/types": "^0.1.74",
+    "playwright": "1.63.0",
+    "pngjs": "^7.0.0",
+    "typescript": "^5.9.0",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

@@ -9,6 +9,24 @@
         "vite-plus": "catalog:",
       },
     },
+    "apps/car-viewer": {
+      "name": "@meridian/car-viewer",
+      "version": "0.1.0",
+      "dependencies": {
+        "@meridian/car-check": "workspace:*",
+        "@meridian/render": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "^22.10.0",
+        "@types/pngjs": "^6.0.5",
+        "@webgpu/types": "^0.1.74",
+        "playwright": "1.63.0",
+        "pngjs": "^7.0.0",
+        "typescript": "^5.9.0",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "apps/editor": {
       "name": "@meridian/editor",
       "version": "0.1.0",
@@ -83,6 +101,7 @@
       "version": "0.1.0",
       "bin": {
         "car-check": "./src/cli.ts",
+        "car-template": "./src/template-cli.ts",
       },
       "dependencies": {
         "@meridian/render": "workspace:*",
@@ -193,6 +212,8 @@
     "@meridian/audio": ["@meridian/audio@workspace:packages/audio"],
 
     "@meridian/car-check": ["@meridian/car-check@workspace:packages/car-check"],
+
+    "@meridian/car-viewer": ["@meridian/car-viewer@workspace:apps/car-viewer"],
 
     "@meridian/ecs": ["@meridian/ecs@workspace:packages/ecs"],
 

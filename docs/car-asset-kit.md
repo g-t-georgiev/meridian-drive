@@ -132,7 +132,7 @@ Import it into a collection named `lod0` (File → Import → glTF 2.0) and mode
 6. **Make the lower levels:** use **Make LOD collections**, then simplify `lod1` and `lod2` (Decimate, fewer wheel segments, merged trim). Press **Check**.
 7. **Export** with **Export LODs**, into `content/cars/<id>/`, as `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb`.
 8. **Check:** `bun run car-check <id>_lod0.glb <id>_lod1.glb <id>_lod2.glb --spec <spec>.json`. Fix every error; read the warnings.
-9. **Look at it** in the car viewer (coming in a later step of this kit), then in the game: put the files under `content/cars/<id>/` and name them in the spec (see [In the game](#in-the-game)).
+9. **Look at it** in the car viewer ([below](#the-car-viewer)), then in the game: put the files under `content/cars/<id>/` and name them in the spec (see [In the game](#in-the-game)).
 
 ## In the game
 
@@ -150,6 +150,32 @@ A car spec names its model in `overrides.meridian`:
 - **Check on load:** a loaded model is checked against the spec, and any contract errors (a wheel off its hub, say) are logged as warnings. The model is still drawn, so the mistake shows.
 - **`paint`** recolours the `paint` material of whatever is loaded. Traffic cars share the player's model and repaint it per car.
 - **Shared loading:** the player's car, its race ghost and the traffic load the model once (`CarModels` in `apps/game/src/car-model.ts`).
+
+## The car viewer
+
+```sh
+bun run --filter @meridian/car-viewer dev
+```
+
+This opens `apps/car-viewer` at http://localhost:5183. It draws a car with the game's renderer.
+
+**Cars it can show:**
+
+- **Generated, for a game spec:** the hero car, the Blender template, or the placeholder.
+- **A modelled car:** drop its `.glb` files onto the view, or pick them with **Files**. Add its spec `.json` to check against that; otherwise the spec picked in the panel is used.
+
+**The panel:**
+
+- **Level:** Auto picks the level by distance, as the game does. 0, 1 and 2 fix it.
+- **Light:**
+  - **Light** is the game's day.
+  - **Dark** is its night, with the car's lamps lit from their nodes.
+  - **Studio** is neutral.
+- **Paint** recolours the `paint` material, as the game does.
+- **Wheels:** steer the front wheels, and spin all four, through their nodes.
+- **Check:** the checker's report for every level, with:
+  - triangles, primitives, texture size and file size against the budgets;
+  - every error and warning.
 
 ## Checking a car
 
