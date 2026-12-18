@@ -414,6 +414,8 @@ export class Game implements RaceHost {
     const telemetry = this.world.get(this.player, CarTelemetry)!;
     telemetry.state = physics.car_state(id);
     telemetry.drive = physics.car_telemetry(id);
+    // A camera cut: TAA's history of the old view mustn't bleed into the new one.
+    this.renderer?.resetHistory();
   }
 
   endRace(): void {

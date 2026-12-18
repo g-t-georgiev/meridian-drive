@@ -22,6 +22,11 @@ struct Frame {
   viewport: vec4f,      // width, height, 1/width, 1/height
   clusters: vec4f,      // near, far, slices / log(far / near), light count
   ibl: vec4f,           // x: use reflection probes, y: probe debug tint, z: hide the sun disk
+  // TAA: this frame's view-projection without the jitter, and last frame's (both relative to
+  // this frame's origin), for motion vectors; x, y: the jitter in pixels, z: 1 = history valid.
+  unjitteredViewProj: mat4x4f,
+  prevViewProj: mat4x4f,
+  taa: vec4f,
 };
 @group(0) @binding(0) var<uniform> frame: Frame;
 `;
@@ -58,6 +63,9 @@ struct VsOut {
   @location(2) uv: vec2f,
   @location(3) tangent: vec4f,
   @location(4) @interpolate(flat) instance: u32,
+  // Clip positions without the jitter, this frame and last (motion vectors).
+  @location(5) clip: vec4f,
+  @location(6) prevClip: vec4f,
 };
 
 @vertex
@@ -79,6 +87,8 @@ fn vs(
   out.tangent = vec4f((inst.model * vec4f(tangent.xyz, 0.0)).xyz, tangent.w);
   out.uv = uv;
   out.position = frame.viewProj * world;
+  out.clip = frame.unjitteredViewProj * world;
+  out.prevClip = frame.prevViewProj * (inst.prevModel * vec4f(position, 1.0));
   return out;
 }
 
@@ -202,6 +212,26 @@ override glassPass: bool = false;
 
 @fragment
 fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  return shade(in, front);
+}
+
+// Screen motion since last frame, in UV units (TAA reprojects its history by it).
+fn motion(clip: vec4f, prevClip: vec4f) -> vec2f {
+  return (clip.xy / clip.w - prevClip.xy / prevClip.w) * vec2f(0.5, -0.5);
+}
+
+struct SceneOut {
+  @location(0) color: vec4f,
+  @location(1) motion: vec2f,
+};
+
+// The main view with TAA: colour and motion vectors.
+@fragment
+fn fsMotion(in: VsOut, @builtin(front_facing) front: bool) -> SceneOut {
+  return SceneOut(shade(in, front), motion(in.clip, in.prevClip));
+}
+
+fn shade(in: VsOut, front: bool) -> vec4f {
   draw = instances[in.instance];
   // Sample everything up front (uniform control flow).
   let baseTexel = textureSample(baseColorTex, baseColorSmp, in.uv);
@@ -315,6 +345,10 @@ fn vs(@builtin(vertex_index) i: u32) -> VsOut {
 
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4f {
+  return skyColor(in);
+}
+
+fn skyColor(in: VsOut) -> vec4f {
   let far = frame.invViewProj * vec4f(in.ndc, 1.0, 1.0);
   let d = normalize(far.xyz / far.w - frame.cameraPos.xyz);
   let up = d.y;
@@ -323,7 +357,21 @@ fn fs(in: VsOut) -> @location(0) vec4f {
   let sun = max(dot(d, normalize(frame.sunDir.xyz)), 0.0) * (1.0 - frame.ibl.z);
   c += frame.sunColor.rgb * (pow(sun, 2000.0) * 8.0 + pow(sun, 16.0) * 0.05);
   return vec4f(c, 1.0);
+}
 
+struct SkyOut {
+  @location(0) color: vec4f,
+  @location(1) motion: vec2f,
+};
+
+// With TAA: the sky's motion is the camera's turn (points at infinity: w = 0).
+@fragment
+fn fsMotion(in: VsOut) -> SkyOut {
+  let far = frame.invViewProj * vec4f(in.ndc, 1.0, 1.0);
+  let d = normalize(far.xyz / far.w - frame.cameraPos.xyz);
+  let clip = frame.unjitteredViewProj * vec4f(d, 0.0);
+  let prev = frame.prevViewProj * vec4f(d, 0.0);
+  return SkyOut(skyColor(in), (clip.xy / clip.w - prev.xy / prev.w) * vec2f(0.5, -0.5));
 }
 `;
 
@@ -351,5 +399,68 @@ fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
   var t = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
   if (encodeGamma) { t = pow(t, vec3f(1.0 / 2.2)); }
   return vec4f(t, 1.0);
+}
+`;
+
+/**
+ * Temporal anti-aliasing: blends this frame (rendered with a sub-pixel jitter) with the
+ * history, reprojected by the motion vectors and clipped to this frame's 3x3 neighbourhood
+ * (in YCoCg, by mean and spread) so stale history doesn't ghost. Weighted by 1 / (1 + luma)
+ * so bright pixels don't flicker.
+ */
+export const TAA_WGSL = /* wgsl */ `
+${frameUniforms}
+@group(0) @binding(1) var current: texture_2d<f32>;
+@group(0) @binding(2) var motionTex: texture_2d<f32>;
+@group(0) @binding(3) var history: texture_2d<f32>;
+@group(0) @binding(4) var linearSmp: sampler;
+${fullscreenTriangle}
+fn toYCoCg(c: vec3f) -> vec3f {
+  return vec3f(dot(c, vec3f(0.25, 0.5, 0.25)), dot(c, vec3f(0.5, 0.0, -0.5)), dot(c, vec3f(-0.25, 0.5, -0.25)));
+}
+fn fromYCoCg(c: vec3f) -> vec3f {
+  return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+}
+// Pulls a colour towards the box centre until it's inside the box (clip, not clamp).
+fn clipToBox(c: vec3f, lo: vec3f, hi: vec3f) -> vec3f {
+  let centre = 0.5 * (lo + hi);
+  let extent = 0.5 * (hi - lo) + vec3f(1e-4);
+  let off = c - centre;
+  let units = abs(off / extent);
+  let m = max(units.x, max(units.y, units.z));
+  return select(c, centre + off / m, m > 1.0);
+}
+@fragment
+fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let size = vec2i(textureDimensions(current));
+  let px = vec2i(p.xy);
+  let c = textureLoad(current, px, 0).rgb;
+  if (frame.taa.z < 0.5) { return vec4f(c, 1.0); }
+  var m1 = vec3f(0.0);
+  var m2 = vec3f(0.0);
+  // The motion of the nearest-moving neighbour keeps edges of moving things from trailing.
+  var mv = textureLoad(motionTex, px, 0).xy;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let q = clamp(px + vec2i(x, y), vec2i(0), size - 1);
+      let s = toYCoCg(textureLoad(current, q, 0).rgb);
+      m1 += s;
+      m2 += s * s;
+      let v = textureLoad(motionTex, q, 0).xy;
+      if (dot(v, v) > dot(mv, mv)) { mv = v; }
+    }
+  }
+  let mean = m1 / 9.0;
+  let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
+  let uv = p.xy / vec2f(size) - mv;
+  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return vec4f(c, 1.0); }
+  let h = textureSampleLevel(history, linearSmp, uv, 0.0).rgb;
+  let hc = fromYCoCg(clipToBox(toYCoCg(h), mean - 1.25 * sigma, mean + 1.25 * sigma));
+  // Less history when the pixel moves fast (it's been resampled more).
+  let speed = length(mv * vec2f(size));
+  let keep = mix(0.9, 0.75, clamp(speed / 16.0, 0.0, 1.0));
+  let wc = (1.0 - keep) / (1.0 + dot(c, vec3f(0.2126, 0.7152, 0.0722)));
+  let wh = keep / (1.0 + dot(hc, vec3f(0.2126, 0.7152, 0.0722)));
+  return vec4f((c * wc + hc * wh) / (wc + wh), 1.0);
 }
 `;

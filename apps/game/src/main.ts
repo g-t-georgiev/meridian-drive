@@ -127,7 +127,11 @@ async function main(): Promise<void> {
     loadWorld(),
     initWebGpu(canvas, { maxPixelRatio: quality.maxPixelRatio }),
   ]);
-  const renderer = new Renderer(gpu.device, gpu.format, { sampleCount: quality.msaa, shadows: quality.shadows });
+  const renderer = new Renderer(gpu.device, gpu.format, {
+    sampleCount: quality.msaa,
+    shadows: quality.shadows,
+    taa: quality.taa,
+  });
   const keyboard = new KeyboardSource(window);
   // On-screen controls on touch screens (or with `?touch`), alongside the keyboard.
   const touch = quality.tier === 'low' || params.has('touch') ? new TouchControlsView(document) : undefined;

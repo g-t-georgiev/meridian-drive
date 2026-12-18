@@ -18,10 +18,12 @@ const server = await preview({ root, logLevel: 'error', preview: { port: 0 } });
 const url = server.resolvedUrls!.local[0];
 
 // SwiftShader (software Vulkan) is what CI's Linux runners have. `SMOKE_GPU=1` uses the
-// machine's own GPU instead (Windows and macOS have no SwiftShader WebGPU adapter).
+// machine's own GPU instead (Windows and macOS have no SwiftShader WebGPU adapter); on Windows
+// add `SMOKE_CHANNEL=msedge`, whose headless WebGPU works through Direct3D.
 const browser = await chromium.launch({
+  channel: process.env.SMOKE_CHANNEL,
   args: process.env.SMOKE_GPU
-    ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist']
+    ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', ...(process.env.SMOKE_CHANNEL ? ['--use-angle=d3d11'] : [])]
     : [
         '--enable-unsafe-webgpu',
         '--enable-features=Vulkan',
