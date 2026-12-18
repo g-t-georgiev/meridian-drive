@@ -21,6 +21,8 @@ export interface CarModelGlbs {
   distances: readonly number[];
   /** Where it came from: generated (hero or placeholder) or a modelled car's files. */
   source: 'hero' | 'placeholder' | 'file';
+  /** A modelled car's credit (its LOD0's glTF asset.copyright), shown with the map's. */
+  credit?: string;
 }
 
 interface SpecForModel {
@@ -104,13 +106,18 @@ export class CarModels {
         break;
       }
     }
+    const asset = await loadGltf(lods[0]);
     // Drawn either way, but a model off the contract (wheels off the hubs) shows it: say so.
-    if (spec.wheels?.length) {
-      const asset = await loadGltf(lods[0]);
+    if (spec.wheels?.length)
       for (const issue of errors(checkCar(asset, { wheels: spec.wheels }, 0)))
         console.warn(`car model ${set}: ${issue.message} (docs/car-asset-kit.md)`);
-    }
-    return { lods, distances: HERO_LOD_DISTANCES.slice(0, lods.length - 1), source: 'file' };
+    if (!asset.copyright) console.warn(`car model ${set}: no credit (glTF asset.copyright); see DATA_SOURCES.md`);
+    return {
+      lods,
+      distances: HERO_LOD_DISTANCES.slice(0, lods.length - 1),
+      source: 'file',
+      credit: asset.copyright,
+    };
   }
 }
 

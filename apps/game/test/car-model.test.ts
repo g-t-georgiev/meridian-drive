@@ -46,6 +46,8 @@ describe('car models', () => {
     const a = await models.glbs(spec);
     // No LOD2: two levels, drawn up to the second distance.
     expect([a.source, a.lods, a.distances]).toEqual(['file', [lod0, lod1], [25]]);
+    // Its credit (the generated car's, here) comes from LOD0.
+    expect(a.credit).toBe('Meridian Drive (generated in code), MIT');
     await models.glbs(spec);
     expect(f.asked).toEqual([
       '/cars/vela/vela-gt_lod0.glb',

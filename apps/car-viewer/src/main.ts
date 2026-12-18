@@ -219,7 +219,7 @@ async function main(): Promise<void> {
     report.innerHTML = `
       <div id="verdict" class="${ok ? 'ok' : 'fail'}">${ok ? 'car-check: ok' : 'car-check: FAILED'}</div>
       <span class="hint">${errors} errors, ${warnings} warnings</span>
-      <p class="hint">${escape(car.set.label)}<br />${size} m (long × wide × high)</p>
+      <p class="hint">${escape(car.set.label)}<br />${size} m (long × wide × high)<br />Credit: ${car.reports[0].credit ? escape(car.reports[0].credit) : '<b>none</b>'}</p>
       <table><tr><th></th><th>Triangles</th><th>Prims</th><th>Texture</th><th>Size</th></tr>${rows}</table>
       ${issues.length ? `<ul>${issues.map((x) => `<li class="${x.level}"><b>${x.where}</b> <code>${x.code}</code> ${escape(x.message)}</li>`).join('')}</ul>` : '<p class="hint">No issues.</p>'}`;
     viewer.errors = errors + state.problems.length;

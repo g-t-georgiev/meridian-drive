@@ -54,15 +54,32 @@ Release check:
 
 ## Assets
 
-| Asset                                                      | Source                                                                          | Licence              |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------- |
-| Placeholder car (`placeholder-car.ts`)                     | Generated in code from boxes and cylinders                                      | MIT, this repository |
-| Asphalt and tyre-tread textures (`procedural-textures.ts`) | Generated in code (noise)                                                       | MIT, this repository |
-| Sample car spec (`crates/vehicle/cars/sample-coupe.json`)  | Placeholder numbers, written for this project                                   | MIT, this repository |
-| Sandbox crates, lamps, ground                              | Generated in code (`shapes.ts`)                                                 | MIT, this repository |
-| Fonts                                                      | None shipped: the sandbox and the overlay use the system UI and monospace fonts | n/a                  |
+| Asset                                                                                        | Source                                                                                  | Licence              |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------- |
+| Placeholder car (`placeholder-car.ts`)                                                       | Generated in code from boxes and cylinders                                              | MIT, this repository |
+| Hero car (`hero-car.ts`) and the Blender car template (`packages/car-check/src/template.ts`) | Generated in code; the files carry the credit `Meridian Drive (generated in code), MIT` | MIT, this repository |
+| Asphalt and tyre-tread textures (`procedural-textures.ts`)                                   | Generated in code (noise)                                                               | MIT, this repository |
+| Sample car spec (`crates/vehicle/cars/sample-coupe.json`)                                    | Placeholder numbers, written for this project                                           | MIT, this repository |
+| Sandbox crates, lamps, ground                                                                | Generated in code (`shapes.ts`)                                                         | MIT, this repository |
+| Fonts                                                                                        | None shipped: the sandbox and the overlay use the system UI and monospace fonts         | n/a                  |
 
 When real models, textures, sounds or fonts are added, list each here with its source URL, author, licence and required credit, before it is merged.
+
+## Cars
+
+Modelled cars ([docs/car-asset-kit.md](docs/car-asset-kit.md)) live in `content/cars/<id>/`, one `.glb` per level of detail.
+
+- **The file carries its credit.** Each car's credit is in its files, in the glTF `asset.copyright` field: author and licence, such as `Jane Doe, CC BY 4.0`. The Blender kit's **Credit** field sets it.
+- **Where it is shown:**
+  - in the game, beside the map's credit, while that car is driven;
+  - in the car viewer's report;
+  - by `car-check`.
+- **List every car here** before it is merged: its files, its author, where it came from, its licence and the credit line. A test (`packages/car-check/test/content.test.ts`) fails when a car under `content/cars/` has no credit, isn't listed here, or doesn't pass `car-check` against the spec that draws it.
+- **Licences:** only use ones that let the game ship the model: your own work, CC0, CC BY, or a licence bought for it. Not CC BY-NC or CC BY-ND. Keep the source page or receipt.
+
+| Files (`content/cars/…`) | Author | Source | Licence | Credit line (`asset.copyright`) |
+| ------------------------ | ------ | ------ | ------- | ------------------------------- |
+| None yet                 |        |        |         |                                 |
 
 ## Code dependencies
 

@@ -60,6 +60,13 @@ Materials are found by name, by their **role**. A name is a role, or a role and 
 - **Clearcoat** (`KHR_materials_clearcoat`) is allowed, and paint should have it.
 - **Textures:** base colour, metal/roughness, normal, occlusion and emission, as PNG or JPEG. KTX2 comes later.
 
+### Credit
+
+- **Every modelled car carries its credit in its files.** This is the glTF `asset.copyright` field, with the author and licence, such as `Jane Doe, CC BY 4.0`. In the kit's add-on it is the **Credit** field. In Blender's own exporter it is the Copyright field.
+- **The game shows it** beside the map's credit while the car is driven.
+- **The checker warns** when a car's LOD0 has none.
+- **Before a car is merged,** list it in [DATA_SOURCES.md](../DATA_SOURCES.md#cars). A test checks that every car under `content/cars/` is credited and listed, and that it passes the checker against its spec.
+
 ### Budgets
 
 | Level | Drawn from | Triangles | Primitives (draw calls) | Largest texture |
@@ -87,6 +94,7 @@ File → Export → glTF 2.0, once per level, with that level's collection activ
 - **Data → Material:** Export. **Images:** Automatic, or JPEG for large colour maps.
 - **Compression:** Draco **off** (the game's loader doesn't decode it).
 - **Animation, Shape Keys, Skinning:** off.
+- **Copyright:** the car's credit (author and licence).
 
 Blender keeps object names unique across the file, so the same name can't be used in two collections. Name the lower levels' objects with a suffix (`wheel_FL.lod1`, `body.lod2`). The kit's add-on (below) makes the copies with those suffixes and strips them as it exports. Without the add-on, keep each level in its own `.blend` file.
 

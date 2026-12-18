@@ -186,6 +186,10 @@ async function main(): Promise<void> {
   // The lab's keys: P puts someone frozen in the car's path, O someone walking.
   if (pedLab) game.scheduler.add(new PedLabSystem(input));
   credit.textContent = world.attribution;
+  // A modelled car's credit goes with the map's (generated cars are this repository's own).
+  void game.carModels.glbs(carSpec).then((m) => {
+    if (m.credit) credit.textContent = `${world.attribution} · Car: ${m.credit}`;
+  });
   const raceId = inline?.id ?? params.get('race');
   if (raceId) {
     const course = game.race?.courses.find((c) => c.id === raceId);

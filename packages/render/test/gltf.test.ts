@@ -107,3 +107,14 @@ test('glTF 1.0 and garbage are refused', async () => {
   await assert.rejects(loadGltf(new TextEncoder().encode('{"asset":{"version":"1.0"}}')));
   await assert.rejects(loadGltf(new Uint8Array([1, 2, 3])));
 });
+
+test("a file's credit (asset.copyright) round-trips, and none reads as none", async () => {
+  const m = PLACEHOLDER_MATERIALS[0];
+  const node = { name: 'n', mesh: { name: 'n', primitives: [box(0, 0, 0, 1, 1, 1, 0)] } };
+  assert.equal(
+    (await loadGltf(writeGlb(node, [m], [], { copyright: ' Jane Doe, CC BY 4.0 ' }))).copyright,
+    'Jane Doe, CC BY 4.0',
+  );
+  assert.equal((await loadGltf(writeGlb(node, [m]))).copyright, undefined);
+  assert.equal((await loadGltf(writeGlb(node, [m], [], { copyright: '  ' }))).copyright, undefined);
+});

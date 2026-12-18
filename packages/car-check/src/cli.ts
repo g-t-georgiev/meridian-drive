@@ -63,7 +63,8 @@ for (const file of args) {
     const s = report.stats;
     console.log(
       `${basename(file)} (LOD${lod}): ${s.triangles} triangles, ${s.primitives} primitives, ` +
-        `${s.size.map((v) => v.toFixed(2)).join(' × ')} m (long × wide × high)`,
+        `${s.size.map((v) => v.toFixed(2)).join(' × ')} m (long × wide × high)` +
+        (report.credit ? `, credit: ${report.credit}` : ''),
     );
     print(basename(file), report.issues);
   }

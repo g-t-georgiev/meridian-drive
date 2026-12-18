@@ -87,6 +87,8 @@ export interface GltfAsset {
   images: GltfImage[];
   /** Root nodes of the default scene. */
   roots: number[];
+  /** The file's credit (glTF `asset.copyright`), if it has one. */
+  copyright?: string;
 }
 
 export const DEFAULT_MATERIAL: Material = {
@@ -304,7 +306,9 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
   nodes.forEach((n, i) => n.children.forEach((c) => (nodes[c].parent = i)));
   const scene = json.scenes?.[json.scene ?? 0];
   const roots: number[] = scene?.nodes ?? nodes.map((_, i) => i).filter((i) => nodes[i].parent === -1);
-  return { meshes, nodes, materials, textures, images, roots };
+  const copyright =
+    typeof json.asset?.copyright === 'string' && json.asset.copyright.trim() ? json.asset.copyright.trim() : undefined;
+  return { meshes, nodes, materials, textures, images, roots, ...(copyright ? { copyright } : {}) };
 }
 
 export function localMatrix(node: Node, out: Mat4 = mat4()): Mat4 {

@@ -8,7 +8,7 @@
 #   to simplify for the lower levels.
 # - Check: checks each lodN collection against the asset contract's names and transforms (the
 #   full check, against the spec, is `bun run car-check` on the exported files).
-# - Export LODs: writes `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb` to the folder
+# - Export LODs (with the Credit set: author and licence): writes `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb` to the folder
 #   set in the panel, one per collection, with the `.lodN` suffixes taken off the names and
 #   the export settings the contract asks for. Then it prints the car-check command.
 #
@@ -195,6 +195,9 @@ if bpy:
             if not folder or not car:
                 self.report({"ERROR"}, "Set the car id and the folder first")
                 return {"CANCELLED"}
+            if not scene.meridian_credit.strip():
+                self.report({"ERROR"}, "Set the credit first (author and licence): the game shows it")
+                return {"CANCELLED"}
             os.makedirs(folder, exist_ok=True)
             view_layer = context.view_layer
             active = view_layer.active_layer_collection
@@ -252,6 +255,7 @@ if bpy:
                     export_morph=False,
                     export_skins=False,
                     export_draco_mesh_compression_enable=False,
+                    export_copyright=bpy.context.scene.meridian_credit,
                 )
             finally:
                 # Back in reverse, so a freed name is free again before its owner takes it back.
@@ -272,6 +276,7 @@ if bpy:
             col.operator(MERIDIAN_OT_check.bl_idname)
             col.separator()
             col.prop(scene, "meridian_car_id")
+            col.prop(scene, "meridian_credit")
             col.prop(scene, "meridian_export_dir")
             col.prop(scene, "meridian_spec_path")
             col.operator(MERIDIAN_OT_export.bl_idname)
@@ -284,6 +289,10 @@ if bpy:
         bpy.types.Scene.meridian_car_id = bpy.props.StringProperty(
             name="Car id", description="The files' name: <id>_lod0.glb", default="my-car"
         )
+        bpy.types.Scene.meridian_credit = bpy.props.StringProperty(
+            name="Credit",
+            description="Who made the car and its licence (glTF Copyright), e.g. Jane Doe, CC BY 4.0: the game shows it",
+        )
         bpy.types.Scene.meridian_export_dir = bpy.props.StringProperty(
             name="Folder", description="Where the .glb files go (content/cars/<id>/)", subtype="DIR_PATH"
         )
@@ -295,6 +304,7 @@ if bpy:
         for cls in reversed(CLASSES):
             bpy.utils.unregister_class(cls)
         del bpy.types.Scene.meridian_car_id
+        del bpy.types.Scene.meridian_credit
         del bpy.types.Scene.meridian_export_dir
         del bpy.types.Scene.meridian_spec_path
 
