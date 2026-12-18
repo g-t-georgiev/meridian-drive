@@ -152,3 +152,31 @@ test('see-through and double-sided materials round-trip', async () => {
   assert.equal(b.doubleSided, undefined);
   assert.deepEqual([c.opacity, c.doubleSided], [undefined, true]);
 });
+
+test('metallic flake round-trips through extras, and paintFinish gives metallic paint some', async () => {
+  const { writeGlb, loadGltf, paintFinish, PAINT_FLAKE, plane } = await import('../src/index.ts');
+  const base = {
+    baseColor: [0.1, 0.2, 0.5, 1] as [number, number, number, number],
+    roughness: 0.3,
+    emissive: [0, 0, 0] as [number, number, number],
+    clearcoat: 1,
+    clearcoatRoughness: 0.03,
+  };
+  const glb = writeGlb({ name: 'car', mesh: { name: 'body', primitives: [plane(1, 0, 0, 1)] } }, [
+    { ...base, name: 'paint', metallic: 0.6, flake: 0.3 },
+  ]);
+  assert.equal((await loadGltf(glb)).materials[0].flake, 0.3);
+  const plain = await loadGltf(
+    writeGlb({ name: 'car', mesh: { name: 'body', primitives: [plane(1, 0, 0, 1)] } }, [
+      { ...base, name: 'paint', metallic: 0.6 },
+    ]),
+  );
+  assert.equal(plain.materials[0].flake, undefined);
+  assert.equal(paintFinish(plain).materials[0].flake, PAINT_FLAKE);
+  const solid = await loadGltf(
+    writeGlb({ name: 'car', mesh: { name: 'body', primitives: [plane(1, 0, 0, 1)] } }, [
+      { ...base, name: 'paint', metallic: 0 },
+    ]),
+  );
+  assert.equal(paintFinish(solid).materials[0].flake, undefined);
+});

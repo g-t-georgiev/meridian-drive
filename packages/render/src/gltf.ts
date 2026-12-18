@@ -37,6 +37,11 @@ export interface Material {
   opacity?: number;
   /** Both faces are drawn (glTF `doubleSided`); otherwise back faces are culled. */
   doubleSided?: boolean;
+  /**
+   * Metallic flake paint, 0 to 1 (glTF material `extras.flake`): sparkling flakes under the
+   * clearcoat, and colour that deepens towards grazing angles (the "flop"). Default 0.
+   */
+  flake?: number;
 }
 
 export interface Primitive {
@@ -269,6 +274,7 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
       emissiveTexture: ref(m.emissiveTexture),
       opacity: m.alphaMode === 'BLEND' ? (pbr.baseColorFactor?.[3] ?? 1) : undefined,
       doubleSided: m.doubleSided === true ? true : undefined,
+      flake: typeof m.extras?.flake === 'number' ? m.extras.flake : undefined,
     } satisfies Material;
   });
   const defaultMaterial = materials.length;
@@ -383,4 +389,17 @@ function computeNormals(p: Float32Array, idx: ArrayLike<number>): Float32Array {
     n[i + 2] /= l;
   }
   return n;
+}
+
+/** The flake a car's metallic `paint` gets when its file doesn't say (`Material.flake`). */
+export const PAINT_FLAKE = 0.6;
+
+/**
+ * Gives a car's `paint` material (the car kit's paint role) metallic flake when its file
+ * doesn't set any and the paint is metallic (0.3 or more); solid paints stay as they are.
+ */
+export function paintFinish<T extends { materials: Material[] }>(asset: T): T {
+  for (const m of asset.materials)
+    if (m.name === 'paint' && m.flake === undefined && m.metallic >= 0.3) m.flake = PAINT_FLAKE;
+  return asset;
 }

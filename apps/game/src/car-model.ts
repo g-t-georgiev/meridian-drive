@@ -13,7 +13,7 @@
  */
 import { HERO_LOD_DISTANCES, heroCarGlb, placeholderCarGlb, type GltfAsset, type HeroLod } from '@meridian/render';
 import { checkCar, errors, LOD_DISTANCES, LODS, type CarSpecWheels, type Lod } from '@meridian/car-check';
-import { loadGltf } from '@meridian/render';
+import { loadGltf, paintFinish } from '@meridian/render';
 
 export interface CarModelGlbs {
   /** One .glb per level of detail, nearest first (all with the same node tree). */
@@ -127,13 +127,13 @@ export class CarModels {
   }
 }
 
-/** Sets a loaded model's `paint` material to the spec's paint colour, if it has one. */
+/** Sets a loaded model's `paint` material to the spec's paint colour, if it has one, and its flake. */
 export function paintCar(asset: GltfAsset, specJson: string): GltfAsset {
   const paint = (JSON.parse(specJson) as SpecForModel).overrides?.meridian?.paint;
   if (paint)
     for (const m of asset.materials)
       if (m.name === 'paint') m.baseColor = [paint[0], paint[1], paint[2], m.baseColor[3]];
-  return asset;
+  return paintFinish(asset);
 }
 
 /** Loads a car spec's model levels as glTF assets, painted. */
