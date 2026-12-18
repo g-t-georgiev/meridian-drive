@@ -37,11 +37,12 @@ Status: pre-alpha. The first region is Los Angeles.
 
 Each tool is its own app; the pieces they share (render, audio, the world format, a UI kit to come) live in `packages/`.
 
-| Tool              | App                 | Status                                                                                                   |
-| ----------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
-| Level editor      | `apps/editor`       | The world in 3D: roads, heights and earthworks, buildings, land cover ([docs/editor.md](docs/editor.md)) |
-| Sound editor      | `apps/sound-editor` | Planned: sound banks, synth graphs, live audition ([docs/audio.md](docs/audio.md))                       |
-| Animation sandbox | `apps/anim-sandbox` | Future                                                                                                   |
+| Tool              | App                 | Status                                                                                                                                                                                                                   |
+| ----------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Level editor      | `apps/editor`       | The world in 3D: roads, heights and earthworks, buildings, land cover ([docs/editor.md](docs/editor.md))                                                                                                                 |
+| Car viewer        | `apps/car-viewer`   | A car's levels of detail, wheels, paint and lighting, with the asset checker's report; drop a modelled car's .glb files in (`bun run --filter @meridian/car-viewer dev`, [docs/car-asset-kit.md](docs/car-asset-kit.md)) |
+| Sound editor      | `apps/sound-editor` | Planned: sound banks, synth graphs, live audition ([docs/audio.md](docs/audio.md))                                                                                                                                       |
+| Animation sandbox | `apps/anim-sandbox` | Future                                                                                                                                                                                                                   |
 
 ## Development
 
