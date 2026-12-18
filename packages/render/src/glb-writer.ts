@@ -124,6 +124,7 @@ export function writeGlb(
       name: m.name,
       alphaMode: (m.opacity ?? 1) < 1 ? 'BLEND' : undefined,
       doubleSided: m.doubleSided || undefined,
+      extras: m.flake ? { flake: m.flake } : undefined,
       pbrMetallicRoughness: {
         baseColorFactor:
           (m.opacity ?? 1) < 1 ? [m.baseColor[0], m.baseColor[1], m.baseColor[2], m.opacity] : m.baseColor,

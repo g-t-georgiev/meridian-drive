@@ -91,6 +91,8 @@ struct VsOut {
   // Clip positions without the jitter, this frame and last (motion vectors).
   @location(5) clip: vec4f,
   @location(6) prevClip: vec4f,
+  // Object-space position: paint flakes stay put on the body.
+  @location(7) local: vec3f,
 };
 
 @vertex
@@ -108,6 +110,7 @@ fn vs(
   out.instance = id;
   let world = inst.model * vec4f(position, 1.0);
   out.worldPos = world.xyz;
+  out.local = position;
   out.normal = normalize((inst.normalMatrix * vec4f(normal, 0.0)).xyz);
   out.tangent = vec4f((inst.model * vec4f(tangent.xyz, 0.0)).xyz, tangent.w);
   out.uv = uv;
@@ -198,6 +201,26 @@ fn specLobe(n: vec3f, v: vec3f, l: vec3f, a: f32, f0: vec3f) -> vec3f {
   return ggx(max(dot(n, h), 0.0), a) * smithG(nv, nl, a) * F / max(4.0 * nv * nl, 1e-4) * nl;
 }
 
+// Metallic flakes: a 3D grid of cells (0.5 mm) in object space, a third of them holding a
+// flake tilted up to ~25° off the surface. Returns the flake's normal and how much of it shows
+// (fading to none where a pixel covers many cells, so distant paint is its average colour, not
+// noise; TAA averages what's left).
+struct Flake { n: vec3f, weight: f32 };
+fn hash3(p: vec3i) -> vec3f {
+  var h = vec3u(p) * vec3u(1597334673u, 3812015801u, 2798796415u);
+  h = (h.x ^ h.y ^ h.z) * vec3u(1597334673u, 3812015801u, 2798796415u);
+  return vec3f(h) / 4294967295.0;
+}
+fn paintFlake(local: vec3f, n: vec3f) -> Flake {
+  let cell = 0.0005;
+  let p = local / cell;
+  let footprint = length(fwidth(p));
+  let h = hash3(vec3i(floor(p)));
+  let tilt = (h * 2.0 - 1.0) * 0.45;
+  let present = select(0.0, 1.0, h.x > 0.66);
+  return Flake(normalize(n + tilt), present * (1.0 - smoothstep(1.0, 6.0, footprint)));
+}
+
 // The clearcoat's specular lobe for one light, times N.L.
 fn coatLobe(n: vec3f, v: vec3f, l: vec3f, cc: f32, a: f32) -> f32 {
   let h = normalize(v + l);
@@ -281,6 +304,7 @@ fn shade(in: VsOut, front: bool) -> vec4f {
   var n = normalize(t * tn.x + b * tn.y + ng * tn.z);
   if (!front) { n = -n; ng = -ng; }
   let shadow = sunShadow(in.worldPos, ng);
+  let flake = paintFlake(in.local, n);
   let screenAo = screenOcclusion(in.position.xy, in.worldPos);
   let v = normalize(frame.cameraPos.xyz - in.worldPos);
   let nv = max(dot(n, v), 1e-4);
@@ -288,7 +312,12 @@ fn shade(in: VsOut, front: bool) -> vec4f {
   let metallic = draw.surface.x * mr.b;
   let roughness = clamp(draw.surface.y * mr.g, 0.04, 1.0);
   let a = roughness * roughness;
-  let albedo = draw.baseColor.rgb * baseTexel.rgb;
+  var albedo = draw.baseColor.rgb * baseTexel.rgb;
+  // Metallic paint: the colour deepens towards grazing angles (the flop); flakes sparkle.
+  let flakeAmount = draw.maps.w;
+  if (flakeAmount > 0.0) {
+    albedo *= mix(1.0, mix(0.55, 1.25, pow(nv, 0.7)), flakeAmount);
+  }
   let ao = mix(1.0, occlusionTexel, draw.maps.y) * screenAo.r;
   let f0 = mix(vec3f(0.04), albedo, metallic);
   let cc = draw.surface.z;
@@ -299,7 +328,15 @@ fn shade(in: VsOut, front: bool) -> vec4f {
   let sunL = normalize(frame.sunDir.xyz);
   let sun = frame.sunColor.rgb * min(shadow.lit, screenAo.g);
   var color = baseLobe(n, v, sunL, albedo, metallic, a, f0) * sun;
-  var coat = coatLobe(n, v, sunL, cc, ca2) * sun;
+  // The clearcoat is smooth over the base's bumps: it takes the surface's own normal.
+  let nc = ng;
+  var coat = coatLobe(nc, v, sunL, cc, ca2) * sun;
+  // Flake glints: a sharp lobe off each flake's tilted normal, in the base layer's colour.
+  if (flakeAmount > 0.0) {
+    let hv = normalize(v + sunL);
+    let glint = pow(max(dot(flake.n, hv), 0.0), 600.0) * 40.0 * flake.weight * flakeAmount;
+    color += (albedo * 6.0 + vec3f(0.04)) * glint * max(dot(ng, sunL), 0.0) * sun;
+  }
   // The reflected light alone: glass keeps it at full strength and lets the rest through.
   var reflected = specLobe(n, v, sunL, a, f0) * sun;
 
@@ -312,7 +349,7 @@ fn shade(in: VsOut, front: bool) -> vec4f {
       let local = localLight(lights[clusterLights[cell.x + i]], in.worldPos);
       color += baseLobe(n, v, local.dir, albedo, metallic, a, f0) * local.radiance;
       reflected += specLobe(n, v, local.dir, a, f0) * local.radiance;
-      coat += coatLobe(n, v, local.dir, cc, ca2) * local.radiance;
+      coat += coatLobe(nc, v, local.dir, cc, ca2) * local.radiance;
     }
   }
 
@@ -330,8 +367,9 @@ fn shade(in: VsOut, front: bool) -> vec4f {
 
   // Clearcoat: a second, smooth dielectric lobe on top (car paint lacquer).
   if (cc > 0.0) {
-    let fcEnv = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * cc;
-    let coatReflected = coat + envSpecular(env, in.worldPos, r, ca) * fcEnv;
+    let ncv = max(dot(nc, v), 1e-4);
+    let fcEnv = (0.04 + 0.96 * pow(1.0 - ncv, 5.0)) * cc;
+    let coatReflected = coat + envSpecular(env, in.worldPos, reflect(-v, nc), ca) * fcEnv;
     color = color * (1.0 - fcEnv) + coatReflected;
     reflected = reflected * (1.0 - fcEnv) + coatReflected;
   }

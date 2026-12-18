@@ -18,6 +18,7 @@ import {
   HERO_LOD_DISTANCES,
   heroCarGlb,
   loadGltf,
+  paintFinish,
   NIGHT_ENVIRONMENT,
   placeholderCarGlb,
   type Environment,
@@ -162,7 +163,7 @@ export interface LoadedCar {
 }
 
 export async function loadCar(set: CarSet): Promise<LoadedCar> {
-  const assets = await Promise.all(set.levels.map((l) => loadGltf(l.bytes)));
+  const assets = await Promise.all(set.levels.map(async (l) => paintFinish(await loadGltf(l.bytes))));
   const reports = set.levels.map((l, i) => checkCar(assets[i], set.spec, l.lod, l.bytes));
   const setIssues =
     set.levels.length > 1 || set.levels[0].lod !== 0

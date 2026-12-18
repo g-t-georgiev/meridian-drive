@@ -1340,7 +1340,16 @@ export class Renderer {
     d.set([m.emissive[0], m.emissive[1], m.emissive[2], 0], o + 36);
     d.set([m.metallic, m.roughness, m.clearcoat, m.clearcoatRoughness], o + 40);
     // z: how see-through (1 - opacity), so instances written before it existed stay opaque.
-    d.set([m.normalScale ?? 1, m.occlusionStrength ?? 1, 1 - Math.min(1, Math.max(0, m.opacity ?? 1)), 0], o + 44);
+    // w: metallic flake (paint).
+    d.set(
+      [
+        m.normalScale ?? 1,
+        m.occlusionStrength ?? 1,
+        1 - Math.min(1, Math.max(0, m.opacity ?? 1)),
+        Math.min(1, Math.max(0, m.flake ?? 0)),
+      ],
+      o + 44,
+    );
     d.set([center[0], center[1], center[2], radius], o + 48);
     // y: 1 = casts no shadow (the cull pass leaves it out of the cascades).
     new Uint32Array(d.buffer, (o + 52) * 4, 4).set([batch, castShadow ? 0 : 1, 0, 0]);
