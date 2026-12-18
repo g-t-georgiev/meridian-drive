@@ -188,12 +188,26 @@ This opens `apps/car-viewer` at http://localhost:5183. It draws a car with the g
 - **Light:**
   - **Light** is the game's day.
   - **Dark** is its night, with the car's lamps lit from their nodes.
-  - **Studio** is neutral.
+  - **Showcase** is a grey studio like the car-showcase project's (#8a8d90 backdrop and floor), to compare with its renders.
+  - **Studio** is a lighter neutral studio.
+- **Camera:** Orbit (drag and scroll), or one of the car-showcase project's three cameras: Front ¾, Rear ¾ and Side (also `?shot=front|rear|side`). Dragging or scrolling goes back to orbiting.
 - **Paint** recolours the `paint` material, as the game does.
 - **Wheels:** steer the front wheels, and spin all four, through their nodes.
 - **Check:** the checker's report for every level, with:
   - triangles, primitives, texture size and file size against the budgets;
   - every error and warning.
+
+### Comparing with the showcase
+
+Each car-graphics change is judged on the same three shots. The viewer's smoke test renders the Coupe Proto-7 from the car-showcase's cameras at 1600 × 900, in its own paint, in the Showcase and Studio lights. It writes `coupe-<light>-<shot>.png` to `apps/car-viewer/test-output/` (in CI, the `sandbox-render` artifact). Then:
+
+```sh
+bun apps/car-viewer/scripts/compare.ts apps/car-viewer/test-output <car-showcase>/renders apps/car-viewer/test-output/compare
+```
+
+- **Output:** for each shot, `compare-<shot>.png` (the showcase's grey-studio render left, ours right), `diff-<shot>.png` (brighter where they differ), and the mean difference (lower is closer).
+- **Running it locally on Windows:** `SMOKE_GPU=1 SMOKE_CHANNEL=msedge bun scripts/smoke.ts` in `apps/car-viewer` (Edge's headless WebGPU works through Direct3D; the bundled Chromium has none).
+- **Reading the difference:** the showcase's materials are tuned a little differently from the game's files (paint metalness, glass opacity, lamp strength), and its lights are three.js's. So the number never reaches 0: watch it fall as the renderer improves, and look at the pictures.
 
 ## Checking a car
 
