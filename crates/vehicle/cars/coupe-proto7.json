@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "id": "coupe-proto7",
+  "name": "Coupe Proto-7 (fictional widebody RWD coupe; the hero car's handling on its own wheelbase)",
+  "mass": 1490,
+  "chassis": { "half_extents": [0.9, 0.38, 2.25], "offset": [0, 0.14, 0.01] },
+  "wheels": [
+    {
+      "name": "wheel_FL",
+      "position": [0.8, -0.21, 1.29],
+      "axle": 0,
+      "radius": 0.322,
+      "steer": true,
+      "drive": false,
+      "brake_share": 0.33,
+      "suspension": { "rest_length": 0.12, "stiffness": 44000, "damping": 3900 }
+    },
+    {
+      "name": "wheel_FR",
+      "position": [-0.8, -0.21, 1.29],
+      "axle": 0,
+      "radius": 0.322,
+      "steer": true,
+      "drive": false,
+      "brake_share": 0.33,
+      "suspension": { "rest_length": 0.12, "stiffness": 44000, "damping": 3900 }
+    },
+    {
+      "name": "wheel_RL",
+      "position": [0.8, -0.21, -1.29],
+      "axle": 1,
+      "radius": 0.322,
+      "steer": false,
+      "drive": true,
+      "handbrake": true,
+      "brake_share": 0.17,
+      "suspension": { "rest_length": 0.12, "stiffness": 48000, "damping": 4100 }
+    },
+    {
+      "name": "wheel_RR",
+      "position": [-0.8, -0.21, -1.29],
+      "axle": 1,
+      "radius": 0.322,
+      "steer": false,
+      "drive": true,
+      "handbrake": true,
+      "brake_share": 0.17,
+      "suspension": { "rest_length": 0.12, "stiffness": 48000, "damping": 4100 }
+    }
+  ],
+  "anti_roll": [20000, 9500],
+  "steering": { "max_angle_deg": 33, "rate_deg_s": 320 },
+  "engine": {
+    "idle_rpm": 850,
+    "redline_rpm": 7400,
+    "torque_curve": [
+      [850, 260],
+      [2500, 400],
+      [4500, 470],
+      [6200, 450],
+      [7400, 380]
+    ],
+    "engine_brake": 75
+  },
+  "gearbox": {
+    "ratios": [3.5, 2.25, 1.6, 1.25, 1.0, 0.82],
+    "reverse": 3.3,
+    "final_drive": 3.55,
+    "automatic": true,
+    "upshift_rpm": 6900,
+    "downshift_rpm": 3100
+  },
+  "brakes": { "max_torque": 6400, "handbrake_torque": 2600 },
+  "tyre": {
+    "mu": 1.18,
+    "longitudinal": { "b": 11.0, "c": 1.65, "d": 1.0, "e": 0.3 },
+    "lateral": { "b": 9.2, "c": 1.4, "d": 1.0, "e": -0.6 },
+    "load_sensitivity": 0.12,
+    "thermal": {
+      "ambient": 20,
+      "optimal": 85,
+      "window": 20,
+      "falloff": 0.04,
+      "max_loss": 0.3,
+      "surface_capacity": 1500,
+      "core_capacity": 9000,
+      "friction_heat": 0.08,
+      "rolling_heat": 0.0012,
+      "conduction": 60,
+      "convection": 6,
+      "convection_speed": 1.2,
+      "surface_weight": 0.6
+    },
+    "wear": { "rate": 0.02, "grip_loss": 0.25 }
+  },
+  "aero": { "drag_area": 0.64, "downforce_area": 0.32 },
+  "differentials": {
+    "rear": { "type": "lsd", "preload": 80, "power_ramp": 0.4, "coast_ramp": 0.25 }
+  },
+  "assists": { "abs": "high", "tcs": "low", "esc": "low" },
+  "overrides": {
+    "meridian": {
+      "model": "coupe-proto7/coupe-proto7"
+    }
+  }
+}
