@@ -136,13 +136,18 @@ export class Renderer {
   readonly sampleCount: number;
   environment: Environment = { ...DEFAULT_ENVIRONMENT };
   private readonly pbr: GPURenderPipeline;
+  /** The PBR pipeline with no face culling (double-sided materials). */
+  private readonly pbrDoubleSided: GPURenderPipeline;
+  /** See-through surfaces, blended: their back faces, then their front faces. */
+  private readonly glassBack: GPURenderPipeline;
+  private readonly glassFront: GPURenderPipeline;
   private readonly sky: GPURenderPipeline;
   private readonly tonemap: GPURenderPipeline;
   private tonemapGroup?: { view: GPUTextureView; group: GPUBindGroup };
   readonly graph: FrameGraph;
   /** This frame's draws: primitive and its slot in the draw buffer. */
   /** This frame's instanced batches: one per primitive drawn, with its instances. */
-  private batches: { prim: GpuPrimitive; captureCount: number }[] = [];
+  private batches: { prim: GpuPrimitive; captureCount: number; glass: boolean }[] = [];
   /** Last frame's counts and CPU time, for the performance overlay. */
   readonly stats = { cpuMs: 0, drawCalls: 0, batches: 0, instances: 0, lights: 0 };
   /** GPU pass timings, once `enableGpuTiming` is called (and the device supports them). */
@@ -259,9 +264,9 @@ export class Renderer {
     });
 
     const pbrModule = device.createShaderModule({ label: 'pbr', code: PBR_WGSL });
-    const pbrPipeline = (sampleCount: number, frontFace: GPUFrontFace) =>
+    const pbrPipeline = (sampleCount: number, frontFace: GPUFrontFace, cullMode: GPUCullMode = 'back', glass = false) =>
       device.createRenderPipeline({
-        label: 'pbr',
+        label: glass ? `glass-${cullMode}` : cullMode === 'none' ? 'pbr-double-sided' : 'pbr',
         layout: device.createPipelineLayout({
           bindGroupLayouts: [frameLayout, this.culler.layout, this.materialLayout, this.clustered.shadeLayout],
         }),
@@ -275,12 +280,32 @@ export class Renderer {
             { arrayStride: 16, attributes: [{ shaderLocation: 3, offset: 0, format: 'float32x4' }] },
           ],
         },
-        fragment: { module: pbrModule, entryPoint: 'fs', targets: [{ format: HDR_FORMAT }] },
-        primitive: { topology: 'triangle-list', cullMode: 'back', frontFace },
-        depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+        fragment: {
+          module: pbrModule,
+          entryPoint: 'fs',
+          constants: { glassPass: glass ? 1 : 0 },
+          targets: [
+            {
+              format: HDR_FORMAT,
+              // Premultiplied: the shader's colour plus what's behind times (1 - opacity).
+              blend: glass
+                ? {
+                    color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+                  }
+                : undefined,
+            },
+          ],
+        },
+        primitive: { topology: 'triangle-list', cullMode, frontFace },
+        // Glass is depth-tested against the opaque scene but doesn't hide what's behind it.
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: !glass, depthCompare: 'less' },
         multisample: { count: sampleCount },
       });
     this.pbr = pbrPipeline(this.sampleCount, 'ccw');
+    this.pbrDoubleSided = pbrPipeline(this.sampleCount, 'ccw', 'none');
+    this.glassBack = pbrPipeline(this.sampleCount, 'ccw', 'front', true);
+    this.glassFront = pbrPipeline(this.sampleCount, 'ccw', 'back', true);
     // Cube faces are mirrored views (see cubeFaceView), so captures wind clockwise.
     this.capturePbr = pbrPipeline(1, 'cw');
     const skyModule = device.createShaderModule({ label: 'sky', code: SKY_WGSL });
@@ -377,7 +402,8 @@ export class Renderer {
       reads: [scene, 'depth'],
       writes: msaa ? [scene, 'depth', 'hdr'] : [scene, 'depth'],
       execute: (ctx) => {
-        // Sky last: it only fills pixels nothing else covered (depth test at the far plane).
+        // Sky after the opaque scene: it only fills pixels nothing else covered (depth test at
+        // the far plane). Then the glass, blended over both.
         const pass = ctx.encoder.beginRenderPass({
           label: 'sky',
           colorAttachments: [
@@ -393,6 +419,8 @@ export class Renderer {
         pass.setPipeline(this.sky);
         pass.setBindGroup(0, this.frameGroup);
         pass.draw(3);
+        // See-through surfaces last, over the scene and the sky.
+        this.drawGlass(pass);
         pass.end();
       },
     });
@@ -660,6 +688,7 @@ export class Renderer {
     });
     this.batches = batches.map((b, i) => ({
       prim: b.key,
+      glass: (b.key.material.opacity ?? 1) < 1,
       captureCount: (inputs[i + 1]?.captureOffset ?? capture.length) - inputs[i].captureOffset,
     }));
     this.batchInstances = batches.map((b) => b.instances);
@@ -687,18 +716,50 @@ export class Renderer {
     return { total: this.spheres.length, visible: perBatch.map((b) => b.reduce((s, n) => s + n, 0)) };
   }
 
+  /** The opaque batches, double-sided materials without face culling. */
   private drawOpaque(pass: GPURenderPassEncoder): void {
-    pass.setPipeline(this.pbr);
     pass.setBindGroup(0, this.frameGroup);
     pass.setBindGroup(3, this.clustered.shadeGroup);
-    this.drawBatches(pass, 0);
+    let current: GPURenderPipeline | undefined;
+    const order = this.batches.flatMap((batch, b) => (batch.glass ? [] : [b]));
+    this.drawBatches(pass, 0, order, (b) => {
+      const pipeline = this.batches[b].prim.material.doubleSided ? this.pbrDoubleSided : this.pbr;
+      if (pipeline !== current) pass.setPipeline((current = pipeline));
+    });
   }
 
-  /** Every batch of a view: indirect for culled views, direct for the capture list. */
-  private drawBatches(pass: GPURenderPassEncoder, view: number): void {
-    this.batches.forEach(({ prim, captureCount }, b) => {
-      if (view === CAPTURE_VIEW && !captureCount) return;
-      if (view !== CAPTURE_VIEW && this.gpuCulling && !this.batchInView[view]?.[b]) return;
+  /**
+   * The see-through batches, farthest first (by their farthest instance), each drawn back
+   * faces then front faces, so a car's far windows show through its near ones.
+   */
+  private drawGlass(pass: GPURenderPassEncoder): void {
+    const far = (b: number) =>
+      Math.max(...this.batchInstances[b].map((i) => this.spheres[i].center.reduce((s, x) => s + x * x, 0)));
+    const order = this.batches
+      .flatMap((batch, b) => (batch.glass ? [b] : []))
+      .map((b) => ({ b, d: far(b) }))
+      .sort((x, y) => y.d - x.d)
+      .map((x) => x.b);
+    if (!order.length) return;
+    pass.setBindGroup(0, this.frameGroup);
+    pass.setBindGroup(3, this.clustered.shadeGroup);
+    for (const b of order)
+      for (const pipeline of [this.glassBack, this.glassFront]) {
+        pass.setPipeline(pipeline);
+        this.drawBatches(pass, 0, [b]);
+      }
+  }
+
+  /**
+   * Batches of a view (`order`: which and in what order, default all): indirect for culled
+   * views, direct for the capture list. `before` runs ahead of each batch drawn.
+   */
+  private drawBatches(pass: GPURenderPassEncoder, view: number, order?: number[], before?: (b: number) => void): void {
+    for (const b of order ?? this.batches.keys()) {
+      const { prim, captureCount } = this.batches[b];
+      if (view === CAPTURE_VIEW && !captureCount) continue;
+      if (view !== CAPTURE_VIEW && this.gpuCulling && !this.batchInView[view]?.[b]) continue;
+      before?.(b);
       pass.setBindGroup(1, this.culler.drawGroup, [this.culler.batchOffset(view, b)]);
       pass.setBindGroup(2, prim.materialGroup);
       pass.setVertexBuffer(0, prim.position);
@@ -709,7 +770,7 @@ export class Renderer {
       this.stats.drawCalls++;
       if (view === CAPTURE_VIEW) pass.drawIndexed(prim.count, captureCount);
       else pass.drawIndexedIndirect(this.culler.argsBuffer, this.culler.argsOffset(view, b));
-    });
+    }
   }
 
   /** Depth-only draws into shadow cascade `cascade` (pipeline and light set by the caller). */

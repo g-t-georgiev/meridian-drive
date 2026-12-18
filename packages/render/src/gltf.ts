@@ -29,10 +29,14 @@ export interface Material {
   occlusionStrength?: number;
   emissiveTexture?: TextureRef;
   /**
-   * Below 1, the surface is drawn see-through by screen-door dithering (no sorting, still
-   * depth-tested): glTF `alphaMode: BLEND` with the base colour's alpha. Default 1.
+   * Below 1, the surface is see-through (glTF `alphaMode: BLEND` with the base colour's alpha):
+   * drawn after the opaque scene, back to front, blended over it, with its reflections kept at
+   * full strength (glass). Default 1. A material swapped in per draw (`DrawItem.materials`, the
+   * race ghost) is still screen-door dithered: only a primitive's own material is sorted.
    */
   opacity?: number;
+  /** Both faces are drawn (glTF `doubleSided`); otherwise back faces are culled. */
+  doubleSided?: boolean;
 }
 
 export interface Primitive {
@@ -264,6 +268,7 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
       occlusionStrength: m.occlusionTexture?.strength ?? 1,
       emissiveTexture: ref(m.emissiveTexture),
       opacity: m.alphaMode === 'BLEND' ? (pbr.baseColorFactor?.[3] ?? 1) : undefined,
+      doubleSided: m.doubleSided === true ? true : undefined,
     } satisfies Material;
   });
   const defaultMaterial = materials.length;

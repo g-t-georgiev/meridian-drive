@@ -123,6 +123,7 @@ export function writeGlb(
     materials: materials.map((m) => ({
       name: m.name,
       alphaMode: (m.opacity ?? 1) < 1 ? 'BLEND' : undefined,
+      doubleSided: m.doubleSided || undefined,
       pbrMetallicRoughness: {
         baseColorFactor:
           (m.opacity ?? 1) < 1 ? [m.baseColor[0], m.baseColor[1], m.baseColor[2], m.opacity] : m.baseColor,
