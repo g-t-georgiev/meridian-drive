@@ -10,7 +10,8 @@
  *   opaque  -> hdr color (rgba16float, MSAA) + depth, reading the shadow map, light grid and
  *              environment maps
  *   sky     -> same attachments (load), resolves MSAA into `hdr`
- *   tonemap -> exposure + ACES + gamma from `hdr` into the output texture
+ *   bloom   -> (optional) a chain of half-size levels down from the resolved image and back up
+ *   tonemap -> exposure + bloom + ACES + vignette + sRGB from `hdr` into the output texture
  *
  * It renders into any texture, so the same code draws to a canvas in the browser and to an
  * offscreen texture in headless tests.
@@ -56,7 +57,17 @@ import { GpuTimer } from './gpu-timer.ts';
 import type { Softbox } from './sky.ts';
 import { ShadowMaps } from './shadow-pass.ts';
 import { addShadowPasses, cameraFrustum, SHADOW_MAP, type ShadowSettings } from './shadows.ts';
-import { aoBlurWgsl, aoWgsl, PBR_WGSL, PREPASS_WGSL, SKY_WGSL, TAA_WGSL, TONEMAP_WGSL } from './shaders.ts';
+import {
+  aoBlurWgsl,
+  aoWgsl,
+  BLOOM_DOWN_WGSL,
+  BLOOM_UP_WGSL,
+  PBR_WGSL,
+  PREPASS_WGSL,
+  SKY_WGSL,
+  TAA_WGSL,
+  TONEMAP_WGSL,
+} from './shaders.ts';
 
 export interface Environment {
   /** Direction towards the sun. */
@@ -158,6 +169,10 @@ const CLUSTER_FAR = 300;
 
 /** The HDR scene color format. */
 export const HDR_FORMAT: GPUTextureFormat = 'rgba16float';
+/** Bloom levels: half size down to 1/64. */
+const BLOOM_LEVELS = 6;
+/** Bloom starts at this brightness after exposure (1 is about where the tone curve whitens). */
+const BLOOM_THRESHOLD = 1.0;
 
 export class Renderer {
   readonly device: GPUDevice;
@@ -172,7 +187,7 @@ export class Renderer {
   private readonly glassFront: GPURenderPipeline;
   private readonly sky: GPURenderPipeline;
   private readonly tonemap: GPURenderPipeline;
-  private readonly tonemapGroups = new Map<GPUTextureView, GPUBindGroup>();
+  private readonly tonemapGroups = new Map<string, GPUBindGroup>();
   /** Temporal anti-aliasing (jittered frames blended with a reprojected history). */
   readonly taa: boolean;
   private readonly taaPipeline?: GPURenderPipeline;
@@ -283,6 +298,18 @@ export class Renderer {
   /** The AO map (r: occlusion, g: contact shadow), sized to the target; 1x1 white without AO. */
   private aoTexture?: GPUTexture;
   private readonly white: GPUTexture;
+  /** Bloom: the levels' pipelines (the first level thresholds), and a black stand-in without it. */
+  readonly bloom: boolean;
+  private readonly bloomFirst?: GPURenderPipeline;
+  private readonly bloomDown?: GPURenderPipeline;
+  private readonly bloomUp?: GPURenderPipeline;
+  private readonly black: GPUTexture;
+  private readonly blackView: GPUTextureView;
+  private readonly postGroups = new Map<string, GPUBindGroup>();
+  /** How much of the bloom is added to the image (0 turns it off). */
+  bloomStrength = 0.08;
+  /** How much the corners darken (0..1). */
+  vignette = 0.18;
 
   private readonly materialLayout: GPUBindGroupLayout;
   readonly textures: TextureManager;
@@ -293,13 +320,20 @@ export class Renderer {
   constructor(
     device: GPUDevice,
     format: GPUTextureFormat,
-    options: { sampleCount?: number; shadows?: Partial<ShadowSettings>; taa?: boolean; ao?: boolean } = {},
+    options: {
+      sampleCount?: number;
+      shadows?: Partial<ShadowSettings>;
+      taa?: boolean;
+      ao?: boolean;
+      bloom?: boolean;
+    } = {},
   ) {
     this.device = device;
     this.format = format;
     this.sampleCount = options.sampleCount ?? 4;
     this.taa = options.taa ?? false;
     this.ao = options.ao ?? false;
+    this.bloom = options.bloom ?? false;
     this.white = device.createTexture({
       label: 'white',
       size: [1, 1],
@@ -307,6 +341,14 @@ export class Renderer {
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
     device.queue.writeTexture({ texture: this.white }, new Uint8Array([255, 255, 255, 255]), {}, [1, 1]);
+    this.black = device.createTexture({
+      label: 'black',
+      size: [1, 1],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    device.queue.writeTexture({ texture: this.black }, new Uint8Array([0, 0, 0, 255]), {}, [1, 1]);
+    this.blackView = this.black.createView();
     this.linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 
     const frameLayout = device.createBindGroupLayout({
@@ -476,6 +518,21 @@ export class Renderer {
         fragment: { module: taaModule, entryPoint: 'fs', targets: [{ format: HDR_FORMAT }] },
         primitive: { topology: 'triangle-list' },
       });
+    }
+    if (this.bloom) {
+      const fullscreen = (label: string, code: string, constants?: Record<string, number>) => {
+        const module = device.createShaderModule({ label, code });
+        return device.createRenderPipeline({
+          label,
+          layout: 'auto',
+          vertex: { module, entryPoint: 'vs' },
+          fragment: { module, entryPoint: 'fs', targets: [{ format: HDR_FORMAT }], constants },
+          primitive: { topology: 'triangle-list' },
+        });
+      };
+      this.bloomFirst = fullscreen('bloom-first', BLOOM_DOWN_WGSL, { first: 1, threshold: BLOOM_THRESHOLD });
+      this.bloomDown = fullscreen('bloom-down', BLOOM_DOWN_WGSL);
+      this.bloomUp = fullscreen('bloom-up', BLOOM_UP_WGSL);
     }
     const tonemapModule = device.createShaderModule({ label: 'tonemap', code: TONEMAP_WGSL });
     this.tonemap = device.createRenderPipeline({
@@ -742,23 +799,79 @@ export class Renderer {
         },
       });
     const resolved = taa ? 'taa-out' : 'hdr';
+    // One fullscreen draw into `out`, its bind group cached per set of input views.
+    const post = (ctx: PassContext, label: string, pipeline: GPURenderPipeline, out: string, inputs: string[]) => {
+      const views = inputs.map((name) => ctx.view(name));
+      const key = label + views.map((v) => this.viewId(v)).join(',');
+      let group = this.postGroups.get(key);
+      if (!group) {
+        group = this.device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: this.frameBuffer } },
+            { binding: 1, resource: this.linearSampler },
+            ...views.map((resource, k) => ({ binding: k + 2, resource })),
+          ],
+        });
+        if (this.postGroups.size > 64) this.postGroups.clear();
+        this.postGroups.set(key, group);
+      }
+      const pass = ctx.encoder.beginRenderPass({
+        label,
+        colorAttachments: [{ view: ctx.view(out), loadOp: 'clear', storeOp: 'store' }],
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.draw(3);
+      pass.end();
+    };
+    const bloom = this.bloom;
+    if (bloom) {
+      const down = (i: number) => `bloom-down-${i}`;
+      const up = (i: number) => `bloom-up-${i}`;
+      for (let i = 0; i < BLOOM_LEVELS; i++) {
+        graph.createTexture(down(i), { format: HDR_FORMAT, scale: 0.5 ** (i + 1) });
+        if (i < BLOOM_LEVELS - 1) graph.createTexture(up(i), { format: HDR_FORMAT, scale: 0.5 ** (i + 1) });
+        const src = i === 0 ? resolved : down(i - 1);
+        const pipeline = i === 0 ? this.bloomFirst! : this.bloomDown!;
+        graph.addPass({
+          name: down(i),
+          reads: [src],
+          writes: [down(i)],
+          execute: (ctx) => post(ctx, down(i), pipeline, down(i), [src]),
+        });
+      }
+      for (let i = BLOOM_LEVELS - 2; i >= 0; i--) {
+        const low = i === BLOOM_LEVELS - 2 ? down(i + 1) : up(i + 1);
+        graph.addPass({
+          name: up(i),
+          reads: [low, down(i)],
+          writes: [up(i)],
+          execute: (ctx) => post(ctx, up(i), this.bloomUp!, up(i), [low, down(i)]),
+        });
+      }
+    }
     graph.addPass({
       name: 'tonemap',
-      reads: [resolved],
+      reads: bloom ? [resolved, 'bloom-up-0'] : [resolved],
       writes: ['output'],
       execute: (ctx) => {
         const hdr = ctx.view(resolved);
-        let group = this.tonemapGroups.get(hdr);
+        const glow = bloom ? ctx.view('bloom-up-0') : this.blackView;
+        const key = `${this.viewId(hdr)}:${this.viewId(glow)}`;
+        let group = this.tonemapGroups.get(key);
         if (!group) {
           group = this.device.createBindGroup({
             layout: this.tonemap.getBindGroupLayout(0),
             entries: [
               { binding: 0, resource: { buffer: this.frameBuffer } },
               { binding: 1, resource: hdr },
+              { binding: 2, resource: glow },
+              { binding: 3, resource: this.linearSampler },
             ],
           });
           if (this.tonemapGroups.size > 16) this.tonemapGroups.clear();
-          this.tonemapGroups.set(hdr, group);
+          this.tonemapGroups.set(key, group);
         }
         const pass = ctx.encoder.beginRenderPass({
           label: 'tonemap',
@@ -1300,7 +1413,7 @@ export class Renderer {
     vec4(44, e.skyZenith);
     vec4(48, e.skyHorizon);
     vec4(52, e.ground);
-    f.set([e.exposure, e.emissiveScale ?? 1, 0, 0], 56);
+    f.set([e.exposure, e.emissiveScale ?? 1, this.bloom ? this.bloomStrength : 0, this.vignette], 56);
     // Shadows: cascade matrices, far split per cascade, texel sizes, parameters, view axis.
     const sh = this.shadows;
     sh.relative.forEach((m, i) => f.set(m, 60 + i * 16));

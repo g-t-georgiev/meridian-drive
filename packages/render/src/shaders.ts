@@ -14,7 +14,7 @@ struct Frame {
   skyZenith: vec4f,
   skyHorizon: vec4f,
   ground: vec4f,
-  params: vec4f,      // x: exposure, y: emissive scale
+  params: vec4f,      // x: exposure, y: emissive scale, z: bloom strength, w: vignette
   shadowMats: array<mat4x4f, 4>,
   shadowSplits: vec4f,  // far view distance of each cascade
   shadowTexel: vec4f,   // world size of a shadow texel per cascade
@@ -454,21 +454,135 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 `;
 
 /**
- * HDR to display: exposure, ACES fit (Narkowicz), then a 2.2 gamma encode unless the output
- * format is already sRGB (the `encodeGamma` override).
+ * HDR to display: exposure, plus the bloom (`bloom` texture times params.z), through the ACES
+ * reference tone curve (Stephen Hill's fit of the RRT and ODT, in the ACES AP1 space, so very
+ * bright colours desaturate towards white as on film rather than clipping to a hue), a
+ * vignette (params.w: how much the corners darken), then the sRGB transfer function unless the
+ * output format is already sRGB (the `encodeGamma` override).
  */
 export const TONEMAP_WGSL = /* wgsl */ `
 ${frameUniforms}
 @group(0) @binding(1) var hdr: texture_2d<f32>;
+@group(0) @binding(2) var bloom: texture_2d<f32>;
+@group(0) @binding(3) var linearSmp: sampler;
 override encodeGamma: bool = true;
+${fullscreenTriangle}
+// sRGB -> AP1 (with the RRT's saturation step folded in), and back.
+const ACES_IN = mat3x3f(
+  vec3f(0.59719, 0.07600, 0.02840),
+  vec3f(0.35458, 0.90834, 0.13383),
+  vec3f(0.04823, 0.01566, 0.83777),
+);
+const ACES_OUT = mat3x3f(
+  vec3f(1.60475, -0.10208, -0.00327),
+  vec3f(-0.53108, 1.10813, -0.07276),
+  vec3f(-0.07367, -0.00605, 1.07602),
+);
+fn acesFitted(c: vec3f) -> vec3f {
+  let v = ACES_IN * c;
+  let a = v * (v + 0.0245786) - 0.000090537;
+  let b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  return clamp(ACES_OUT * (a / b), vec3f(0.0), vec3f(1.0));
+}
+fn srgbEncode(c: vec3f) -> vec3f {
+  return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, 12.92 * c, c <= vec3f(0.0031308));
+}
+@fragment
+fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let size = vec2f(textureDimensions(hdr));
+  let uv = p.xy / size;
+  var c = textureLoad(hdr, vec2i(p.xy), 0).rgb;
+  c += textureSampleLevel(bloom, linearSmp, uv, 0.0).rgb * frame.params.z;
+  // The fit expects the scene at the ACES reference exposure: 1 / 0.6 of ours.
+  var t = acesFitted(c * frame.params.x / 0.6);
+  // A soft vignette, by distance from the centre on the screen's own aspect.
+  let d = (uv - 0.5) * vec2f(size.x / size.y, 1.0);
+  t *= 1.0 - frame.params.w * smoothstep(0.35, 1.1, length(d));
+  if (encodeGamma) { t = srgbEncode(t); }
+  return vec4f(t, 1.0);
+}
+`;
+
+/**
+ * Bloom, as a chain of half-size levels (Jimenez, "Next generation post processing in Call of
+ * Duty: Advanced Warfare", 2014). Going down, each level is a 13-tap filter of the one above:
+ * five overlapping 2x2 boxes, weighted. The first level also keeps only what's brighter than
+ * `threshold` (a soft knee below it) and averages its boxes by 1 / (1 + luma), so a single
+ * very bright pixel doesn't flicker as the camera moves.
+ */
+export const BLOOM_DOWN_WGSL = /* wgsl */ `
+${frameUniforms}
+@group(0) @binding(1) var linearSmp: sampler;
+@group(0) @binding(2) var src: texture_2d<f32>;
+override first: bool = false;
+override threshold: f32 = 1.0;
+${fullscreenTriangle}
+fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+fn box(a: vec3f, b: vec3f, c: vec3f, d: vec3f) -> vec4f {
+  let s = (a + b + c + d) * 0.25;
+  let w = select(1.0, 1.0 / (1.0 + luma(s)), first);
+  return vec4f(s * w, w);
+}
+@fragment
+fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let srcSize = vec2f(textureDimensions(src));
+  let t = 1.0 / srcSize;
+  let uv = p.xy * 2.0 * t;
+  let a = textureSampleLevel(src, linearSmp, uv + t * vec2f(-2.0, -2.0), 0.0).rgb;
+  let b = textureSampleLevel(src, linearSmp, uv + t * vec2f(0.0, -2.0), 0.0).rgb;
+  let c = textureSampleLevel(src, linearSmp, uv + t * vec2f(2.0, -2.0), 0.0).rgb;
+  let d = textureSampleLevel(src, linearSmp, uv + t * vec2f(-1.0, -1.0), 0.0).rgb;
+  let e = textureSampleLevel(src, linearSmp, uv + t * vec2f(1.0, -1.0), 0.0).rgb;
+  let f = textureSampleLevel(src, linearSmp, uv + t * vec2f(-2.0, 0.0), 0.0).rgb;
+  let g = textureSampleLevel(src, linearSmp, uv, 0.0).rgb;
+  let h = textureSampleLevel(src, linearSmp, uv + t * vec2f(2.0, 0.0), 0.0).rgb;
+  let i = textureSampleLevel(src, linearSmp, uv + t * vec2f(-1.0, 1.0), 0.0).rgb;
+  let j = textureSampleLevel(src, linearSmp, uv + t * vec2f(1.0, 1.0), 0.0).rgb;
+  let k = textureSampleLevel(src, linearSmp, uv + t * vec2f(-2.0, 2.0), 0.0).rgb;
+  let l = textureSampleLevel(src, linearSmp, uv + t * vec2f(0.0, 2.0), 0.0).rgb;
+  let m = textureSampleLevel(src, linearSmp, uv + t * vec2f(2.0, 2.0), 0.0).rgb;
+  let sum = box(d, e, i, j) * 0.5
+    + (box(a, b, f, g) + box(b, c, g, h) + box(f, g, k, l) + box(g, h, l, m)) * 0.125;
+  var col = sum.rgb / sum.w;
+  if (first) {
+    // A soft knee: a quadratic ramp from threshold / 2 to the threshold, then linear above it.
+    let br = max(col.r, max(col.g, col.b)) * frame.params.x;
+    let knee = 0.5 * threshold;
+    let rq = clamp(br - threshold + knee, 0.0, 2.0 * knee);
+    let w = max(rq * rq / (4.0 * knee + 1e-5), br - threshold) / max(br, 1e-5);
+    col *= w;
+  }
+  return vec4f(col, 1.0);
+}
+`;
+
+/**
+ * Bloom going up: each level is its own downsampled level plus a 3x3 tent filter of the
+ * (already summed) level below it.
+ */
+export const BLOOM_UP_WGSL = /* wgsl */ `
+${frameUniforms}
+@group(0) @binding(1) var linearSmp: sampler;
+@group(0) @binding(2) var low: texture_2d<f32>;
+@group(0) @binding(3) var here: texture_2d<f32>;
 ${fullscreenTriangle}
 @fragment
 fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
-  let c = textureLoad(hdr, vec2i(p.xy), 0).rgb;
-  let x = c * frame.params.x;
-  var t = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
-  if (encodeGamma) { t = pow(t, vec3f(1.0 / 2.2)); }
-  return vec4f(t, 1.0);
+  let size = vec2f(textureDimensions(here));
+  let uv = p.xy / size;
+  let t = 1.0 / vec2f(textureDimensions(low));
+  var sum = textureSampleLevel(low, linearSmp, uv, 0.0).rgb * 4.0;
+  sum += (textureSampleLevel(low, linearSmp, uv + vec2f(-t.x, 0.0), 0.0).rgb
+    + textureSampleLevel(low, linearSmp, uv + vec2f(t.x, 0.0), 0.0).rgb
+    + textureSampleLevel(low, linearSmp, uv + vec2f(0.0, -t.y), 0.0).rgb
+    + textureSampleLevel(low, linearSmp, uv + vec2f(0.0, t.y), 0.0).rgb) * 2.0;
+  sum += textureSampleLevel(low, linearSmp, uv - t, 0.0).rgb
+    + textureSampleLevel(low, linearSmp, uv + t, 0.0).rgb
+    + textureSampleLevel(low, linearSmp, uv + vec2f(-t.x, t.y), 0.0).rgb
+    + textureSampleLevel(low, linearSmp, uv + vec2f(t.x, -t.y), 0.0).rgb;
+  // (frame is bound for a common layout; read so it stays in it.)
+  let keep = frame.params.x * 0.0;
+  return vec4f(textureLoad(here, vec2i(p.xy), 0).rgb + sum / 16.0 + keep, 1.0);
 }
 `;
 

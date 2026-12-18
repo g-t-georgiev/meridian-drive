@@ -31,6 +31,8 @@ export interface QualitySettings {
   ao: boolean;
   /** A live reflection probe at the player's car (one cube face a frame). */
   liveReflections: boolean;
+  /** Bloom: bright lamps and highlights glow (the desktop tiers). */
+  bloom: boolean;
 }
 
 export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>> = {
@@ -45,6 +47,7 @@ export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>>
     taa: true,
     ao: true,
     liveReflections: true,
+    bloom: true,
   },
   medium: {
     msaa: 4,
@@ -57,6 +60,7 @@ export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>>
     taa: true,
     ao: true,
     liveReflections: true,
+    bloom: true,
   },
   low: {
     msaa: 1,
@@ -69,6 +73,7 @@ export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>>
     taa: false,
     ao: false,
     liveReflections: false,
+    bloom: false,
   },
 };
 
