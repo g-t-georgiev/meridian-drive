@@ -131,7 +131,8 @@ async function main(): Promise<void> {
   const gpu = await initWebGpu(canvas);
   // `?msaa=1` draws without multisampling, as the game's low tier does (for timing it).
   const sampleCount = params.get('msaa') === '1' ? 1 : 4;
-  const renderer = new Renderer(gpu.device, gpu.format, { sampleCount });
+  // TAA on, as the game's desktop tiers draw (`?taa=0` turns it off).
+  const renderer = new Renderer(gpu.device, gpu.format, { sampleCount, taa: params.get('taa') !== '0' });
 
   // ---- State ----
   const state = {
@@ -526,7 +527,9 @@ async function main(): Promise<void> {
     });
     const items = pose(0);
     camera.update(width / height);
-    renderer.render(target, camera, items);
+    // With TAA, a still frame settles over the jitter pattern: start afresh, render 16.
+    if (renderer.taa) renderer.resetHistory();
+    for (let i = 0; i < (renderer.taa ? 16 : 1); i++) renderer.render(target, camera, items);
     const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
     const buffer = device.createBuffer({
       size: bytesPerRow * height,

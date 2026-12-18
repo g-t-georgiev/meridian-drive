@@ -7,7 +7,7 @@
 import type { Mat4, Vec3 } from './math.ts';
 
 /** Floats per instance in the instance storage buffer (see INSTANCE_WGSL). */
-export const INSTANCE_FLOATS = 56;
+export const INSTANCE_FLOATS = 72;
 /** u32s per drawIndexedIndirect record: indexCount, instanceCount, firstIndex, baseVertex, firstInstance. */
 export const ARGS_U32 = 5;
 /** Culled views: the camera, then one per shadow cascade. */
@@ -144,6 +144,8 @@ struct Instance {
   sphere: vec4f,
   // x batch, y 1 = casts no shadow
   info: vec4u,
+  // Last frame's model matrix, relative to this frame's origin (motion vectors for TAA).
+  prevModel: mat4x4f,
 };
 // Where this draw's visible instance indices start in the visible list.
 struct DrawBatch { offset: u32, view: u32, _pad: vec2u };

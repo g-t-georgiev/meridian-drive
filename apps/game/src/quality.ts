@@ -25,11 +25,22 @@ export interface QualitySettings {
   carLodScale: number;
   /** The nearest level of detail a modelled car is drawn at (phones skip the 250k LOD0). */
   carTopLod: 0 | 1;
+  /** Temporal anti-aliasing (steadier edges and fine detail; the desktop tiers). */
+  taa: boolean;
 }
 
 export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>> = {
-  high: { msaa: 4, maxPixelRatio: 2, fpsCap: 0, terrainFar: 3, shadows: {}, carLodScale: 1.5, carTopLod: 0 },
-  medium: { msaa: 4, maxPixelRatio: 1.5, fpsCap: 0, terrainFar: 3, shadows: {}, carLodScale: 1, carTopLod: 0 },
+  high: { msaa: 4, maxPixelRatio: 2, fpsCap: 0, terrainFar: 3, shadows: {}, carLodScale: 1.5, carTopLod: 0, taa: true },
+  medium: {
+    msaa: 4,
+    maxPixelRatio: 1.5,
+    fpsCap: 0,
+    terrainFar: 3,
+    shadows: {},
+    carLodScale: 1,
+    carTopLod: 0,
+    taa: true,
+  },
   low: {
     msaa: 1,
     maxPixelRatio: 1,
@@ -38,6 +49,7 @@ export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>>
     shadows: { cascades: 2, resolution: 1024, distance: 90 },
     carLodScale: 0.5,
     carTopLod: 1,
+    taa: false,
   },
 };
 

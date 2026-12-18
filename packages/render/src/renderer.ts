@@ -47,7 +47,7 @@ import { relativeCamera, relativeModel } from './origin.ts';
 import { GpuTimer } from './gpu-timer.ts';
 import { ShadowMaps } from './shadow-pass.ts';
 import { addShadowPasses, cameraFrustum, SHADOW_MAP, type ShadowSettings } from './shadows.ts';
-import { PBR_WGSL, SKY_WGSL, TONEMAP_WGSL } from './shaders.ts';
+import { PBR_WGSL, SKY_WGSL, TAA_WGSL, TONEMAP_WGSL } from './shaders.ts';
 
 export interface Environment {
   /** Direction towards the sun. */
@@ -123,7 +123,23 @@ export interface DrawItem {
 }
 
 // Camera, sun and sky (60 floats), 4 cascade matrices and 4 shadow vec4s, viewport, clusters, ibl.
-const FRAME_FLOATS = 16 * 2 + 4 * 7 + 16 * 4 + 4 * 4 + 4 * 3;
+const FRAME_FLOATS = 16 * 2 + 4 * 7 + 16 * 4 + 4 * 4 + 4 * 3 + 16 * 2 + 4;
+/** Motion vectors (TAA): screen motion since last frame, in UV units. */
+const MOTION_FORMAT: GPUTextureFormat = 'rg16float';
+/** Sub-pixel jitter for TAA: Halton (2, 3), 8 samples, in pixels (-0.5 .. 0.5). */
+const JITTER: [number, number][] = Array.from({ length: 8 }, (_, i) => [
+  halton(i + 1, 2) - 0.5,
+  halton(i + 1, 3) - 0.5,
+]);
+function halton(i: number, base: number): number {
+  let f = 1;
+  let r = 0;
+  for (let n = i; n > 0; n = Math.floor(n / base)) {
+    f /= base;
+    r += f * (n % base);
+  }
+  return r;
+}
 /** Lights are clustered out to this view distance (metres). */
 const CLUSTER_FAR = 300;
 
@@ -143,7 +159,21 @@ export class Renderer {
   private readonly glassFront: GPURenderPipeline;
   private readonly sky: GPURenderPipeline;
   private readonly tonemap: GPURenderPipeline;
-  private tonemapGroup?: { view: GPUTextureView; group: GPUBindGroup };
+  private readonly tonemapGroups = new Map<GPUTextureView, GPUBindGroup>();
+  /** Temporal anti-aliasing (jittered frames blended with a reprojected history). */
+  readonly taa: boolean;
+  private readonly taaPipeline?: GPURenderPipeline;
+  private readonly taaGroups = new Map<string, GPUBindGroup>();
+  private readonly linearSampler: GPUSampler;
+  /** The two history textures (ping-pong), sized to the target. */
+  private history: GPUTexture[] = [];
+  private historyIndex = 0;
+  private historyValid = false;
+  private frameIndex = 0;
+  private readonly viewIds = new WeakMap<GPUTextureView, number>();
+  /** Last frame's camera (world space, unjittered) and each item's world matrices, for motion. */
+  private prevCamera?: Camera;
+  private prevWorlds = new WeakMap<DrawItem, Mat4[]>();
   readonly graph: FrameGraph;
   /** This frame's draws: primitive and its slot in the draw buffer. */
   /** This frame's instanced batches: one per primitive drawn, with its instances. */
@@ -210,11 +240,13 @@ export class Renderer {
   constructor(
     device: GPUDevice,
     format: GPUTextureFormat,
-    options: { sampleCount?: number; shadows?: Partial<ShadowSettings> } = {},
+    options: { sampleCount?: number; shadows?: Partial<ShadowSettings>; taa?: boolean } = {},
   ) {
     this.device = device;
     this.format = format;
     this.sampleCount = options.sampleCount ?? 4;
+    this.taa = options.taa ?? false;
+    this.linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 
     const frameLayout = device.createBindGroupLayout({
       label: 'frame',
@@ -264,7 +296,14 @@ export class Renderer {
     });
 
     const pbrModule = device.createShaderModule({ label: 'pbr', code: PBR_WGSL });
-    const pbrPipeline = (sampleCount: number, frontFace: GPUFrontFace, cullMode: GPUCullMode = 'back', glass = false) =>
+    const pbrPipeline = (
+      sampleCount: number,
+      frontFace: GPUFrontFace,
+      cullMode: GPUCullMode = 'back',
+      glass = false,
+      // The main view with TAA also writes motion vectors (glass doesn't: it's masked out).
+      motion = false,
+    ) =>
       device.createRenderPipeline({
         label: glass ? `glass-${cullMode}` : cullMode === 'none' ? 'pbr-double-sided' : 'pbr',
         layout: device.createPipelineLayout({
@@ -282,7 +321,7 @@ export class Renderer {
         },
         fragment: {
           module: pbrModule,
-          entryPoint: 'fs',
+          entryPoint: motion ? 'fsMotion' : 'fs',
           constants: { glassPass: glass ? 1 : 0 },
           targets: [
             {
@@ -295,6 +334,7 @@ export class Renderer {
                   }
                 : undefined,
             },
+            ...(motion ? [{ format: MOTION_FORMAT, writeMask: glass ? 0 : GPUColorWrite.ALL }] : []),
           ],
         },
         primitive: { topology: 'triangle-list', cullMode, frontFace },
@@ -302,25 +342,40 @@ export class Renderer {
         depthStencil: { format: 'depth24plus', depthWriteEnabled: !glass, depthCompare: 'less' },
         multisample: { count: sampleCount },
       });
-    this.pbr = pbrPipeline(this.sampleCount, 'ccw');
-    this.pbrDoubleSided = pbrPipeline(this.sampleCount, 'ccw', 'none');
-    this.glassBack = pbrPipeline(this.sampleCount, 'ccw', 'front', true);
-    this.glassFront = pbrPipeline(this.sampleCount, 'ccw', 'back', true);
+    const taa = this.taa;
+    this.pbr = pbrPipeline(this.sampleCount, 'ccw', 'back', false, taa);
+    this.pbrDoubleSided = pbrPipeline(this.sampleCount, 'ccw', 'none', false, taa);
+    this.glassBack = pbrPipeline(this.sampleCount, 'ccw', 'front', true, taa);
+    this.glassFront = pbrPipeline(this.sampleCount, 'ccw', 'back', true, taa);
     // Cube faces are mirrored views (see cubeFaceView), so captures wind clockwise.
     this.capturePbr = pbrPipeline(1, 'cw');
     const skyModule = device.createShaderModule({ label: 'sky', code: SKY_WGSL });
-    const skyPipeline = (sampleCount: number) =>
+    const skyPipeline = (sampleCount: number, motion = false) =>
       device.createRenderPipeline({
         label: 'sky',
         layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout] }),
         vertex: { module: skyModule, entryPoint: 'vs' },
-        fragment: { module: skyModule, entryPoint: 'fs', targets: [{ format: HDR_FORMAT }] },
+        fragment: {
+          module: skyModule,
+          entryPoint: motion ? 'fsMotion' : 'fs',
+          targets: [{ format: HDR_FORMAT }, ...(motion ? [{ format: MOTION_FORMAT }] : [])],
+        },
         primitive: { topology: 'triangle-list' },
         depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
         multisample: { count: sampleCount },
       });
-    this.sky = skyPipeline(this.sampleCount);
+    this.sky = skyPipeline(this.sampleCount, taa);
     this.captureSky = skyPipeline(1);
+    if (taa) {
+      const taaModule = device.createShaderModule({ label: 'taa', code: TAA_WGSL });
+      this.taaPipeline = device.createRenderPipeline({
+        label: 'taa',
+        layout: 'auto',
+        vertex: { module: taaModule, entryPoint: 'vs' },
+        fragment: { module: taaModule, entryPoint: 'fs', targets: [{ format: HDR_FORMAT }] },
+        primitive: { topology: 'triangle-list' },
+      });
+    }
     const tonemapModule = device.createShaderModule({ label: 'tonemap', code: TONEMAP_WGSL });
     this.tonemap = device.createRenderPipeline({
       label: 'tonemap',
@@ -368,6 +423,26 @@ export class Renderer {
     // With MSAA the scene draws into a multisampled target that the sky pass resolves into `hdr`.
     const scene = msaa ? 'hdr-msaa' : 'hdr';
     if (msaa) graph.createTexture(scene, { format: HDR_FORMAT, sampleCount: this.sampleCount });
+    // TAA: motion vectors beside the colour (resolved like it), and the two history textures.
+    const taa = this.taa;
+    const motion = msaa ? 'motion-msaa' : 'motion';
+    if (taa) {
+      graph.createTexture('motion', { format: MOTION_FORMAT });
+      if (msaa) graph.createTexture(motion, { format: MOTION_FORMAT, sampleCount: this.sampleCount });
+      graph.importTexture('taa-history').importTexture('taa-out');
+    }
+    const motionAttachment = (ctx: { view: (n: string) => GPUTextureView }, load: boolean, resolve: boolean) =>
+      taa
+        ? [
+            {
+              view: ctx.view(motion),
+              resolveTarget: resolve && msaa ? ctx.view('motion') : undefined,
+              loadOp: load ? ('load' as const) : ('clear' as const),
+              storeOp: resolve && msaa ? ('discard' as const) : ('store' as const),
+              clearValue: [0, 0, 0, 0],
+            },
+          ]
+        : [];
 
     addCullPass(graph, (encoder) => this.culler.encode(encoder));
     addShadowPasses(
@@ -381,11 +456,14 @@ export class Renderer {
     graph.addPass({
       name: 'opaque',
       reads: [SHADOW_MAP, LIGHT_GRID, ENV_MAPS, DRAW_LISTS],
-      writes: [scene, 'depth'],
+      writes: taa ? [scene, 'depth', motion] : [scene, 'depth'],
       execute: (ctx) => {
         const pass = ctx.encoder.beginRenderPass({
           label: 'opaque',
-          colorAttachments: [{ view: ctx.view(scene), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+          colorAttachments: [
+            { view: ctx.view(scene), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] },
+            ...motionAttachment(ctx, false, false),
+          ],
           depthStencilAttachment: {
             view: ctx.view('depth'),
             depthLoadOp: 'clear',
@@ -399,8 +477,11 @@ export class Renderer {
     });
     graph.addPass({
       name: 'sky',
-      reads: [scene, 'depth'],
-      writes: msaa ? [scene, 'depth', 'hdr'] : [scene, 'depth'],
+      reads: taa ? [scene, 'depth', motion] : [scene, 'depth'],
+      writes: [
+        ...(msaa ? [scene, 'depth', 'hdr'] : [scene, 'depth']),
+        ...(taa ? (msaa ? [motion, 'motion'] : [motion]) : []),
+      ],
       execute: (ctx) => {
         // Sky after the opaque scene: it only fills pixels nothing else covered (depth test at
         // the far plane). Then the glass, blended over both.
@@ -413,6 +494,7 @@ export class Renderer {
               loadOp: 'load',
               storeOp: msaa ? 'discard' : 'store',
             },
+            ...motionAttachment(ctx, true, true),
           ],
           depthStencilAttachment: { view: ctx.view('depth'), depthLoadOp: 'load', depthStoreOp: 'discard' },
         });
@@ -424,28 +506,65 @@ export class Renderer {
         pass.end();
       },
     });
+    if (taa)
+      graph.addPass({
+        name: 'taa',
+        reads: ['hdr', 'motion', 'taa-history'],
+        writes: ['taa-out'],
+        execute: (ctx) => {
+          const [hdr, mv, history] = [ctx.view('hdr'), ctx.view('motion'), ctx.view('taa-history')];
+          // Transient views come from a pool, so the group is cached per set of views.
+          const key = [hdr, mv, history].map((v) => this.viewId(v)).join(':');
+          let group = this.taaGroups.get(key);
+          if (!group) {
+            group = this.device.createBindGroup({
+              layout: this.taaPipeline!.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: { buffer: this.frameBuffer } },
+                { binding: 1, resource: hdr },
+                { binding: 2, resource: mv },
+                { binding: 3, resource: history },
+                { binding: 4, resource: this.linearSampler },
+              ],
+            });
+            if (this.taaGroups.size > 16) this.taaGroups.clear();
+            this.taaGroups.set(key, group);
+          }
+          const pass = ctx.encoder.beginRenderPass({
+            label: 'taa',
+            colorAttachments: [{ view: ctx.view('taa-out'), loadOp: 'clear', storeOp: 'store' }],
+          });
+          pass.setPipeline(this.taaPipeline!);
+          pass.setBindGroup(0, group);
+          pass.draw(3);
+          pass.end();
+        },
+      });
+    const resolved = taa ? 'taa-out' : 'hdr';
     graph.addPass({
       name: 'tonemap',
-      reads: ['hdr'],
+      reads: [resolved],
       writes: ['output'],
       execute: (ctx) => {
-        const hdr = ctx.view('hdr');
-        if (this.tonemapGroup?.view !== hdr) {
-          const group = this.device.createBindGroup({
+        const hdr = ctx.view(resolved);
+        let group = this.tonemapGroups.get(hdr);
+        if (!group) {
+          group = this.device.createBindGroup({
             layout: this.tonemap.getBindGroupLayout(0),
             entries: [
               { binding: 0, resource: { buffer: this.frameBuffer } },
               { binding: 1, resource: hdr },
             ],
           });
-          this.tonemapGroup = { view: hdr, group };
+          if (this.tonemapGroups.size > 16) this.tonemapGroups.clear();
+          this.tonemapGroups.set(hdr, group);
         }
         const pass = ctx.encoder.beginRenderPass({
           label: 'tonemap',
           colorAttachments: [{ view: ctx.view('output'), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
         });
         pass.setPipeline(this.tonemap);
-        pass.setBindGroup(0, this.tonemapGroup.group);
+        pass.setBindGroup(0, group);
         pass.draw(3);
         pass.end();
       },
@@ -613,14 +732,35 @@ export class Renderer {
         boxMax: sub(p.boxMax, origin),
       })),
     );
-    this.writeFrame(relative);
+    // TAA: a sub-pixel jitter on the projection, and last frame's camera for motion vectors.
+    let drawn: Camera = relative;
+    let jitter: [number, number] = [0, 0];
+    if (this.taa) {
+      this.ensureHistory(target.width, target.height);
+      jitter = JITTER[this.frameIndex++ % JITTER.length];
+      const proj = relative.proj.slice() as Mat4;
+      proj[8] += (jitter[0] * 2) / target.width;
+      proj[9] -= (jitter[1] * 2) / target.height;
+      drawn = { ...relative, proj };
+    }
+    this.writeFrame(drawn, relative, jitter);
     if (this.capturing >= 0) this.writeCaptureFrames(sub(this.probes[this.capturing].position, origin));
 
     this.prepareInstances(relative, items);
 
     const encoder = this.device.createCommandEncoder({ label: 'frame' });
     const timed = this.timer?.wrap(encoder) ?? encoder;
-    this.graph.setSize(target.width, target.height).bind('output', target).execute(timed);
+    this.graph.setSize(target.width, target.height).bind('output', target);
+    if (this.taa)
+      this.graph
+        .bind('taa-history', this.history[this.historyIndex])
+        .bind('taa-out', this.history[1 - this.historyIndex]);
+    this.graph.execute(timed);
+    if (this.taa) {
+      this.historyIndex = 1 - this.historyIndex;
+      this.historyValid = true;
+      this.prevCamera = { position: [...camera.position], view: camera.view.slice() as Mat4, proj: camera.proj };
+    }
     const readTimes = this.timer?.resolve(encoder);
     this.device.queue.submit([encoder.finish()]);
     readTimes?.();
@@ -646,6 +786,7 @@ export class Renderer {
     const prims: GpuPrimitive[] = [];
     const materials: Material[] = [];
     const worlds: Mat4[] = [];
+    const prevs: Mat4[] = [];
     const inProbes: boolean[] = [];
     const casts: boolean[] = [];
     for (const item of items) {
@@ -654,15 +795,30 @@ export class Renderer {
         const mesh = nodes[ni].mesh;
         const world = item.matrices[ni];
         if (mesh === undefined || !world) continue;
+        const prev = (this.taa && this.prevWorlds.get(item)?.[ni]) || world;
         for (const prim of item.model.meshes[mesh]) {
           prims.push(prim);
           materials.push(item.materials?.get(prim.material) ?? prim.material);
           worlds.push(world);
+          prevs.push(prev);
           inProbes.push(item.inProbes ?? true);
           casts.push(item.castShadow ?? true);
         }
       }
     }
+    // Last frame's matrices of each item, for next frame's motion vectors (copied into the
+    // arrays kept from before, so a steady scene allocates nothing).
+    if (this.taa)
+      for (const item of items) {
+        let kept = this.prevWorlds.get(item);
+        if (!kept) this.prevWorlds.set(item, (kept = []));
+        kept.length = item.matrices.length;
+        item.matrices.forEach((m, n) => {
+          if (!m) return;
+          if (kept[n]) kept[n].set(m);
+          else kept[n] = m.slice() as Mat4;
+        });
+      }
     const count = prims.length;
     if (this.instanceData.length < count * INSTANCE_FLOATS) {
       let cap = this.instanceData.length / INSTANCE_FLOATS;
@@ -678,6 +834,7 @@ export class Renderer {
       const [center, radius] = transformSphere(world, ...prims[i].sphere);
       this.spheres.push({ center, radius });
       this.writeInstance(i, world, materials[i], center, radius, batchOf[i], casts[i]);
+      this.instanceData.set(relativeModel(this.relativeWorld, prevs[i], this.origin), i * INSTANCE_FLOATS + 56);
     }
     // Probe captures draw every instance that's in probes, batch by batch (no culling).
     const capture: number[] = [];
@@ -786,10 +943,50 @@ export class Renderer {
     });
   }
 
-  private writeFrame(camera: Camera): void {
-    this.fillFrame(this.frameData, camera, this.viewport, false);
-    this.device.queue.writeBuffer(this.frameBuffer, 0, this.frameData);
+  /**
+   * The main view's frame uniforms. `camera` is what's drawn (jittered under TAA); `unjittered`
+   * and last frame's camera give the motion vectors.
+   */
+  private writeFrame(camera: Camera, unjittered: Camera = camera, jitter: [number, number] = [0, 0]): void {
+    const f = this.frameData;
+    this.fillFrame(f, camera, this.viewport, false);
+    f.set(viewProjection(unjittered, this.scratch), 152);
+    const prev = this.prevCamera ? relativeCamera(this.prevCamera, this.origin) : unjittered;
+    f.set(viewProjection(prev, this.scratch), 168);
+    f.set([jitter[0], jitter[1], this.taa && this.historyValid ? 1 : 0, 0], 184);
+    this.device.queue.writeBuffer(this.frameBuffer, 0, f);
   }
+
+  /** The two TAA history textures at the target's size; new ones start without history. */
+  private ensureHistory(width: number, height: number): void {
+    const [a] = this.history;
+    if (a && a.width === width && a.height === height) return;
+    this.history.forEach((t) => t.destroy());
+    this.history = [0, 1].map((i) =>
+      this.device.createTexture({
+        label: `taa-history-${i}`,
+        size: [width, height],
+        format: HDR_FORMAT,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+      }),
+    );
+    this.historyValid = false;
+    this.taaGroups.clear();
+  }
+
+  /** Forgets the TAA history (after a camera cut, so the old view doesn't bleed in). */
+  resetHistory(): void {
+    this.historyValid = false;
+    this.prevCamera = undefined;
+  }
+
+  /** A stable id per texture view (bind-group cache keys). */
+  private viewId(view: GPUTextureView): number {
+    let id = this.viewIds.get(view);
+    if (id === undefined) this.viewIds.set(view, (id = this.nextViewId++));
+    return id;
+  }
+  private nextViewId = 0;
 
   /** Frame uniforms for the six faces of a probe captured at `position`. */
   private writeCaptureFrames(position: Vec3): void {

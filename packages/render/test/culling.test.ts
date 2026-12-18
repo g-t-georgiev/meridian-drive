@@ -109,7 +109,8 @@ test('indirect args: 5 u32 per draw, instance count zeroed for the cull atomics'
   assert.deepEqual(Array.from(args.subarray(5, 10)), [36, 0, 0, 0, 0]);
   assert.deepEqual(Array.from(args.subarray(0, 5)), [9, 9, 9, 9, 9]);
   // Instance layout: 2 matrices + 4 material vec4s + sphere + info, 16-byte aligned.
-  assert.equal(INSTANCE_FLOATS, 16 * 2 + 4 * 4 + 4 + 4);
+  // model, normal matrix, four vec4s, sphere, info, last frame's model (TAA motion)
+  assert.equal(INSTANCE_FLOATS, 16 * 2 + 4 * 4 + 4 + 4 + 16);
   assert.equal((INSTANCE_FLOATS * 4) % 16, 0);
   assert.equal(CULL_VIEWS, 5, 'the camera and four cascades');
 });
