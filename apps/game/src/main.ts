@@ -175,6 +175,7 @@ async function main(): Promise<void> {
     audio,
     race,
     carSpec,
+    carModelUrl: (path) => CAR_FILES[`../../../content/cars/${path}`] ?? path,
     quality,
     traffic,
     pedestrians,
@@ -238,6 +239,13 @@ async function main(): Promise<void> {
 }
 
 const VOLUME_KEY = 'meridian.volume';
+
+/** Modelled cars' files (content/cars/…, docs/car-asset-kit.md), as the URLs the build serves them at. */
+const CAR_FILES = import.meta.glob<string>('../../../content/cars/**/*.glb', {
+  query: '?url',
+  import: 'default',
+  eager: true,
+});
 
 /** Sound files the banks name (content/audio/…), as the URLs the build serves them at. */
 const SOUND_FILES = import.meta.glob<string>('../../../content/audio/**/*.{wav,ogg,opus,m4a,mp3}', {

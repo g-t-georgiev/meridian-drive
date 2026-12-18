@@ -20,7 +20,6 @@ import { indexOf, Phase, System, type Entity, type SystemContext, type World } f
 import type { Physics, PhysicsModule } from '@meridian/physics';
 import {
   findNode,
-  loadGltf,
   type DrawItem,
   type GltfAsset,
   type Material,
@@ -31,7 +30,7 @@ import {
 } from '@meridian/render';
 import { LaneDriver, Traffic, type KeepClear, type Obstacle, type TrafficCar } from '@meridian/traffic';
 import type { RoadNetwork } from '@meridian/world-import/browser';
-import { carModelGlbs } from '../car-model.ts';
+import { carAssets, type CarModels } from '../car-model.ts';
 import {
   CarBody,
   CarInput,
@@ -130,9 +129,8 @@ export class TrafficDirector {
    * Loads the traffic car models: the player's car, shared by every traffic car (one instanced
    * batch per part), repainted per car through the draw item's material map.
    */
-  async load(renderer: Renderer, lodScale: number): Promise<void> {
-    const glbs = carModelGlbs(this.spec);
-    const assets = await Promise.all(glbs.lods.map((g) => loadGltf(g)));
+  async load(renderer: Renderer, lodScale: number, cars: CarModels): Promise<void> {
+    const { assets, glbs } = await carAssets(cars, this.spec);
     const models = await Promise.all(assets.map((a) => renderer.createModel(a)));
     const asset = assets[0];
     const wheels = WHEEL_NODES.map((n) => findNode(asset, n));
