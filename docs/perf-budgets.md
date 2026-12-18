@@ -69,7 +69,7 @@ The game picks a tier when it starts. `?quality=high|medium|low` sets it outrigh
 | Medium | 4×   | on  | 1.5             | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1                  |
 | Low    | off  | off | 1               | capped at 30 fps, dynamic res | 2 tiles (5 × 5) | 2 cascades, 1024², 90 m  | × 0.5                |
 
-TAA (temporal anti-aliasing) jitters each frame by a sub-pixel and blends it with the last frames, reprojected by motion vectors. It steadies thin, shimmering detail (wings, mirrors, grilles, fences) that MSAA alone leaves crawling. It costs about 0.2 ms at 1920 × 1080 and 0.65 ms at 2560 × 1440 on a desktop GPU (`apps/car-viewer/scripts/timing.ts`).
+TAA (temporal anti-aliasing) jitters each frame by a sub-pixel and blends it with the last frames, reprojected by motion vectors. It steadies thin, shimmering detail (wings, mirrors, grilles, fences) that MSAA alone leaves crawling. It costs about 0.16 ms at 1920 × 1080 and 0.3 ms at 2560 × 1440 on a desktop GPU (`apps/car-viewer/scripts/timing.ts`).
 
 On the low tier, the drawing buffer is first capped at the tier's pixel count (1280 × 720). Then `FrameRateGovernor` ([`packages/perf/src/budgets.ts`](../packages/perf/src/budgets.ts)) holds the 30 fps cap. When rendered frames come further apart than 33 ms, it renders 5 % fewer pixels per axis, down to 0.6×. After a second of frames on time, it steps back up 2 %. It works from the interval between frames, so it needs no GPU timestamps, which most phones don't expose. The status line shows the tier and the resolution being rendered.
 
