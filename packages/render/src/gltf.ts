@@ -101,6 +101,12 @@ export const DEFAULT_MATERIAL: Material = {
   clearcoatRoughness: 0.05,
 };
 
+/** An emissive factor times KHR_materials_emissive_strength's strength (default 1). */
+function scaleEmissive(factor: number[], strength: unknown): Vec3 {
+  const k = typeof strength === 'number' && Number.isFinite(strength) && strength >= 0 ? strength : 1;
+  return [factor[0] * k, factor[1] * k, factor[2] * k];
+}
+
 const GLB_MAGIC = 0x46546c67;
 const CHUNK_JSON = 0x4e4f534a;
 const CHUNK_BIN = 0x004e4942;
@@ -243,7 +249,11 @@ export async function loadGltf(data: ArrayBuffer | Uint8Array, resolve?: UriReso
       baseColor: pbr.baseColorFactor ?? [1, 1, 1, 1],
       metallic: pbr.metallicFactor ?? 1,
       roughness: pbr.roughnessFactor ?? 1,
-      emissive: m.emissiveFactor ?? [0, 0, 0],
+      // KHR_materials_emissive_strength scales the factor past glTF's 0..1 (bright lamps).
+      emissive: scaleEmissive(
+        m.emissiveFactor ?? [0, 0, 0],
+        m.extensions?.KHR_materials_emissive_strength?.emissiveStrength,
+      ),
       clearcoat: cc?.clearcoatFactor ?? 0,
       clearcoatRoughness: cc?.clearcoatRoughnessFactor ?? 0,
       baseColorTexture: ref(pbr.baseColorTexture),
