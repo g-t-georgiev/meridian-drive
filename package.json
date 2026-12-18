@@ -10,7 +10,8 @@
     "check": "vp check",
     "test": "vp test",
     "typecheck": "bun run --filter '*' typecheck",
-    "prepare": "vp config"
+    "prepare": "vp config",
+    "car-check": "bun packages/car-check/src/cli.ts"
   },
   "devDependencies": {
     "vite": "catalog:",

@@ -77,6 +77,21 @@
         "typescript": "^5.9.0",
       },
     },
+    "packages/car-check": {
+      "name": "@meridian/car-check",
+      "version": "0.1.0",
+      "bin": {
+        "car-check": "./src/cli.ts",
+      },
+      "dependencies": {
+        "@meridian/render": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "^22.10.0",
+        "@webgpu/types": "^0.1.74",
+        "typescript": "^5.9.0",
+      },
+    },
     "packages/ecs": {
       "name": "@meridian/ecs",
       "version": "0.1.0",
@@ -175,6 +190,8 @@
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
     "@meridian/audio": ["@meridian/audio@workspace:packages/audio"],
+
+    "@meridian/car-check": ["@meridian/car-check@workspace:packages/car-check"],
 
     "@meridian/ecs": ["@meridian/ecs@workspace:packages/ecs"],
 

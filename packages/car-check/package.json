@@ -1,0 +1,25 @@
+{
+  "name": "@meridian/car-check",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Checks a car model (.glb, one per level of detail) against the car asset contract (docs/car-asset-kit.md) and its car spec.",
+  "bin": {
+    "car-check": "./src/cli.ts"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "car-check": "bun src/cli.ts"
+  },
+  "dependencies": {
+    "@meridian/render": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@webgpu/types": "^0.1.74",
+    "typescript": "^5.9.0"
+  }
+}

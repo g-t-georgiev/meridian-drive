@@ -37,4 +37,4 @@ The hub positions and radii come from the spec, so the model always sits on the 
 
 All three levels have the same node tree, so one set of node matrices poses any of them. `CarRenderSystem` switches levels by distance from the camera each frame. The race ghost is drawn with LOD1.
 
-A modelled car can replace the generated one later. It must keep the node names and pivots, and the spec's `overrides.meridian.model` would then name the file.
+A modelled car can replace the generated one. It must keep the node names and pivots. [car-asset-kit.md](car-asset-kit.md) has the contract, the Blender guide and the checker, and the spec's `overrides.meridian.model` will name the files.
