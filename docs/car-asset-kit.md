@@ -121,6 +121,8 @@ It recompresses each file's PNG textures into KTX2 with Basis Universal UASTC pa
 - **Left as they are,** with a note: JPEG images, sides that aren't multiples of 4, and images over the encoder's limit of about 12 megapixels. A 4096 × 4096 map is over it: `--fit` halves such an image until it fits (to 2048 × 2048), otherwise it stays PNG.
 - `--no-rdo` turns off rate-distortion optimisation: a slightly better image in a bigger file.
 
+The encoder is a developer tool only: it never ships with the game. Player liveries won't use image files at all (see [liveries.md](liveries.md)).
+
 ## The Blender kit
 
 [`tools/blender/meridian_car_kit.py`](../tools/blender/meridian_car_kit.py) is a Blender add-on for 4.2 or later.
