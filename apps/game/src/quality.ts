@@ -27,10 +27,22 @@ export interface QualitySettings {
   carTopLod: 0 | 1;
   /** Temporal anti-aliasing (steadier edges and fine detail; the desktop tiers). */
   taa: boolean;
+  /** Screen-space ambient occlusion and contact shadows (needs TAA to smooth its noise). */
+  ao: boolean;
 }
 
 export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>> = {
-  high: { msaa: 4, maxPixelRatio: 2, fpsCap: 0, terrainFar: 3, shadows: {}, carLodScale: 1.5, carTopLod: 0, taa: true },
+  high: {
+    msaa: 4,
+    maxPixelRatio: 2,
+    fpsCap: 0,
+    terrainFar: 3,
+    shadows: {},
+    carLodScale: 1.5,
+    carTopLod: 0,
+    taa: true,
+    ao: true,
+  },
   medium: {
     msaa: 4,
     maxPixelRatio: 1.5,
@@ -40,6 +52,7 @@ export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>>
     carLodScale: 1,
     carTopLod: 0,
     taa: true,
+    ao: true,
   },
   low: {
     msaa: 1,
@@ -50,6 +63,7 @@ export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>>
     carLodScale: 0.5,
     carTopLod: 1,
     taa: false,
+    ao: false,
   },
 };
 

@@ -39,7 +39,7 @@ import {
   transformSphere,
 } from './culling.ts';
 import { CAPTURE_VIEW, GpuCuller, type BatchInput } from './cull-pass.ts';
-import { FrameGraph } from './frame-graph.ts';
+import { FrameGraph, type PassContext } from './frame-graph.ts';
 import { addEnvironmentPass, cubeFaceView, ENV_MAPS, ENV_SIZE, MAX_PROBES, type ReflectionProbe } from './ibl.ts';
 import { EnvironmentMaps } from './ibl-gpu.ts';
 import { ClusteredLights } from './light-pass.ts';
@@ -47,7 +47,7 @@ import { relativeCamera, relativeModel } from './origin.ts';
 import { GpuTimer } from './gpu-timer.ts';
 import { ShadowMaps } from './shadow-pass.ts';
 import { addShadowPasses, cameraFrustum, SHADOW_MAP, type ShadowSettings } from './shadows.ts';
-import { PBR_WGSL, SKY_WGSL, TAA_WGSL, TONEMAP_WGSL } from './shaders.ts';
+import { aoBlurWgsl, aoWgsl, PBR_WGSL, PREPASS_WGSL, SKY_WGSL, TAA_WGSL, TONEMAP_WGSL } from './shaders.ts';
 
 export interface Environment {
   /** Direction towards the sun. */
@@ -123,6 +123,8 @@ export interface DrawItem {
 }
 
 // Camera, sun and sky (60 floats), 4 cascade matrices and 4 shadow vec4s, viewport, clusters, ibl.
+/** The AO map: occlusion, contact shadow and the view depth they belong to. */
+const AO_FORMAT: GPUTextureFormat = 'rgba16float';
 const FRAME_FLOATS = 16 * 2 + 4 * 7 + 16 * 4 + 4 * 4 + 4 * 3 + 16 * 2 + 4;
 /** Motion vectors (TAA): screen motion since last frame, in UV units. */
 const MOTION_FORMAT: GPUTextureFormat = 'rg16float';
@@ -229,7 +231,17 @@ export class Renderer {
   /** This frame's probe capture (index into `probes`), or -1. */
   private capturing = -1;
   private readonly frameBuffer: GPUBuffer;
-  private readonly frameGroup: GPUBindGroup;
+  private frameGroup: GPUBindGroup;
+  /** Screen-space AO and contact shadows (a depth prepass, then the ao pass). */
+  readonly ao: boolean;
+  private readonly prepass?: GPURenderPipeline;
+  private readonly prepassDoubleSided?: GPURenderPipeline;
+  private readonly aoPipeline?: GPURenderPipeline;
+  private readonly aoBlurPipeline?: GPURenderPipeline;
+  private readonly aoGroups = new Map<string, GPUBindGroup>();
+  /** The AO map (r: occlusion, g: contact shadow), sized to the target; 1x1 white without AO. */
+  private aoTexture?: GPUTexture;
+  private readonly white: GPUTexture;
 
   private readonly materialLayout: GPUBindGroupLayout;
   readonly textures: TextureManager;
@@ -240,12 +252,20 @@ export class Renderer {
   constructor(
     device: GPUDevice,
     format: GPUTextureFormat,
-    options: { sampleCount?: number; shadows?: Partial<ShadowSettings>; taa?: boolean } = {},
+    options: { sampleCount?: number; shadows?: Partial<ShadowSettings>; taa?: boolean; ao?: boolean } = {},
   ) {
     this.device = device;
     this.format = format;
     this.sampleCount = options.sampleCount ?? 4;
     this.taa = options.taa ?? false;
+    this.ao = options.ao ?? false;
+    this.white = device.createTexture({
+      label: 'white',
+      size: [1, 1],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    device.queue.writeTexture({ texture: this.white }, new Uint8Array([255, 255, 255, 255]), {}, [1, 1]);
     this.linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 
     const frameLayout = device.createBindGroupLayout({
@@ -263,6 +283,7 @@ export class Renderer {
         { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: {} },
         { binding: 6, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
         { binding: 7, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 8, visibility: GPUShaderStage.FRAGMENT, texture: {} },
       ],
     });
     this.frameLayout = frameLayout;
@@ -338,8 +359,13 @@ export class Renderer {
           ],
         },
         primitive: { topology: 'triangle-list', cullMode, frontFace },
-        // Glass is depth-tested against the opaque scene but doesn't hide what's behind it.
-        depthStencil: { format: 'depth24plus', depthWriteEnabled: !glass, depthCompare: 'less' },
+        // Glass is depth-tested against the opaque scene but doesn't hide what's behind it. After
+        // a depth prepass, the opaque pass draws what's equal to the prepass's depth.
+        depthStencil: {
+          format: 'depth24plus',
+          depthWriteEnabled: !glass,
+          depthCompare: this.ao && sampleCount === this.sampleCount && !glass ? 'less-equal' : 'less',
+        },
         multisample: { count: sampleCount },
       });
     const taa = this.taa;
@@ -366,6 +392,40 @@ export class Renderer {
       });
     this.sky = skyPipeline(this.sampleCount, taa);
     this.captureSky = skyPipeline(1);
+    if (this.ao) {
+      const prepassModule = device.createShaderModule({ label: 'prepass', code: PREPASS_WGSL });
+      const prepass = (cullMode: GPUCullMode) =>
+        device.createRenderPipeline({
+          label: `prepass-${cullMode}`,
+          layout: device.createPipelineLayout({ bindGroupLayouts: [frameLayout, this.culler.layout] }),
+          vertex: {
+            module: prepassModule,
+            entryPoint: 'vs',
+            buffers: [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }],
+          },
+          primitive: { topology: 'triangle-list', cullMode, frontFace: 'ccw' },
+          depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+          multisample: { count: this.sampleCount },
+        });
+      this.prepass = prepass('back');
+      this.prepassDoubleSided = prepass('none');
+      const aoModule = device.createShaderModule({ label: 'ao', code: aoWgsl(this.sampleCount > 1) });
+      this.aoPipeline = device.createRenderPipeline({
+        label: 'ao',
+        layout: 'auto',
+        vertex: { module: aoModule, entryPoint: 'vs' },
+        fragment: { module: aoModule, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+        primitive: { topology: 'triangle-list' },
+      });
+      const blurModule = device.createShaderModule({ label: 'ao-blur', code: aoBlurWgsl(this.sampleCount > 1) });
+      this.aoBlurPipeline = device.createRenderPipeline({
+        label: 'ao-blur',
+        layout: 'auto',
+        vertex: { module: blurModule, entryPoint: 'vs' },
+        fragment: { module: blurModule, entryPoint: 'fs', targets: [{ format: AO_FORMAT }] },
+        primitive: { topology: 'triangle-list' },
+      });
+    }
     if (taa) {
       const taaModule = device.createShaderModule({ label: 'taa', code: TAA_WGSL });
       this.taaPipeline = device.createRenderPipeline({
@@ -393,7 +453,7 @@ export class Renderer {
     this.graph = this.buildGraph();
   }
 
-  private createFrameGroup(buffer: GPUBuffer): GPUBindGroup {
+  private createFrameGroup(buffer: GPUBuffer, ao: GPUTexture = this.white): GPUBindGroup {
     const env = this.environmentMaps;
     return this.device.createBindGroup({
       layout: this.frameLayout,
@@ -406,8 +466,26 @@ export class Renderer {
         { binding: 5, resource: env.brdfLut.createView() },
         { binding: 6, resource: { buffer: env.shBuffer } },
         { binding: 7, resource: { buffer: env.probeBuffer } },
+        { binding: 8, resource: ao.createView() },
       ],
     });
+  }
+
+  /** The AO map for the target's size (and the main frame group that reads it). */
+  private ensureAo(width: number, height: number): void {
+    const t = this.aoTexture;
+    // Half resolution, rounded as the graph sizes 'ao-raw'.
+    width = Math.max(1, Math.round(width * 0.5));
+    height = Math.max(1, Math.round(height * 0.5));
+    if (t && t.width === width && t.height === height) return;
+    t?.destroy();
+    this.aoTexture = this.device.createTexture({
+      label: 'ao-map',
+      size: [width, height],
+      format: AO_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    this.frameGroup = this.createFrameGroup(this.frameBuffer, this.aoTexture);
   }
 
   private buildGraph(): FrameGraph {
@@ -453,10 +531,91 @@ export class Renderer {
     );
     addLightCullPass(graph, (encoder) => this.clustered.encode(encoder));
     addEnvironmentPass(graph, (encoder) => this.encodeEnvironment(encoder));
+    const ao = this.ao;
+    if (ao) {
+      graph.importTexture('ao-map');
+      graph.addPass({
+        name: 'prepass',
+        reads: [DRAW_LISTS],
+        writes: ['depth'],
+        execute: (ctx) => {
+          const pass = ctx.encoder.beginRenderPass({
+            label: 'prepass',
+            colorAttachments: [],
+            depthStencilAttachment: {
+              view: ctx.view('depth'),
+              depthLoadOp: 'clear',
+              depthStoreOp: 'store',
+              depthClearValue: 1,
+            },
+          });
+          pass.setBindGroup(0, this.frameGroup);
+          let current: GPURenderPipeline | undefined;
+          const order = this.batches.flatMap((batch, b) => (batch.glass ? [] : [b]));
+          this.drawBatches(
+            pass,
+            0,
+            order,
+            (b) => {
+              const pipeline = this.batches[b].prim.material.doubleSided ? this.prepassDoubleSided! : this.prepass!;
+              if (pipeline !== current) pass.setPipeline((current = pipeline));
+            },
+            true,
+          );
+          pass.end();
+        },
+      });
+      graph.createTexture('ao-raw', { format: 'rgba8unorm', scale: 0.5 });
+      const fullscreen = (
+        ctx: PassContext,
+        label: string,
+        pipeline: GPURenderPipeline,
+        out: string,
+        inputs: string[],
+      ) => {
+        const views = inputs.map((name) => ctx.view(name));
+        const key = label + views.map((v) => this.viewId(v)).join(',');
+        let group = this.aoGroups.get(key);
+        if (!group) {
+          group = this.device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: this.frameBuffer } },
+              ...views.map((resource, k) => ({ binding: k + 1, resource })),
+            ],
+          });
+          if (this.aoGroups.size > 32) this.aoGroups.clear();
+          this.aoGroups.set(key, group);
+        }
+        const pass = ctx.encoder.beginRenderPass({
+          label,
+          colorAttachments: [{ view: ctx.view(out), loadOp: 'clear', storeOp: 'store' }],
+        });
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, group);
+        pass.draw(3);
+        pass.end();
+      };
+      graph.addPass({
+        name: 'ao',
+        reads: ['depth'],
+        writes: ['ao-raw'],
+        execute: (ctx) => fullscreen(ctx, 'ao', this.aoPipeline!, 'ao-raw', ['depth']),
+      });
+      graph.addPass({
+        name: 'ao-blur',
+        reads: ['depth', 'ao-raw'],
+        writes: ['ao-map'],
+        execute: (ctx) => fullscreen(ctx, 'ao-blur', this.aoBlurPipeline!, 'ao-map', ['depth', 'ao-raw']),
+      });
+    }
     graph.addPass({
       name: 'opaque',
-      reads: [SHADOW_MAP, LIGHT_GRID, ENV_MAPS, DRAW_LISTS],
-      writes: taa ? [scene, 'depth', motion] : [scene, 'depth'],
+      reads: ao
+        ? [SHADOW_MAP, LIGHT_GRID, ENV_MAPS, DRAW_LISTS, 'ao-map', 'depth']
+        : [SHADOW_MAP, LIGHT_GRID, ENV_MAPS, DRAW_LISTS],
+      // After a prepass, the opaque pass only tests against its depth (the ao pass reads it).
+      writes: [scene, ...(ao ? [] : ['depth']), ...(taa ? [motion] : [])],
       execute: (ctx) => {
         const pass = ctx.encoder.beginRenderPass({
           label: 'opaque',
@@ -466,7 +625,7 @@ export class Renderer {
           ],
           depthStencilAttachment: {
             view: ctx.view('depth'),
-            depthLoadOp: 'clear',
+            depthLoadOp: ao ? 'load' : 'clear',
             depthStoreOp: 'store',
             depthClearValue: 1,
           },
@@ -479,7 +638,8 @@ export class Renderer {
       name: 'sky',
       reads: taa ? [scene, 'depth', motion] : [scene, 'depth'],
       writes: [
-        ...(msaa ? [scene, 'depth', 'hdr'] : [scene, 'depth']),
+        ...(msaa ? [scene, 'hdr'] : [scene]),
+        ...(ao ? [] : ['depth']),
         ...(taa ? (msaa ? [motion, 'motion'] : [motion]) : []),
       ],
       execute: (ctx) => {
@@ -735,6 +895,7 @@ export class Renderer {
     // TAA: a sub-pixel jitter on the projection, and last frame's camera for motion vectors.
     let drawn: Camera = relative;
     let jitter: [number, number] = [0, 0];
+    if (this.ao) this.ensureAo(target.width, target.height);
     if (this.taa) {
       this.ensureHistory(target.width, target.height);
       jitter = JITTER[this.frameIndex++ % JITTER.length];
@@ -751,6 +912,7 @@ export class Renderer {
     const encoder = this.device.createCommandEncoder({ label: 'frame' });
     const timed = this.timer?.wrap(encoder) ?? encoder;
     this.graph.setSize(target.width, target.height).bind('output', target);
+    if (this.ao) this.graph.bind('ao-map', this.aoTexture!);
     if (this.taa)
       this.graph
         .bind('taa-history', this.history[this.historyIndex])
@@ -911,18 +1073,26 @@ export class Renderer {
    * Batches of a view (`order`: which and in what order, default all): indirect for culled
    * views, direct for the capture list. `before` runs ahead of each batch drawn.
    */
-  private drawBatches(pass: GPURenderPassEncoder, view: number, order?: number[], before?: (b: number) => void): void {
+  private drawBatches(
+    pass: GPURenderPassEncoder,
+    view: number,
+    order?: number[],
+    before?: (b: number) => void,
+    depthOnly = false,
+  ): void {
     for (const b of order ?? this.batches.keys()) {
       const { prim, captureCount } = this.batches[b];
       if (view === CAPTURE_VIEW && !captureCount) continue;
       if (view !== CAPTURE_VIEW && this.gpuCulling && !this.batchInView[view]?.[b]) continue;
       before?.(b);
       pass.setBindGroup(1, this.culler.drawGroup, [this.culler.batchOffset(view, b)]);
-      pass.setBindGroup(2, prim.materialGroup);
       pass.setVertexBuffer(0, prim.position);
-      pass.setVertexBuffer(1, prim.normal);
-      pass.setVertexBuffer(2, prim.uv);
-      pass.setVertexBuffer(3, prim.tangent);
+      if (!depthOnly) {
+        pass.setBindGroup(2, prim.materialGroup);
+        pass.setVertexBuffer(1, prim.normal);
+        pass.setVertexBuffer(2, prim.uv);
+        pass.setVertexBuffer(3, prim.tangent);
+      }
       pass.setIndexBuffer(prim.index, prim.indexFormat);
       this.stats.drawCalls++;
       if (view === CAPTURE_VIEW) pass.drawIndexed(prim.count, captureCount);
