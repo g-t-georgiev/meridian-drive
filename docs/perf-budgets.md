@@ -63,11 +63,13 @@ Physics shows `n/a` in the renderer sandbox, which doesn't step the simulation. 
 
 The game picks a tier when it starts. `?quality=high|medium|low` sets it outright. Otherwise a phone or tablet gets **low** (a touch screen is the only pointer, `(pointer: coarse)` without `(any-pointer: fine)`), and everything else gets **medium**. **High** is only used on request until data from real devices says which ones can hold it. The settings are in [`apps/game/src/quality.ts`](../apps/game/src/quality.ts):
 
-| Tier   | MSAA | TAA, AO, live reflections | Pixel ratio cap | Frame rate                    | Terrain ring    | Shadows                  | Car detail distances |
-| ------ | ---- | ------------------------- | --------------- | ----------------------------- | --------------- | ------------------------ | -------------------- |
-| High   | 4×   | on                        | 2               | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1.5                |
-| Medium | 4×   | on                        | 1.5             | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1                  |
-| Low    | off  | off                       | 1               | capped at 30 fps, dynamic res | 2 tiles (5 × 5) | 2 cascades, 1024², 90 m  | × 0.5                |
+| Tier   | MSAA | TAA, AO, live reflections, bloom | Pixel ratio cap | Frame rate                    | Terrain ring    | Shadows                  | Car detail distances |
+| ------ | ---- | -------------------------------- | --------------- | ----------------------------- | --------------- | ------------------------ | -------------------- |
+| High   | 4×   | on                               | 2               | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1.5                |
+| Medium | 4×   | on                               | 1.5             | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1                  |
+| Low    | off  | off                              | 1               | capped at 30 fps, dynamic res | 2 tiles (5 × 5) | 2 cascades, 1024², 90 m  | × 0.5                |
+
+Bloom adds a soft glow around what's brighter than white after exposure (lamps, the sun on chrome): a chain of half-size levels down to 1/64 and back up. It costs about 0.15 ms at 1920 × 1080 and 0.3 ms at 2560 × 1440.
 
 TAA (temporal anti-aliasing) jitters each frame by a sub-pixel and blends it with the last frames, reprojected by motion vectors. It steadies thin, shimmering detail (wings, mirrors, grilles, fences) that MSAA alone leaves crawling. It costs about 0.16 ms at 1920 × 1080 and 0.3 ms at 2560 × 1440 on a desktop GPU (`apps/car-viewer/scripts/timing.ts`).
 
