@@ -29,6 +29,8 @@ export interface QualitySettings {
   taa: boolean;
   /** Screen-space ambient occlusion and contact shadows (needs TAA to smooth its noise). */
   ao: boolean;
+  /** A live reflection probe at the player's car (one cube face a frame). */
+  liveReflections: boolean;
 }
 
 export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>> = {
@@ -42,6 +44,7 @@ export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>>
     carTopLod: 0,
     taa: true,
     ao: true,
+    liveReflections: true,
   },
   medium: {
     msaa: 4,
@@ -53,6 +56,7 @@ export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>>
     carTopLod: 0,
     taa: true,
     ao: true,
+    liveReflections: true,
   },
   low: {
     msaa: 1,
@@ -64,6 +68,7 @@ export const QUALITY: Record<PerfTier, Omit<QualitySettings, 'tier' | 'budget'>>
     carTopLod: 1,
     taa: false,
     ao: false,
+    liveReflections: false,
   },
 };
 

@@ -2,6 +2,7 @@
 import { DRAW_LIST_WGSL } from './cull-pass.ts';
 import { IBL_WGSL } from './ibl-gpu.ts';
 import { CLUSTER_WGSL } from './light-pass.ts';
+import { MAX_SOFTBOXES, SKY_RADIANCE_WGSL } from './sky.ts';
 
 const frameUniforms = /* wgsl */ `
 struct Frame {
@@ -353,6 +354,9 @@ fn shade(in: VsOut, front: bool) -> vec4f {
 
 export const SKY_WGSL = /* wgsl */ `
 ${frameUniforms}
+${SKY_RADIANCE_WGSL}
+@group(0) @binding(3) var envMaps: texture_cube_array<f32>;
+@group(0) @binding(4) var envSmp: sampler;
 struct VsOut {
   @builtin(position) position: vec4f,
   @location(0) ndc: vec2f,
@@ -376,11 +380,22 @@ fn fs(in: VsOut) -> @location(0) vec4f {
 fn skyColor(in: VsOut) -> vec4f {
   let far = frame.invViewProj * vec4f(in.ndc, 1.0, 1.0);
   let d = normalize(far.xyz / far.w - frame.cameraPos.xyz);
-  let up = d.y;
-  var c = mix(frame.skyHorizon.rgb, frame.skyZenith.rgb, pow(clamp(up, 0.0, 1.0), 0.5));
-  if (up < 0.0) { c = mix(frame.skyHorizon.rgb, frame.ground.rgb, clamp(-up * 4.0, 0.0, 1.0)); }
-  let sun = max(dot(d, normalize(frame.sunDir.xyz)), 0.0) * (1.0 - frame.ibl.z);
-  c += frame.sunColor.rgb * (pow(sun, 2000.0) * 8.0 + pow(sun, 16.0) * 0.05);
+  // Probe captures see the environment's own sky, softboxes and all (its sharpest mip).
+  if (frame.ibl.z > 0.5) { return vec4f(textureSampleLevel(envMaps, envSmp, d, 0, 0.0).rgb, 1.0); }
+  // The environment cube's sky without its softboxes (a studio's backdrop hides them).
+  let sky = Sky(
+    frame.skyZenith,
+    frame.skyHorizon,
+    frame.ground,
+    vec4f(normalize(frame.sunDir.xyz), 0.0),
+    frame.sunColor,
+    vec4f(0.0),
+    array<Softbox, ${MAX_SOFTBOXES}>(),
+  );
+  var c = skyRadiance(d, sky, false);
+  // The sun's disc, except in probe captures (the sun is lit analytically).
+  let sun = max(dot(d, sky.sunDir.xyz), 0.0) * (1.0 - frame.ibl.z);
+  c += frame.sunColor.rgb * pow(sun, 2000.0) * 8.0;
   return vec4f(c, 1.0);
 }
 

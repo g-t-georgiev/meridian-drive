@@ -5,7 +5,16 @@
  */
 import { indexOf, Scheduler, Services, World, type Entity } from '@meridian/ecs';
 import type { AssistLevel, Physics, PhysicsModule } from '@meridian/physics';
-import { findNode, loadGltf, Renderer, worldMatrices, type DrawItem, type Quat, type Vec3 } from '@meridian/render';
+import {
+  findNode,
+  loadGltf,
+  Renderer,
+  worldMatrices,
+  type DrawItem,
+  type Quat,
+  type ReflectionProbe,
+  type Vec3,
+} from '@meridian/render';
 import { carAssets, CarModels } from './car-model.ts';
 import { ChaseCamera } from './chase-camera.ts';
 import {
@@ -98,7 +107,7 @@ export interface GameOptions {
     voices?: { bank: VoiceBank; sink: VoiceSink };
   };
   /** Quality settings the simulation side needs (terrain reach, car detail distances). */
-  quality?: { terrainFar: number; carLodScale: number; carTopLod?: 0 | 1 };
+  quality?: { terrainFar: number; carLodScale: number; carTopLod?: 0 | 1; liveReflections?: boolean };
   /** Races: this world's name and courses, where personal bests are kept, the race HUD and keys. */
   race?: { world: string; courses: Course[]; store: GhostStore; hud?: RaceHudSink; input?: InputSource };
   /** Where a modelled car's files (content/cars/…) are served; default: as named. */
@@ -148,6 +157,8 @@ export class Game implements RaceHost {
   private readonly trafficSettings?: TrafficSettings;
   private readonly module: PhysicsModule;
   private readonly carLodScale: number;
+  /** A live reflection probe follows the player's car (the desktop tiers). */
+  private readonly liveReflections: boolean;
   readonly camera = new ChaseCamera();
   readonly source: WorldSource;
   readonly renderer?: Renderer;
@@ -167,6 +178,7 @@ export class Game implements RaceHost {
     this.terrain = new TerrainStreamer(this.physics, options.world, options.renderer);
     if (options.quality) this.terrain.far = options.quality.terrainFar;
     this.carLodScale = options.quality?.carLodScale ?? 1;
+    this.liveReflections = options.quality?.liveReflections ?? false;
     this.camera.ground = (x, z) => {
       const h = this.physics.ground_height(x, z);
       return Number.isNaN(h) ? -Infinity : h;
@@ -459,8 +471,26 @@ export class Game implements RaceHost {
     this.scheduler.frame(dt);
   }
 
+  /**
+   * The live reflection probe at the player's car: captured a metre above the ground under it
+   * (the car itself isn't in probes), its box the street around it with the road as its floor,
+   * so the road and the buildings line up in the paint.
+   */
+  private carProbe(): ReflectionProbe {
+    const pose = this.world.read(this.player, Pose);
+    const h = this.physics.ground_height(pose.x, pose.z);
+    const ground = Number.isNaN(h) ? pose.y - 0.7 : h;
+    return {
+      position: [pose.x, ground + 1, pose.z],
+      boxMin: [pose.x - 60, ground, pose.z - 60],
+      boxMax: [pose.x + 60, ground + 60, pose.z + 60],
+      fade: 10,
+    };
+  }
+
   /** Draws the current frame into `target`. */
   render(target: GPUTexture): void {
+    if (this.renderer && this.liveReflections && this.player >= 0) this.renderer.liveProbe = this.carProbe();
     this.renderer?.render(target, this.camera, [...this.terrain.drawItems(), ...this.cars, ...this.scene]);
   }
 }

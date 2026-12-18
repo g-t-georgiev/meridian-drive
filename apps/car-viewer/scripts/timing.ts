@@ -30,7 +30,7 @@ const browser = await chromium.launch({
 try {
   for (const t of TIERS) {
     const page = await browser.newPage();
-    await page.goto(`${url}?offscreen&msaa=${t.msaa}&taa=${t.taa}&ao=${t.taa}&shot=front`);
+    await page.goto(`${url}?offscreen&msaa=${t.msaa}&taa=${t.taa}&ao=${t.taa}&probe=${t.taa}&shot=front`);
     const ready = () =>
       page.waitForFunction(() => window.__error || (window.__viewer && !window.__viewer.loading), null, {
         timeout: 60_000,
@@ -47,7 +47,7 @@ try {
       .map(([label, ms]) => `${label} ${ms.toFixed(2)}`)
       .join(', ');
     console.log(
-      `${t.tier} (MSAA ${t.msaa}${t.taa ? ' + TAA + AO' : ''}, ${t.size.join(' × ')}, LOD${t.lod}): ${passes || 'no GPU timings'} ms`,
+      `${t.tier} (MSAA ${t.msaa}${t.taa ? ' + TAA + AO + live probe' : ''}, ${t.size.join(' × ')}, LOD${t.lod}): ${passes || 'no GPU timings'} ms`,
     );
     await page.close();
   }

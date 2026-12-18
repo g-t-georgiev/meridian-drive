@@ -175,3 +175,24 @@ test('the environment pass runs after the shadows and before opaque', () => {
   graph.setSize(4, 4).execute({} as GPUCommandEncoder);
   assert.equal(baked, 1);
 });
+
+test('inCubeFace: a sphere is in the faces whose 90° frustum it reaches', async () => {
+  const { inCubeFace } = await import('../src/index.ts');
+  // Straight ahead along +X: face 0 only.
+  const ahead: [number, number, number] = [10, 0, 0];
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((f) => inCubeFace(f, ahead, 1)),
+    [true, false, false, false, false, false],
+  );
+  // On the +X/+Y edge: both of those faces.
+  const edge: [number, number, number] = [10, 10, 0];
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((f) => inCubeFace(f, edge, 0.1)),
+    [true, false, true, false, false, false],
+  );
+  // A big sphere around the capture point: every face.
+  assert.ok([0, 1, 2, 3, 4, 5].every((f) => inCubeFace(f, [0.5, 0, 0], 5)));
+  // Just past a face's side plane, but within the radius of it: still in.
+  assert.ok(inCubeFace(0, [10, 10.5, 0], 1));
+  assert.ok(!inCubeFace(0, [10, 12, 0], 1));
+});

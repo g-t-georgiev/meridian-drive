@@ -191,6 +191,11 @@ async function main(): Promise<void> {
   );
   const groundModel = await renderer.createModel(groundAsset);
   const groundItem: DrawItem = { model: groundModel, matrices: [] };
+  // A live reflection probe at the car, as the game has (`?probe=0` turns it off): the paint
+  // and glass reflect the floor and the studio's lights around it. Its box's floor is the
+  // ground, so reflections of the floor line up.
+  if (params.get('probe') !== '0')
+    renderer.liveProbe = { position: [0, 0.9, 0], boxMin: [-75, 0, -75], boxMax: [75, 60, 75], fade: 10 };
   const groundLook = (env: EnvironmentName) =>
     new Map<Material, Material>([[groundAsset.materials[0], groundMaterial(env)]]);
 
