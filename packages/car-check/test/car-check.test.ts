@@ -96,6 +96,12 @@ describe('the car checker', () => {
     a.materials.find((m) => m.name === 'paint')!.name = 'Paint';
     const w = warnings(checkCar(a, spec, 1)).map((i) => i.code);
     expect(w).toEqual(['paint', 'material-role']);
+    // No credit: a warning, on LOD0 (the game shows LOD0's).
+    a = await hero(0);
+    expect(checkCar(a, spec, 0).credit).toBe('Meridian Drive (generated in code), MIT');
+    a.copyright = undefined;
+    expect(warnings(checkCar(a, spec, 0)).map((i) => i.code)).toEqual(['credit']);
+    expect(warnings(checkCar(a, spec, 1))).toEqual([]);
     // LOD0 is far over LOD2's budget.
     const lod0 = await hero(0);
     expect(errors(checkCar(lod0, spec, 2)).map((i) => i.code)).toEqual(['triangles', 'primitives']);

@@ -38,6 +38,8 @@ export interface Issue {
 
 export interface Report {
   issues: Issue[];
+  /** The file's credit (glTF `asset.copyright`), if it has one. */
+  credit?: string;
   /** What was measured. */
   stats: {
     triangles: number;
@@ -175,7 +177,13 @@ export function checkCar(asset: GltfAsset, spec: CarSpecWheels, lod: Lod, bytes?
       'bytes',
       `${(bytes.byteLength / 1048576).toFixed(1)} MB: a whole car (all levels) must stay under ${CAR_BYTES / 1048576} MB`,
     );
-  return { issues, stats: { ...stats, wheels } };
+  // The credit: who made it and under what licence (glTF asset.copyright).
+  if (lod === 0 && !asset.copyright)
+    warn(
+      'credit',
+      'no credit: fill in the glTF exporter\'s Copyright field (author and licence, e.g. "Jane Doe, CC BY 4.0"); the game shows it',
+    );
+  return { issues, credit: asset.copyright, stats: { ...stats, wheels } };
 }
 
 /** Checks the levels of one car together: the same node tree, and their total size. */

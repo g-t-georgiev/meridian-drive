@@ -31,7 +31,17 @@ export interface WriterNode {
   children?: WriterNode[];
 }
 
-export function writeGlb(root: WriterNode, materials: Material[], textures: WriterTexture[] = []): Uint8Array {
+/** File-level fields: `copyright` is the glTF `asset.copyright` (the asset's credit). */
+export interface WriterMeta {
+  copyright?: string;
+}
+
+export function writeGlb(
+  root: WriterNode,
+  materials: Material[],
+  textures: WriterTexture[] = [],
+  meta: WriterMeta = {},
+): Uint8Array {
   const chunks: Uint8Array[] = [];
   let byteLength = 0;
   const bufferViews: object[] = [];
@@ -104,7 +114,7 @@ export function writeGlb(root: WriterNode, materials: Material[], textures: Writ
   const samplers = textures.map((t) => t.sampler ?? {});
   const info = (r: Material['baseColorTexture']) => (r ? { index: r.index, texCoord: r.texCoord } : undefined);
   const json = {
-    asset: { version: '2.0', generator: 'meridian-drive glb-writer' },
+    asset: { version: '2.0', generator: 'meridian-drive glb-writer', copyright: meta.copyright },
     extensionsUsed: materials.some((m) => m.clearcoat > 0) ? ['KHR_materials_clearcoat'] : undefined,
     scene: 0,
     scenes: [{ nodes: [0] }],

@@ -370,5 +370,9 @@ export function heroCarGlb(spec: HeroCarSpec, lod: HeroLod = 0): Uint8Array {
     { name: 'chassis', children: [body, ...lights, ...wheels] },
     materials(spec.paint ?? [0.04, 0.16, 0.42]),
     [{ image: treadNormalMapPng(), mimeType: 'image/png' }],
+    { copyright: GENERATED_CREDIT },
   );
 }
+
+/** The credit generated cars carry: this repository's own work. */
+export const GENERATED_CREDIT = 'Meridian Drive (generated in code), MIT';

@@ -5,7 +5,15 @@
  * a tyre of the spec's radius, the four lamps, and one material per role. It passes
  * `car-check` as LOD0 (its tests check that), so whatever is modelled over it starts right.
  */
-import { box, wheel, writeGlb, type Material, type WriterNode, type WriterPrimitive } from '@meridian/render';
+import {
+  box,
+  GENERATED_CREDIT,
+  wheel,
+  writeGlb,
+  type Material,
+  type WriterNode,
+  type WriterPrimitive,
+} from '@meridian/render';
 import { BODY, MATERIAL_ROLES, ROOT, type MaterialRole } from './contract.ts';
 import type { CarSpecWheels } from './check.ts';
 
@@ -81,5 +89,6 @@ export function carTemplateGlb(spec: CarSpecWheels): Uint8Array {
       lamp('light_tail_R', -1, false),
     ],
   };
-  return writeGlb(root, MATERIAL_ROLES.map(material));
+  // The template's credit is the generated one: replace it with yours when you export.
+  return writeGlb(root, MATERIAL_ROLES.map(material), [], { copyright: GENERATED_CREDIT });
 }
