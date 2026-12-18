@@ -68,7 +68,13 @@ export function packSky(sky: SkyParams, out = new Float32Array(SKY_FLOATS)): Flo
   return out;
 }
 
-/** WGSL: the `Sky` struct and `skyRadiance(d, sky, softboxes)`; `packSky` fills the struct. */
+/**
+ * WGSL: the `Sky` struct (`packSky` fills it), `skyGradient` (the gradient and the sun's
+ * aureole) and `softboxRadiance` (one panel's light). Neither takes the whole `Sky` by value:
+ * copying its softbox array for every pixel made the visible sky several times slower on a
+ * software GPU (SwiftShader, CI's). A shader with the struct in a uniform loops over its
+ * boxes itself.
+ */
 export const SKY_RADIANCE_WGSL = /* wgsl */ `
 struct Softbox { n: vec4f, right: vec4f, up: vec4f, radiance: vec4f };
 struct Sky {
@@ -80,26 +86,23 @@ struct Sky {
   count: vec4f,
   boxes: array<Softbox, ${MAX_SOFTBOXES}>,
 };
-// The gradient, the sun's aureole and, with softboxes, the panels' light along unit d.
-fn skyRadiance(d: vec3f, sky: Sky, softboxes: bool) -> vec3f {
-  var c = mix(sky.horizon.rgb, sky.zenith.rgb, pow(clamp(d.y, 0.0, 1.0), 0.5));
-  if (d.y < 0.0) { c = mix(sky.horizon.rgb, sky.ground.rgb, clamp(-d.y * 4.0, 0.0, 1.0)); }
-  let mu = max(dot(d, sky.sunDir.xyz), 0.0);
+// The gradient and the sun's aureole along unit d (sunDir: unit, towards the sun).
+fn skyGradient(d: vec3f, zenith: vec3f, horizon: vec3f, ground: vec3f, sunDir: vec3f, sunColor: vec3f) -> vec3f {
+  var c = mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.5));
+  if (d.y < 0.0) { c = mix(horizon, ground, clamp(-d.y * 4.0, 0.0, 1.0)); }
+  let mu = max(dot(d, sunDir), 0.0);
   let above = smoothstep(-0.05, 0.02, d.y);
-  let horizon = pow(1.0 - abs(d.y), 6.0);
-  c += sky.sunColor.rgb * above * (0.012 * pow(mu, 4.0) + 0.05 * pow(mu, 32.0) + 0.03 * horizon * mu * mu);
-  if (softboxes) {
-    for (var i = 0u; i < u32(sky.count.x); i++) {
-      let b = sky.boxes[i];
-      let facing = dot(d, b.n.xyz);
-      if (facing <= 0.0) { continue; }
-      let u = abs(dot(d, b.right.xyz) / facing) / b.n.w;
-      let v = abs(dot(d, b.up.xyz) / facing) / b.right.w;
-      // Soft edges over the outer tenth, so reflections of it don't alias.
-      c += b.radiance.rgb * (1.0 - smoothstep(0.9, 1.05, u)) * (1.0 - smoothstep(0.9, 1.05, v));
-    }
-  }
-  return c;
+  let band = pow(1.0 - abs(d.y), 6.0);
+  return c + sunColor * above * (0.012 * pow(mu, 4.0) + 0.05 * pow(mu, 32.0) + 0.03 * band * mu * mu);
+}
+// One softbox's light along unit d.
+fn softboxRadiance(d: vec3f, b: Softbox) -> vec3f {
+  let facing = dot(d, b.n.xyz);
+  if (facing <= 0.0) { return vec3f(0.0); }
+  let u = abs(dot(d, b.right.xyz) / facing) / b.n.w;
+  let v = abs(dot(d, b.up.xyz) / facing) / b.right.w;
+  // Soft edges over the outer tenth, so reflections of it don't alias.
+  return b.radiance.rgb * (1.0 - smoothstep(0.9, 1.05, u)) * (1.0 - smoothstep(0.9, 1.05, v));
 }
 `;
 
@@ -108,7 +111,7 @@ const smoothstep = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** CPU twin of `skyRadiance` (unit `d`). */
+/** CPU twin of `skyGradient` plus, with `softboxes`, every `softboxRadiance` (unit `d`). */
 export function skyRadiance(d: Vec3, sky: SkyParams, softboxes: boolean): Vec3 {
   const up = Math.min(Math.max(d[1], 0), 1);
   const g = Math.sqrt(up);

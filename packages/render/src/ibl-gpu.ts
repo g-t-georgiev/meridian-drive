@@ -66,7 +66,9 @@ ${SKY_RADIANCE_WGSL}
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let uv = pos.xy / params.size * 2.0 - 1.0;
   let d = normalize(cubeDir(params.face, uv.x, uv.y));
-  return vec4f(skyRadiance(d, sky, true), 1.0);
+  var c = skyGradient(d, sky.zenith.rgb, sky.horizon.rgb, sky.ground.rgb, sky.sunDir.xyz, sky.sunColor.rgb);
+  for (var i = 0u; i < u32(sky.count.x); i++) { c += softboxRadiance(d, sky.boxes[i]); }
+  return vec4f(c, 1.0);
 }
 `;
 
