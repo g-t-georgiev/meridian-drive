@@ -37,7 +37,9 @@ export const IDENTITY_TOLERANCE = 1e-4;
 /** How far the root may be from the origin, metres. */
 export const ROOT_TOLERANCE = 0.001;
 
-export type Lod = 0 | 1 | 2;
+export type Lod = 0 | 1 | 2 | 3;
+/** Every level of detail, nearest first. */
+export const LODS: readonly Lod[] = [0, 1, 2, 3];
 
 /** Budgets per level of detail. */
 export interface LodBudget {
@@ -49,18 +51,26 @@ export interface LodBudget {
   texture: number;
 }
 
+/**
+ * LOD0 is the close-up car on desktops (the high and medium tiers); phones (the low tier)
+ * start at LOD1. Traffic further off draws LOD2 and LOD3.
+ */
 export const LOD_BUDGETS: Record<Lod, LodBudget> = {
-  0: { triangles: 60_000, primitives: 40, texture: 2048 },
-  1: { triangles: 15_000, primitives: 32, texture: 1024 },
-  2: { triangles: 2_000, primitives: 20, texture: 512 },
+  0: { triangles: 250_000, primitives: 80, texture: 4096 },
+  1: { triangles: 60_000, primitives: 40, texture: 2048 },
+  2: { triangles: 15_000, primitives: 32, texture: 1024 },
+  3: { triangles: 2_000, primitives: 20, texture: 512 },
 };
 
-/** All three levels of one car together, bytes: a share of the 50 MB first download. */
-export const CAR_BYTES = 12 * 1024 * 1024;
+/** All levels of one car together, bytes (KTX2 textures keep a 4K car under it). */
+export const CAR_BYTES = 30 * 1024 * 1024;
 
 /** A car's plausible size, metres (outside it: wrong units or a stray mesh). */
 export const LENGTH_RANGE: [number, number] = [2.5, 7];
 export const HEIGHT_RANGE: [number, number] = [0.8, 3];
 
-/** The distances, metres, beyond which LOD1 and LOD2 are drawn (as for the generated car). */
-export const LOD_DISTANCES = [25, 80] as const;
+/**
+ * The distances, metres, beyond which LOD1, LOD2 and LOD3 are drawn (at the medium quality
+ * tier; the game scales them per tier).
+ */
+export const LOD_DISTANCES = [15, 40, 100] as const;

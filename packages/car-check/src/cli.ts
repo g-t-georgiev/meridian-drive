@@ -33,8 +33,8 @@ if (!Array.isArray(spec.wheels)) {
 }
 
 const lodOf = (file: string): Lod => {
-  const n = Number(lodOption ?? /_lod(\d)\.(glb|gltf)$/i.exec(file)?.[1] ?? 0);
-  if (n !== 0 && n !== 1 && n !== 2) throw new Error(`${file}: LOD ${n} (0, 1 or 2)`);
+  const n = Number(lodOption ?? /_lod([0-3])\.(glb|gltf)$/i.exec(file)?.[1] ?? 0);
+  if (n !== 0 && n !== 1 && n !== 2 && n !== 3) throw new Error(`${file}: LOD ${n} (0 to 3)`);
   return n;
 };
 

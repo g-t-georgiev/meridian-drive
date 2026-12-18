@@ -44,8 +44,8 @@ describe('car models', () => {
     const models = new CarModels((path) => `/cars/${path}`, f.fetch);
     const spec = specWith('vela/vela-gt');
     const a = await models.glbs(spec);
-    // No LOD2: two levels, drawn up to the second distance.
-    expect([a.source, a.lods, a.distances]).toEqual(['file', [lod0, lod1], [25]]);
+    // No LOD2: two levels, LOD1 from 15 m.
+    expect([a.source, a.lods, a.distances]).toEqual(['file', [lod0, lod1], [15]]);
     // Its credit (the generated car's, here) comes from LOD0.
     expect(a.credit).toBe('Meridian Drive (generated in code), MIT');
     await models.glbs(spec);
@@ -53,6 +53,15 @@ describe('car models', () => {
       '/cars/vela/vela-gt_lod0.glb',
       '/cars/vela/vela-gt_lod1.glb',
       '/cars/vela/vela-gt_lod2.glb',
+    ]);
+    // On a phone (top level 1) LOD0 is never fetched: LOD1 to LOD3, from 40 and 100 m.
+    const lod2 = heroCarGlb(hero, 2);
+    const p = files({ 'v_lod1.glb': lod1, 'v_lod2.glb': lod2, 'v_lod3.glb': lod2 });
+    const phone = await new CarModels((path) => path, p.fetch, 1).glbs(specWith('v.glb'));
+    expect([phone.lods.length, phone.distances, p.asked]).toEqual([
+      3,
+      [40, 100],
+      ['v_lod1.glb', 'v_lod2.glb', 'v_lod3.glb'],
     ]);
     const { assets } = await carAssets(models, spec);
     expect(assets.map((x) => x.materials.find((m) => m.name === 'paint')!.baseColor)).toEqual([

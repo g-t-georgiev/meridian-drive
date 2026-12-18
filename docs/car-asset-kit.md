@@ -15,9 +15,9 @@ The contract below is also code: [`packages/car-check/src/contract.ts`](../packa
 
 ### Files
 
-- One `.glb` per level of detail: `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb` (for example `vela-gt_lod0.glb`).
+- One `.glb` per level of detail, four in all: `<id>_lod0.glb`, `<id>_lod1.glb`, `<id>_lod2.glb` and `<id>_lod3.glb` (for example `vela-gt_lod0.glb`).
 - Every level has **the same node tree** (the same names under the same parents): one set of node matrices poses any of them. Leave out what a level doesn't draw by giving its node no mesh, not by deleting the node.
-- In Blender, keep each level in its own collection (`lod0`, `lod1`, `lod2`) and export one collection per file.
+- In Blender, keep each level in its own collection (`lod0` to `lod3`) and export one collection per file.
 
 ### Nodes
 
@@ -69,15 +69,22 @@ Materials are found by name, by their **role**. A name is a role, or a role and 
 
 ### Budgets
 
-| Level | Drawn from | Triangles | Primitives (draw calls) | Largest texture |
-| ----- | ---------- | --------- | ----------------------- | --------------- |
-| LOD0  | 0 m        | 60,000    | 40                      | 2048 px         |
-| LOD1  | 25 m       | 15,000    | 32                      | 1024 px         |
-| LOD2  | 80 m       | 2,000     | 20                      | 512 px          |
+The game aims for car detail on a par with modern racing games, so a car's nearest level is detailed and the others step down steeply with distance.
+
+| Level | Drawn from (medium tier) | Triangles | Primitives (draw calls) | Largest texture |
+| ----- | ------------------------ | --------- | ----------------------- | --------------- |
+| LOD0  | 0 m (desktops only)      | 250,000   | 80                      | 4096 px         |
+| LOD1  | 15 m (0 m on phones)     | 60,000    | 40                      | 2048 px         |
+| LOD2  | 40 m                     | 15,000    | 32                      | 1024 px         |
+| LOD3  | 100 m                    | 2,000     | 20                      | 512 px          |
+
+- **Quality tiers:** the distances above are the medium tier's. The high tier draws each level 1.5 times as far out, the low tier half as far.
+- **Phones** (the low tier) start at LOD1 and never download LOD0. Make LOD1 as good as 60k triangles allow: it is the close-up car there.
+- **LOD0** is where the realism lives: bevelled panels, smooth normals, proper rims, tyres and lamp internals. Bake fine detail (grilles, vents, tread) into normal and occlusion maps where you can.
 
 - **Primitives:** a mesh has one primitive per material on it, and each is a draw call per batch. Merge parts that share a material. Each wheel's parts count once per wheel.
-- **Size:** all three files of one car together stay **under 12 MB**. A phone's whole first download is 50 MB ([perf-budgets.md](perf-budgets.md)).
-- **For scale:** the generated hero car is about 6,500, 2,300 and 500 triangles, with 31, 31 and 16 primitives.
+- **Size:** all four files of one car together stay **under 30 MB**. KTX2 textures (coming) keep a 4K car well inside it; for now use PNG or JPEG.
+- **For scale:** the generated hero car, a placeholder, has three levels of about 6,500, 2,300 and 500 triangles (31, 31 and 16 primitives) and no LOD3.
 
 ### Shared with Unreal
 
@@ -96,7 +103,7 @@ File → Export → glTF 2.0, once per level, with that level's collection activ
 - **Animation, Shape Keys, Skinning:** off.
 - **Copyright:** the car's credit (author and licence).
 
-Blender keeps object names unique across the file, so the same name can't be used in two collections. Name the lower levels' objects with a suffix (`wheel_FL.lod1`, `body.lod2`). The kit's add-on (below) makes the copies with those suffixes and strips them as it exports. Without the add-on, keep each level in its own `.blend` file.
+Blender keeps object names unique across the file, so the same name can't be used in two collections. Name the lower levels' objects with a suffix (`wheel_FL.lod1`, `body.lod3`). The kit's add-on (below) makes the copies with those suffixes and strips them as it exports. Without the add-on, keep each level in its own `.blend` file.
 
 ## The Blender kit
 
@@ -107,9 +114,9 @@ Blender keeps object names unique across the file, so the same name can't be use
 
 It has three buttons:
 
-- **Make LOD collections:** copies the car in the `lod0` collection into `lod1` and `lod2`, named `<name>.lod1` and `<name>.lod2`, ready to simplify.
+- **Make LOD collections:** copies the car in the `lod0` collection into `lod1`, `lod2` and `lod3`, named `<name>.lod1` and so on, ready to simplify.
 - **Check:** checks each level's names, parents and transforms against the contract, and lists problems in the status bar and the Info editor. It doesn't read the spec: run `car-check` on the exported files for that.
-- **Export LODs:** writes `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb` into the folder set in the panel, one per collection.
+- **Export LODs:** writes `<id>_lod0.glb` to `<id>_lod3.glb` into the folder set in the panel, one per collection.
   - It takes the `.lodN` suffixes off the names and uses the settings above.
   - It skips a level with errors.
   - It prints the `car-check` command for the files to the system console (Window → Toggle System Console).
@@ -137,9 +144,9 @@ Import it into a collection named `lod0` (File → Import → glTF 2.0) and mode
 3. **Model** the body facing −Y around the origin. Model each wheel (tyre, rim) centred on its Empty and parent the meshes to it. Name the body `body`. Add lamps as meshes named `light_head_L` and so on.
 4. **Materials:** name them by role (`paint`, `glass`, `tyre`, `rim`, …).
 5. **Apply transforms:** select everything and use Ctrl+A → Rotation & Scale. The wheel Empties keep their location and end up with no rotation or scale.
-6. **Make the lower levels:** use **Make LOD collections**, then simplify `lod1` and `lod2` (Decimate, fewer wheel segments, merged trim). Press **Check**.
-7. **Export** with **Export LODs**, into `content/cars/<id>/`, as `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb`.
-8. **Check:** `bun run car-check <id>_lod0.glb <id>_lod1.glb <id>_lod2.glb --spec <spec>.json`. Fix every error; read the warnings.
+6. **Make the lower levels:** use **Make LOD collections**, then simplify `lod1`, `lod2` and `lod3` to their budgets (Decimate, fewer wheel segments, merged trim). Press **Check**.
+7. **Export** with **Export LODs**, into `content/cars/<id>/`, as `<id>_lod0.glb` to `<id>_lod3.glb`.
+8. **Check:** `bun run car-check <id>_lod0.glb <id>_lod1.glb <id>_lod2.glb <id>_lod3.glb --spec <spec>.json`. Fix every error; read the warnings.
 9. **Look at it** in the car viewer ([below](#the-car-viewer)), then in the game: put the files under `content/cars/<id>/` and name them in the spec (see [In the game](#in-the-game)).
 
 ## In the game
@@ -152,9 +159,10 @@ A car spec names its model in `overrides.meridian`:
 
 - **`model`** names one of these:
   - `hero-gt`: the generated hero car;
-  - a **.glb set**: a path under `content/cars/` (`vela/vela-gt` loads `content/cars/vela/vela-gt_lod0.glb`, `_lod1` and `_lod2`), a URL, or one of the files by name (`vela-gt_lod0.glb`).
+  - a **.glb set**: a path under `content/cars/` (`vela/vela-gt` loads `content/cars/vela/vela-gt_lod0.glb` to `_lod3`), a URL, or one of the files by name (`vela-gt_lod0.glb`).
 - **Missing levels:** a missing lower level is skipped, and the last level loaded is drawn from there on.
-- **Fallback:** when LOD0 can't be loaded, the car is drawn as the generated hero car, and the console says why.
+- **Phones** load from LOD1 down; LOD0 is never fetched there.
+- **Fallback:** when the nearest level can't be loaded, the car is drawn as the generated hero car, and the console says why.
 - **Check on load:** a loaded model is checked against the spec, and any contract errors (a wheel off its hub, say) are logged as warnings. The model is still drawn, so the mistake shows.
 - **`paint`** recolours the `paint` material of whatever is loaded. Traffic cars share the player's model and repaint it per car.
 - **Shared loading:** the player's car, its race ghost and the traffic load the model once (`CarModels` in `apps/game/src/car-model.ts`).
@@ -174,7 +182,7 @@ This opens `apps/car-viewer` at http://localhost:5183. It draws a car with the g
 
 **The panel:**
 
-- **Level:** Auto picks the level by distance, as the game does. 0, 1 and 2 fix it.
+- **Level:** Auto picks the level by distance, as the game does at the medium tier. 0 to 3 fix it.
 - **Light:**
   - **Light** is the game's day.
   - **Dark** is its night, with the car's lamps lit from their nodes.

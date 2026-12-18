@@ -3,15 +3,16 @@
  * optional `paint` colour (linear RGB):
  * - `hero-gt`: the generated hero car, in three levels of detail;
  * - a modelled car (docs/car-asset-kit.md): the path or URL of its .glb set, `<id>` for the
- *   files `<id>_lod0.glb`, `<id>_lod1.glb`, `<id>_lod2.glb` (a name ending in one of them works
- *   too). A relative path is under content/cars/. Missing lower levels are skipped; when LOD0
- *   can't be loaded, the car falls back to the generated model (the hero car's when the spec
- *   has wheels, else the placeholder), with a warning.
+ *   files `<id>_lod0.glb` … `<id>_lod3.glb` (a name ending in one of them works too). A
+ *   relative path is under content/cars/. Phones (the low quality tier) start at LOD1 and never
+ *   load LOD0. Missing lower levels are skipped; when the top level can't be loaded, the car
+ *   falls back to the generated model (the hero car's when the spec has wheels, else the
+ *   placeholder), with a warning.
  * - anything else: the placeholder car.
  * The paint colour is applied to the `paint` material of whatever is loaded.
  */
 import { HERO_LOD_DISTANCES, heroCarGlb, placeholderCarGlb, type GltfAsset, type HeroLod } from '@meridian/render';
-import { checkCar, errors, type CarSpecWheels } from '@meridian/car-check';
+import { checkCar, errors, LOD_DISTANCES, LODS, type CarSpecWheels, type Lod } from '@meridian/car-check';
 import { loadGltf } from '@meridian/render';
 
 export interface CarModelGlbs {
@@ -70,9 +71,13 @@ export class CarModels {
   private readonly resolve: (path: string) => string;
   private readonly fetch: FetchBytes;
 
-  constructor(resolve: (path: string) => string = (path) => path, fetch: FetchBytes = fetchBytes) {
+  /** The nearest level a modelled car is drawn at: 0 on desktops, 1 on phones (the low tier). */
+  private readonly topLod: Lod;
+
+  constructor(resolve: (path: string) => string = (path) => path, fetch: FetchBytes = fetchBytes, topLod: Lod = 0) {
     this.resolve = resolve;
     this.fetch = fetch;
+    this.topLod = topLod;
   }
 
   glbs(specJson: string): Promise<CarModelGlbs> {
@@ -92,14 +97,15 @@ export class CarModels {
       const file = `${set}_lod${lod}.glb`;
       return /^[a-z]+:|^\//i.test(file) ? file : this.resolve(file);
     };
+    // From the tier's top level down: phones never download LOD0.
     const lods: Uint8Array[] = [];
-    for (const lod of [0, 1, 2]) {
+    for (const lod of LODS.slice(this.topLod)) {
       try {
         lods.push(await this.fetch(url(lod)));
       } catch (e) {
-        if (lod === 0) {
+        if (lod === this.topLod) {
           console.warn(
-            `car model ${set}: can't load LOD0 (${e instanceof Error ? e.message : String(e)}); drawing the generated car`,
+            `car model ${set}: can't load LOD${lod} (${e instanceof Error ? e.message : String(e)}); drawing the generated car`,
           );
           return generated(spec);
         }
@@ -109,12 +115,12 @@ export class CarModels {
     const asset = await loadGltf(lods[0]);
     // Drawn either way, but a model off the contract (wheels off the hubs) shows it: say so.
     if (spec.wheels?.length)
-      for (const issue of errors(checkCar(asset, { wheels: spec.wheels }, 0)))
+      for (const issue of errors(checkCar(asset, { wheels: spec.wheels }, this.topLod)))
         console.warn(`car model ${set}: ${issue.message} (docs/car-asset-kit.md)`);
     if (!asset.copyright) console.warn(`car model ${set}: no credit (glTF asset.copyright); see DATA_SOURCES.md`);
     return {
       lods,
-      distances: HERO_LOD_DISTANCES.slice(0, lods.length - 1),
+      distances: LOD_DISTANCES.slice(this.topLod, this.topLod + lods.length - 1),
       source: 'file',
       credit: asset.copyright,
     };

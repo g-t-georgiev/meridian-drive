@@ -311,13 +311,14 @@ async function main(): Promise<void> {
     if (e.dataTransfer?.files.length) void takeFiles(e.dataTransfer.files);
   });
 
-  segmented<'auto' | '0' | '1' | '2'>(
+  segmented<'auto' | '0' | '1' | '2' | '3'>(
     $('lod'),
     [
       ['auto', 'Auto'],
       ['0', '0'],
       ['1', '1'],
       ['2', '2'],
+      ['3', '3'],
     ],
     'auto',
     (v) => (state.fixedLod = v === 'auto' ? undefined : (Number(v) as Lod)),
@@ -359,6 +360,7 @@ async function main(): Promise<void> {
       car.set.levels.map((l) => l.lod),
       camera.distance,
       state.fixedLod,
+      car.set.distances,
     );
     viewer.level = level;
     viewer.lod = car.set.levels[level].lod;

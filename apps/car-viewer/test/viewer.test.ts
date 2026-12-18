@@ -43,9 +43,12 @@ describe('car viewer', () => {
     expect(set!.spec.id).toBe('hero-gt');
     expect(problems).toEqual(['notes.txt: not a .glb or a .json spec']);
     const car = await loadCar(set!);
-    // Passes, but LOD1 is missing (a warning).
-    expect(tally(car)).toEqual({ errors: 0, warnings: 1 });
-    expect(car.setIssues.map((i) => i.code)).toEqual(['lod-missing']);
+    // Passes, but LOD1 and LOD3 are missing (warnings).
+    expect(tally(car)).toEqual({ errors: 0, warnings: 2 });
+    expect(car.setIssues.map((i) => i.message)).toEqual([
+      'no LOD1: the next level is drawn instead',
+      'no LOD3: the level before it is drawn out to any distance',
+    ]);
 
     // Without a spec, the one picked; checked against the wrong one, the hubs fail.
     const wrong = droppedSet([file('h_lod0.glb', lods[0])], coupe);

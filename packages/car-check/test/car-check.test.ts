@@ -37,7 +37,8 @@ describe('the car checker', () => {
       expect(r.stats.size[0]).toBeGreaterThan(4);
       levels.push({ lod, asset, bytes: bytes.byteLength });
     }
-    expect(checkSet(levels)).toEqual([]);
+    // The generated car has three levels: no LOD3 (a warning; LOD2 is drawn from 100 m too).
+    expect(checkSet(levels).map((i) => i.code)).toEqual(['lod-missing']);
   });
 
   test('a misplaced, rotated or missing wheel, or a tyre the wrong size', async () => {
@@ -102,9 +103,9 @@ describe('the car checker', () => {
     a.copyright = undefined;
     expect(warnings(checkCar(a, spec, 0)).map((i) => i.code)).toEqual(['credit']);
     expect(warnings(checkCar(a, spec, 1))).toEqual([]);
-    // LOD0 is far over LOD2's budget.
+    // LOD0 is far over LOD3's budget.
     const lod0 = await hero(0);
-    expect(errors(checkCar(lod0, spec, 2)).map((i) => i.code)).toEqual(['triangles', 'primitives']);
+    expect(errors(checkCar(lod0, spec, 3)).map((i) => i.code)).toEqual(['triangles', 'primitives']);
   });
 
   test('levels must share one node tree', async () => {
@@ -114,7 +115,7 @@ describe('the car checker', () => {
       { lod: 0, asset: l0 },
       { lod: 1, asset: l1 },
     ]);
-    expect(set.map((i) => i.code)).toEqual(['lod-tree', 'lod-missing']);
+    expect(set.map((i) => i.code)).toEqual(['lod-tree', 'lod-missing', 'lod-missing']);
     expect(set[0].message).toMatch(/missing light_tail_L; extra light_tail_left/);
   });
 
