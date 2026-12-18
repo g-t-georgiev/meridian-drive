@@ -63,13 +63,15 @@ Physics shows `n/a` in the renderer sandbox, which doesn't step the simulation. 
 
 The game picks a tier when it starts. `?quality=high|medium|low` sets it outright. Otherwise a phone or tablet gets **low** (a touch screen is the only pointer, `(pointer: coarse)` without `(any-pointer: fine)`), and everything else gets **medium**. **High** is only used on request until data from real devices says which ones can hold it. The settings are in [`apps/game/src/quality.ts`](../apps/game/src/quality.ts):
 
-| Tier   | MSAA | TAA | Pixel ratio cap | Frame rate                    | Terrain ring    | Shadows                  | Car detail distances |
-| ------ | ---- | --- | --------------- | ----------------------------- | --------------- | ------------------------ | -------------------- |
-| High   | 4×   | on  | 2               | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1.5                |
-| Medium | 4×   | on  | 1.5             | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1                  |
-| Low    | off  | off | 1               | capped at 30 fps, dynamic res | 2 tiles (5 × 5) | 2 cascades, 1024², 90 m  | × 0.5                |
+| Tier   | MSAA | TAA + AO | Pixel ratio cap | Frame rate                    | Terrain ring    | Shadows                  | Car detail distances |
+| ------ | ---- | -------- | --------------- | ----------------------------- | --------------- | ------------------------ | -------------------- |
+| High   | 4×   | on       | 2               | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1.5                |
+| Medium | 4×   | on       | 1.5             | display                       | 3 tiles (7 × 7) | 4 cascades, 2048², 150 m | × 1                  |
+| Low    | off  | off      | 1               | capped at 30 fps, dynamic res | 2 tiles (5 × 5) | 2 cascades, 1024², 90 m  | × 0.5                |
 
 TAA (temporal anti-aliasing) jitters each frame by a sub-pixel and blends it with the last frames, reprojected by motion vectors. It steadies thin, shimmering detail (wings, mirrors, grilles, fences) that MSAA alone leaves crawling. It costs about 0.16 ms at 1920 × 1080 and 0.3 ms at 2560 × 1440 on a desktop GPU (`apps/car-viewer/scripts/timing.ts`).
+
+AO (screen-space ambient occlusion and contact shadows) darkens creases, wheel arches, grilles and the ground under the car, and grounds the tyres where the shadow maps are too coarse. It needs a depth prepass, which doubles the opaque draw calls (the medium city drive goes from about 616 to 844 of 1,500) but makes the opaque pass cheaper: each pixel is shaded once. The AO itself works at half resolution, so it costs about 0.5 ms at 1920 × 1080 and 1.2 ms at 2560 × 1440. TAA smooths its noise, so it's on only with TAA.
 
 On the low tier, the drawing buffer is first capped at the tier's pixel count (1280 × 720). Then `FrameRateGovernor` ([`packages/perf/src/budgets.ts`](../packages/perf/src/budgets.ts)) holds the 30 fps cap. When rendered frames come further apart than 33 ms, it renders 5 % fewer pixels per axis, down to 0.6×. After a second of frames on time, it steps back up 2 %. It works from the interval between frames, so it needs no GPU timestamps, which most phones don't expose. The status line shows the tier and the resolution being rendered.
 

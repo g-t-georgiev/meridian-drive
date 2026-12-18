@@ -131,6 +131,7 @@ async function main(): Promise<void> {
     sampleCount: quality.msaa,
     shadows: quality.shadows,
     taa: quality.taa,
+    ao: quality.ao,
   });
   const keyboard = new KeyboardSource(window);
   // On-screen controls on touch screens (or with `?touch`), alongside the keyboard.

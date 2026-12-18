@@ -87,7 +87,8 @@ try {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${url}?offscreen`);
+  // `SMOKE_QUERY=&ao=0` and the like: before-and-after shots of a renderer feature.
+  await page.goto(`${url}?offscreen${process.env.SMOKE_QUERY ?? ''}`);
   await settled(page);
   const error = await page.evaluate(() => window.__error);
   if (error) fail(`the viewer failed to start: ${error}`);

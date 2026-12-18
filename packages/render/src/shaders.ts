@@ -45,6 +45,29 @@ ${DRAW_LIST_WGSL}
 var<private> draw: Instance;
 
 // Material textures (TEXTURE_SLOTS order). Empty slots hold 1x1 defaults.
+// Screen-space ambient occlusion (r) and contact shadow (g), per pixel, with the view depth
+// they were found at (b); white without them.
+@group(0) @binding(8) var aoMap: texture_2d<f32>;
+
+// The AO of this fragment: of its texel and the four neighbours, the one at the nearest depth
+// (at an edge, a texel's AO may belong to the surface in front).
+fn screenOcclusion(position: vec2f, worldPos: vec3f) -> vec2f {
+  let size = vec2i(textureDimensions(aoMap));
+  if (size.x == 1) { return vec2f(1.0); }
+  // The map is at half resolution.
+  let px = vec2i(position * vec2f(size) / frame.viewport.xy);
+  let z = dot(worldPos - frame.cameraPos.xyz, frame.cameraForward.xyz);
+  let offsets = array<vec2i, 5>(vec2i(0, 0), vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1));
+  var best = vec2f(1.0);
+  var error = 1e9;
+  for (var k = 0; k < 5; k++) {
+    let t = textureLoad(aoMap, clamp(px + offsets[k], vec2i(0), size - 1), 0);
+    let e = abs(t.b - z);
+    if (e < error) { error = e; best = t.rg; }
+  }
+  return best;
+}
+
 @group(2) @binding(0) var baseColorTex: texture_2d<f32>;
 @group(2) @binding(1) var baseColorSmp: sampler;
 @group(2) @binding(2) var metalRoughTex: texture_2d<f32>;
@@ -57,7 +80,8 @@ var<private> draw: Instance;
 @group(2) @binding(9) var emissiveSmp: sampler;
 
 struct VsOut {
-  @builtin(position) position: vec4f,
+  // Invariant: the depth prepass computes the same depth, so the opaque pass's less-equal holds.
+  @invariant @builtin(position) position: vec4f,
   @location(0) worldPos: vec3f,
   @location(1) normal: vec3f,
   @location(2) uv: vec2f,
@@ -256,6 +280,7 @@ fn shade(in: VsOut, front: bool) -> vec4f {
   var n = normalize(t * tn.x + b * tn.y + ng * tn.z);
   if (!front) { n = -n; ng = -ng; }
   let shadow = sunShadow(in.worldPos, ng);
+  let screenAo = screenOcclusion(in.position.xy, in.worldPos);
   let v = normalize(frame.cameraPos.xyz - in.worldPos);
   let nv = max(dot(n, v), 1e-4);
 
@@ -263,7 +288,7 @@ fn shade(in: VsOut, front: bool) -> vec4f {
   let roughness = clamp(draw.surface.y * mr.g, 0.04, 1.0);
   let a = roughness * roughness;
   let albedo = draw.baseColor.rgb * baseTexel.rgb;
-  let ao = mix(1.0, occlusionTexel, draw.maps.y);
+  let ao = mix(1.0, occlusionTexel, draw.maps.y) * screenAo.r;
   let f0 = mix(vec3f(0.04), albedo, metallic);
   let cc = draw.surface.z;
   let ca = max(draw.surface.w, 0.02);
@@ -271,7 +296,7 @@ fn shade(in: VsOut, front: bool) -> vec4f {
 
   // Sun.
   let sunL = normalize(frame.sunDir.xyz);
-  let sun = frame.sunColor.rgb * shadow.lit;
+  let sun = frame.sunColor.rgb * min(shadow.lit, screenAo.g);
   var color = baseLobe(n, v, sunL, albedo, metallic, a, f0) * sun;
   var coat = coatLobe(n, v, sunL, cc, ca2) * sun;
   // The reflected light alone: glass keeps it at full strength and lets the rest through.
@@ -464,3 +489,163 @@ fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
   return vec4f((c * wc + hc * wh) / (wc + wh), 1.0);
 }
 `;
+
+/** Depth only, for the depth prepass the screen-space AO reads (same position as the PBR vs). */
+export const PREPASS_WGSL = /* wgsl */ `
+${frameUniforms}
+${DRAW_LIST_WGSL}
+@vertex
+fn vs(@location(0) position: vec3f, @builtin(instance_index) i: u32) -> @invariant @builtin(position) vec4f {
+  let inst = instances[visible[drawBatch.offset + i]];
+  // See-through draws (a dithered ghost car) hide nothing: outside the clip volume.
+  if (inst.maps.z > 0.0) { return vec4f(0.0, 0.0, 2.0, 1.0); }
+  let world = inst.model * vec4f(position, 1.0);
+  return frame.viewProj * world;
+}
+`;
+
+/**
+ * Screen-space ambient occlusion and contact shadows from the depth prepass, at half
+ * resolution: r is how open a pixel is to the sky (hemisphere samples around its normal,
+ * 0.6 m), g whether a short march towards the sun (0.6 m) hits something (the shadow maps
+ * are too coarse for tyres on the road, door handles, panel gaps). The sample pattern is
+ * interleaved over 4x4 pixels, which `aoBlurWgsl` averages, and turns every frame for TAA.
+ */
+export function aoWgsl(multisampled: boolean): string {
+  return /* wgsl */ `
+${frameUniforms}
+@group(0) @binding(1) var depthTex: ${multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'};
+${fullscreenTriangle}
+const AO_SAMPLES = 8;
+const AO_RADIUS = 0.6;
+const CONTACT_STEPS = 8;
+const CONTACT_LENGTH = 0.6;
+const PI = 3.14159265;
+
+fn depthAt(px: vec2i) -> f32 {
+  let size = vec2i(textureDimensions(depthTex));
+  return textureLoad(depthTex, clamp(px, vec2i(0), size - 1), 0);
+}
+fn ndc(px: vec2f, depth: f32) -> vec4f {
+  let uv = px / frame.viewport.xy;
+  return vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+}
+// World position (relative to the render origin) of a full-resolution pixel's depth.
+fn worldAt(px: vec2f, depth: f32) -> vec3f {
+  let w = frame.invViewProj * ndc(px, depth);
+  return w.xyz / w.w;
+}
+// A world point's full-resolution pixel and its view depth (clip w).
+fn project(p: vec3f) -> vec3f {
+  let c = frame.viewProj * vec4f(p, 1.0);
+  let n = c.xy / c.w;
+  return vec3f((n.x * 0.5 + 0.5) * frame.viewport.x, (0.5 - n.y * 0.5) * frame.viewport.y, c.w);
+}
+// The view depth of the depth buffer at a pixel: 1 / the inverse's w row (clip w is view depth).
+fn sceneDepthAt(px: vec2f) -> f32 {
+  let d = depthAt(vec2i(px));
+  if (d >= 1.0) { return 1e9; }
+  let m = frame.invViewProj;
+  return 1.0 / dot(vec4f(m[0].w, m[1].w, m[2].w, m[3].w), ndc(floor(px) + 0.5, d));
+}
+// A 4x4 Bayer pattern: every pixel of a 4x4 block samples differently, the blur averages them.
+fn interleaved(px: vec2i) -> f32 {
+  let b = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+  return (b[(px.y & 3) * 4 + (px.x & 3)] + 0.5) / 16.0;
+}
+
+@fragment
+fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let half = vec2i(p.xy);
+  let px = half * 2;
+  let center = vec2f(px) + 0.5;
+  let d = depthAt(px);
+  if (d >= 1.0) { return vec4f(1.0); }
+  let pos = worldAt(center, d);
+  // The normal from the neighbours on the flatter side (edges don't bleed across).
+  let l = worldAt(center - vec2f(1.0, 0.0), depthAt(px - vec2i(1, 0)));
+  let r = worldAt(center + vec2f(1.0, 0.0), depthAt(px + vec2i(1, 0)));
+  let u = worldAt(center - vec2f(0.0, 1.0), depthAt(px - vec2i(0, 1)));
+  let b = worldAt(center + vec2f(0.0, 1.0), depthAt(px + vec2i(0, 1)));
+  let dx = select(pos - l, r - pos, length(r - pos) < length(pos - l));
+  let dy = select(pos - u, b - pos, length(b - pos) < length(pos - u));
+  var n = normalize(cross(dy, dx));
+  if (dot(n, frame.cameraPos.xyz - pos) < 0.0) { n = -n; }
+  let base = pos + n * 0.02;
+  // Per-pixel noise, turned every frame (the jitter changes each frame under TAA).
+  let noise = fract(interleaved(half) + frame.taa.x * 0.37 + frame.taa.y * 0.61);
+  let t0 = normalize(select(cross(n, vec3f(0.0, 1.0, 0.0)), cross(n, vec3f(1.0, 0.0, 0.0)), abs(n.y) > 0.9));
+  let b0 = cross(n, t0);
+
+  var occlusion = 0.0;
+  for (var k = 0; k < AO_SAMPLES; k++) {
+    let fk = (f32(k) + noise) / f32(AO_SAMPLES);
+    let phi = f32(k) * 2.39996 + noise * 2.0 * PI;
+    let sinT = sqrt(fk);
+    let dir = t0 * (cos(phi) * sinT) + b0 * (sin(phi) * sinT) + n * sqrt(1.0 - fk);
+    let s = base + dir * (AO_RADIUS * mix(0.15, 1.0, fract(f32(k) * 0.618 + noise)));
+    let q = project(s);
+    if (q.z <= 0.0) { continue; }
+    let delta = q.z - sceneDepthAt(q.xy);
+    // Occluded when the surface there is in front of the sample, but not far in front.
+    occlusion += select(0.0, 1.0, delta > 0.03) * smoothstep(AO_RADIUS * 2.0, AO_RADIUS * 0.5, delta);
+  }
+  let ao = clamp(1.0 - occlusion / f32(AO_SAMPLES) * 1.2, 0.0, 1.0);
+
+  // Contact shadow: march towards the sun; lit unless the depth buffer covers the ray.
+  var lit = 1.0;
+  let sunDir = normalize(frame.sunDir.xyz);
+  if (dot(n, sunDir) > 0.0) {
+    for (var k = 1; k <= CONTACT_STEPS; k++) {
+      let t = (f32(k) - noise) / f32(CONTACT_STEPS) * CONTACT_LENGTH;
+      let q = project(base + sunDir * t);
+      if (q.z <= 0.0) { break; }
+      let delta = q.z - sceneDepthAt(q.xy);
+      if (delta > 0.02 && delta < 0.25) {
+        lit = t / CONTACT_LENGTH * 0.6;
+        break;
+      }
+    }
+  }
+  return vec4f(ao, lit, 1.0, 1.0);
+}
+`;
+}
+
+/**
+ * Averages the half-resolution AO over the 4x4 block of its sample pattern, among neighbours
+ * at a similar depth, and stores each pixel's view depth (b) for the shading's lookup.
+ */
+export function aoBlurWgsl(multisampled: boolean): string {
+  return /* wgsl */ `
+${frameUniforms}
+@group(0) @binding(1) var depthTex: ${multisampled ? 'texture_depth_multisampled_2d' : 'texture_depth_2d'};
+@group(0) @binding(2) var aoRaw: texture_2d<f32>;
+${fullscreenTriangle}
+// View depth of a half-resolution pixel (its full-resolution top-left pixel's depth).
+fn viewDepth(half: vec2i) -> f32 {
+  let px = half * 2;
+  let d = textureLoad(depthTex, clamp(px, vec2i(0), vec2i(textureDimensions(depthTex)) - 1), 0);
+  let uv = (vec2f(px) + 0.5) / frame.viewport.xy;
+  let m = frame.invViewProj;
+  return 1.0 / dot(vec4f(m[0].w, m[1].w, m[2].w, m[3].w), vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0));
+}
+@fragment
+fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let px = vec2i(p.xy);
+  let size = vec2i(textureDimensions(aoRaw));
+  let z0 = viewDepth(px);
+  var sum = vec2f(0.0);
+  var weight = 0.0;
+  for (var y = -2; y < 2; y++) {
+    for (var x = -2; x < 2; x++) {
+      let q = clamp(px + vec2i(x, y), vec2i(0), size - 1);
+      let w = select(0.02, 1.0, abs(viewDepth(q) - z0) < 0.05 * z0);
+      sum += textureLoad(aoRaw, q, 0).rg * w;
+      weight += w;
+    }
+  }
+  return vec4f(sum / weight, z0, 1.0);
+}
+`;
+}

@@ -131,8 +131,12 @@ async function main(): Promise<void> {
   const gpu = await initWebGpu(canvas);
   // `?msaa=1` draws without multisampling, as the game's low tier does (for timing it).
   const sampleCount = params.get('msaa') === '1' ? 1 : 4;
-  // TAA on, as the game's desktop tiers draw (`?taa=0` turns it off).
-  const renderer = new Renderer(gpu.device, gpu.format, { sampleCount, taa: params.get('taa') !== '0' });
+  // TAA and screen-space AO on, as the game's desktop tiers draw (`?taa=0`, `?ao=0` turn them off).
+  const renderer = new Renderer(gpu.device, gpu.format, {
+    sampleCount,
+    taa: params.get('taa') !== '0',
+    ao: params.get('ao') !== '0',
+  });
 
   // ---- State ----
   const state = {
