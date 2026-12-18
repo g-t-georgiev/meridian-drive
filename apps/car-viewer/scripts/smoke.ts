@@ -2,7 +2,8 @@
 // that the generated hero car draws and passes the checker, that the paint picker recolours
 // it, that the level of detail switches, and that .glb files given to the file input load and
 // are checked: the template for another car's spec fails on its hubs, the hero car's three
-// levels pass. Nothing may log an error. Writes test-output/car-viewer.png.
+// levels pass; the Coupe Proto-7 passes and is drawn from the car-showcase's three cameras.
+// Nothing may log an error. Writes test-output/car-viewer*.png and coupe-<light>-<shot>.png.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright';
@@ -14,10 +15,12 @@ const server = await preview({ root, logLevel: 'error', preview: { port: 0 } });
 const url = server.resolvedUrls!.local[0];
 
 // SwiftShader (software Vulkan) is what CI's Linux runners have. `SMOKE_GPU=1` uses the
-// machine's own GPU instead (Windows and macOS have no SwiftShader WebGPU adapter).
+// machine's own GPU instead (Windows and macOS have no SwiftShader WebGPU adapter); on Windows
+// add `SMOKE_CHANNEL=msedge`, whose headless WebGPU works through Direct3D.
 const browser = await chromium.launch({
+  channel: process.env.SMOKE_CHANNEL,
   args: process.env.SMOKE_GPU
-    ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist']
+    ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', ...(process.env.SMOKE_CHANNEL ? ['--use-angle=d3d11'] : [])]
     : [
         '--enable-unsafe-webgpu',
         '--enable-features=Vulkan',
@@ -55,6 +58,24 @@ async function redPixels(page: Page, file?: string): Promise<number> {
   }
   return red;
 }
+/**
+ * Renders a showcase-sized frame, writes it to test-output/<file>, and counts the samples
+ * that differ from the frame's corner (the backdrop): the car and its shadow.
+ */
+async function shotPixels(page: Page, file: string): Promise<number> {
+  const [w, h] = [1600, 900];
+  const rgba = await page.evaluate(async ([w, h]) => Array.from(await window.__capture!(w, h)), [w, h]);
+  const { PNG } = await import('pngjs');
+  const png = new PNG({ width: w, height: h });
+  png.data.set(rgba);
+  mkdirSync(new URL('../test-output/', import.meta.url), { recursive: true });
+  writeFileSync(new URL(`../test-output/${file}`, import.meta.url), PNG.sync.write(png));
+  const [r0, g0, b0] = [rgba[0], rgba[1], rgba[2]];
+  let car = 0;
+  for (let i = 0; i < rgba.length; i += 16)
+    if (Math.abs(rgba[i] - r0) + Math.abs(rgba[i + 1] - g0) + Math.abs(rgba[i + 2] - b0) > 60) car++;
+  return car;
+}
 const fail = (message: string) => {
   throw new Error(message);
 };
@@ -64,6 +85,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
   const errors: string[] = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`${url}?offscreen`);
   await settled(page);
@@ -130,6 +152,22 @@ try {
   if (coupe.errors) fail(`the Coupe Proto-7 fails the checker: ${JSON.stringify(coupe)}`);
   if (!credit.includes('Coupe Proto-7 by Georgi Georgiev')) fail("the report does not show the coupe's credit");
   if ((await redPixels(page, 'car-viewer-coupe.png')) < 3000) fail('the Coupe Proto-7 is not visible');
+
+  // The coupe from the car-showcase's three cameras, in its own paint, in the showcase's grey
+  // studio and in ours, 1600 × 900 like the showcase's renders (scripts/compare.ts puts them side
+  // by side). They must show the car: enough pixels off the backdrop's grey.
+  await page.click('#paint-reset');
+  for (const env of ['showcase', 'studio'] as const) {
+    await page.click(`#env button[data-value="${env}"]`);
+    for (const shot of ['front', 'rear', 'side'] as const) {
+      await page.evaluate((s) => window.__viewer!.shot(s), shot);
+      const file = `coupe-${env}-${shot}.png`;
+      const car = await shotPixels(page, file);
+      console.log(`${file}: ${car} car samples`);
+      if (car < 20_000) fail(`the coupe is not in the ${env} ${shot} shot`);
+    }
+  }
+  await page.evaluate(() => window.__viewer!.shot());
 
   console.log(`console errors: ${errors.length}`);
   if (errors.length) fail(`console errors:\n${errors.join('\n')}`);

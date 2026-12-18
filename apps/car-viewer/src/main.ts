@@ -52,6 +52,9 @@ import {
   type ViewerSpec,
   repoCars,
   type RepoCar,
+  SHOWCASE_SHOTS,
+  shotView,
+  type ShotName,
 } from './viewer.ts';
 
 declare global {
@@ -68,6 +71,8 @@ declare global {
       errors: number;
       warnings: number;
       problems: string[];
+      /** Puts the camera on one of the showcase's shots (undefined: back to orbiting). */
+      shot: (name?: ShotName) => void;
       /** A generated car's file bytes (to drop back in through the file input). */
       generated: (kind: Generated, spec: string, lod: Lod) => number[];
     };
@@ -144,6 +149,7 @@ async function main(): Promise<void> {
     errors: 0,
     warnings: 0,
     problems: [],
+    shot: () => {},
     generated: (kind, spec, lod) => {
       const set = generatedSet(kind, SPECS[spec]);
       return Array.from((set.levels.find((l) => l.lod === lod) ?? set.levels[0]).bytes);
@@ -151,31 +157,60 @@ async function main(): Promise<void> {
   };
   window.__viewer = viewer;
 
-  // ---- The ground: asphalt-grey by day and night, a light floor in the studio ----
-  const groundMaterial = (studio: boolean): Material => ({
+  // ---- The ground: asphalt-grey by day and night, a light floor in the studios ----
+  const FLOORS: Record<EnvironmentName, { color: [number, number, number, number]; roughness: number }> = {
+    light: { color: [0.08, 0.08, 0.085, 1], roughness: 0.9 },
+    dark: { color: [0.08, 0.08, 0.085, 1], roughness: 0.9 },
+    showcase: { color: [0.254, 0.262, 0.27, 1], roughness: 0.7 },
+    studio: { color: [0.5, 0.5, 0.5, 1], roughness: 0.55 },
+  };
+  const groundMaterial = (env: EnvironmentName): Material => ({
     name: 'ground',
-    baseColor: studio ? [0.5, 0.5, 0.5, 1] : [0.08, 0.08, 0.085, 1],
+    baseColor: FLOORS[env].color,
     metallic: 0,
-    roughness: studio ? 0.55 : 0.9,
+    roughness: FLOORS[env].roughness,
     emissive: [0, 0, 0],
     clearcoat: 0,
     clearcoatRoughness: 0,
   });
   const groundAsset = await loadGltf(
-    writeGlb({ name: 'ground', mesh: { name: 'ground', primitives: [plane(150, 0, 0, 4)] } }, [groundMaterial(false)]),
+    writeGlb({ name: 'ground', mesh: { name: 'ground', primitives: [plane(150, 0, 0, 4)] } }, [
+      groundMaterial('light'),
+    ]),
   );
   const groundModel = await renderer.createModel(groundAsset);
   const groundItem: DrawItem = { model: groundModel, matrices: [] };
-  const groundLook = (studio: boolean) =>
-    new Map<Material, Material>([[groundAsset.materials[0], groundMaterial(studio)]]);
+  const groundLook = (env: EnvironmentName) =>
+    new Map<Material, Material>([[groundAsset.materials[0], groundMaterial(env)]]);
 
   // ---- Camera ----
   const camera = new OrbitCamera();
   camera.distance = 7;
   camera.pitch = 0.22;
   camera.yaw = 2.4;
+  /** A showcase shot the camera is on (dragging or zooming leaves it). */
+  let shot: ShotName | undefined;
+  let setShotButtons: (v: 'orbit' | ShotName) => void = () => {};
+  const orbitFov = camera.fovY;
+  const leaveShot = () => {
+    if (!shot) return;
+    shot = undefined;
+    camera.fovY = orbitFov;
+    setShotButtons('orbit');
+  };
+  /** Puts the camera on a shot, over the car's ground; called again when a car loads. */
+  const applyShot = () => {
+    if (!shot) return;
+    const v = shotView(SHOWCASE_SHOTS[shot], state.ground);
+    camera.target = v.target;
+    camera.distance = v.distance;
+    camera.yaw = v.yaw;
+    camera.pitch = v.pitch;
+    camera.fovY = v.fovY;
+  };
   let dragging = false;
   canvas.addEventListener('pointerdown', (e) => {
+    leaveShot();
     dragging = true;
     canvas.setPointerCapture(e.pointerId);
   });
@@ -188,6 +223,7 @@ async function main(): Promise<void> {
   canvas.addEventListener(
     'wheel',
     (e) => {
+      leaveShot();
       camera.distance = Math.min(140, Math.max(2.5, camera.distance * Math.exp(e.deltaY * 0.001)));
       e.preventDefault();
     },
@@ -257,6 +293,7 @@ async function main(): Promise<void> {
     root[13] = state.ground;
     worldMatrices(groundAsset, root, groundItem.matrices);
     camera.target = [0, state.ground + 0.65, 0];
+    applyShot();
     repaint();
     showReport(car);
     viewer.car = set.label;
@@ -358,7 +395,7 @@ async function main(): Promise<void> {
   );
   const applyEnv = () => {
     renderer.environment = { ...ENVIRONMENTS[state.env].environment };
-    groundItem.materials = groundLook(state.env === 'studio');
+    groundItem.materials = groundLook(state.env);
   };
   segmented<EnvironmentName>(
     $('env'),
@@ -381,6 +418,25 @@ async function main(): Promise<void> {
   const steer = $<HTMLInputElement>('steer');
   const spin = $<HTMLInputElement>('spin');
   const turn = $<HTMLInputElement>('turn');
+
+  setShotButtons = segmented<'orbit' | ShotName>(
+    $('shot'),
+    [
+      ['orbit', 'Orbit'],
+      ...(Object.keys(SHOWCASE_SHOTS) as ShotName[]).map((k): [ShotName, string] => [k, SHOWCASE_SHOTS[k].label]),
+    ],
+    'orbit',
+    (v) => viewer.shot(v === 'orbit' ? undefined : v),
+  );
+  viewer.shot = (name) => {
+    if (!name) return leaveShot();
+    shot = name;
+    turn.checked = false;
+    setShotButtons(name);
+    applyShot();
+  };
+  const askedShot = params.get('shot');
+  if (askedShot && askedShot in SHOWCASE_SHOTS) viewer.shot(askedShot as ShotName);
 
   await show(generatedSet('hero', SPECS['hero-gt']));
 

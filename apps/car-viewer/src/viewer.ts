@@ -224,9 +224,25 @@ export function paintMap(asset: GltfAsset, rgb: [number, number, number]): Map<M
 }
 
 /** The lighting environments: the game's day and night, and a neutral studio. */
-export const ENVIRONMENTS: Record<'light' | 'dark' | 'studio', { label: string; environment: Environment }> = {
+export const ENVIRONMENTS: Record<
+  'light' | 'dark' | 'showcase' | 'studio',
+  { label: string; environment: Environment }
+> = {
   light: { label: 'Light (day)', environment: DEFAULT_ENVIRONMENT },
   dark: { label: 'Dark (night, lamps on)', environment: NIGHT_ENVIRONMENT },
+  showcase: {
+    // The car-showcase's neutral studio (its studio-*.png renders): a #8a8d90 backdrop and floor,
+    // a key light from above and soft room light. Approximate: the lights are ours, not three.js's.
+    label: 'Showcase (grey studio, to compare with the showcase renders)',
+    environment: {
+      sunDirection: [0.35, 0.88, 0.32],
+      sunColor: [2.0, 2.0, 2.0],
+      skyZenith: [0.3, 0.31, 0.32],
+      skyHorizon: [0.254, 0.262, 0.27],
+      ground: [0.254, 0.262, 0.27],
+      exposure: 1,
+    },
+  },
   studio: {
     label: 'Studio',
     environment: {
@@ -240,6 +256,50 @@ export const ENVIRONMENTS: Record<'light' | 'dark' | 'studio', { label: string; 
   },
 };
 export type EnvironmentName = keyof typeof ENVIRONMENTS;
+
+/** A fixed camera: position and target in metres, vertical field of view in degrees. */
+export interface Shot {
+  label: string;
+  position: [number, number, number];
+  target: [number, number, number];
+  fovY: number;
+}
+
+/**
+ * The car-showcase project's three cameras (its renders in car-showcase/renders/, 1600 × 900),
+ * so a car can be compared with its showcase render like for like. Coordinates are the
+ * showcase's: ground at y = 0, the origin under mid-wheelbase, +Z forward (the game's frame
+ * with the ground moved to 0); `shotView` puts them on the viewer's ground.
+ */
+export const SHOWCASE_SHOTS = {
+  front: { label: 'Front ¾', position: [-4.4, 1.45, 4.9], target: [0, 0.55, 0.1], fovY: 30 },
+  rear: { label: 'Rear ¾', position: [3.6, 1.5, -4.6], target: [0, 0.6, -0.6], fovY: 32 },
+  side: { label: 'Side', position: [-6.2, 0.75, 0], target: [0, 0.55, 0], fovY: 30 },
+} satisfies Record<string, Shot>;
+export type ShotName = keyof typeof SHOWCASE_SHOTS;
+/** The size of the showcase's renders. */
+export const SHOT_SIZE: [number, number] = [1600, 900];
+
+/**
+ * An orbit camera's settings for a shot, with the ground at `ground` (the car's frame has its
+ * origin at the centre of mass, so the ground is below 0): target, distance, yaw and pitch
+ * (radians, as OrbitCamera: yaw about +Y from +Z, pitch up from level) and the vertical fov.
+ */
+export function shotView(
+  shot: Shot,
+  ground: number,
+): { target: [number, number, number]; distance: number; yaw: number; pitch: number; fovY: number } {
+  const target: [number, number, number] = [shot.target[0], shot.target[1] + ground, shot.target[2]];
+  const d = [0, 1, 2].map((i) => shot.position[i] - shot.target[i]);
+  const distance = Math.hypot(d[0], d[1], d[2]);
+  return {
+    target,
+    distance,
+    yaw: Math.atan2(d[0], d[2]),
+    pitch: Math.asin(d[1] / distance),
+    fovY: (shot.fovY * Math.PI) / 180,
+  };
+}
 
 /** Where the car's tyres touch the ground (its lowest wheel's bottom), metres. */
 export function groundOf(spec: CarSpecWheels): number {

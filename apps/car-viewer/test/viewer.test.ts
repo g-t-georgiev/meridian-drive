@@ -12,6 +12,8 @@ import {
   lodOfName,
   paintMap,
   repoCars,
+  SHOWCASE_SHOTS,
+  shotView,
   tally,
   type ViewerSpec,
 } from '../src/viewer.ts';
@@ -106,5 +108,26 @@ describe('car viewer', () => {
         ],
       },
     ]);
+  });
+  test("the showcase's cameras, put on the car's ground", () => {
+    // The coupe's ground is 0.532 m below its centre of mass.
+    const ground = -0.532;
+    for (const shot of Object.values(SHOWCASE_SHOTS)) {
+      const v = shotView(shot, ground);
+      // The orbit camera's position from these settings is the shot's, on the car's ground.
+      const cp = Math.cos(v.pitch);
+      const position = [
+        v.target[0] + Math.sin(v.yaw) * cp * v.distance,
+        v.target[1] + Math.sin(v.pitch) * v.distance,
+        v.target[2] + Math.cos(v.yaw) * cp * v.distance,
+      ];
+      const want = [shot.position[0], shot.position[1] + ground, shot.position[2]];
+      position.forEach((x, i) => expect(x).toBeCloseTo(want[i], 9));
+      expect(v.target[1]).toBeCloseTo(shot.target[1] + ground, 9);
+      expect(v.fovY).toBeCloseTo((shot.fovY * Math.PI) / 180, 12);
+    }
+    // The front shot looks from the car's front left (+Z forward, +X left) and from above.
+    const front = shotView(SHOWCASE_SHOTS.front, 0);
+    expect([front.yaw < 0, front.pitch > 0]).toEqual([true, true]);
   });
 });
