@@ -1,0 +1,125 @@
+# Car asset kit
+
+How to model a car for Meridian Drive in Blender, export it, and check it. The game, the car viewer and the Unreal client read the same files. A modelled car takes the place of the generated one ([hero-car.md](hero-car.md)). The car's spec stays its physics: the model must fit the spec, not the other way round.
+
+The contract below is also code: [`packages/car-check/src/contract.ts`](../packages/car-check/src/contract.ts) has the names and numbers, and `bun run car-check` checks a model against them (see [Checking a car](#checking-a-car)).
+
+## The contract
+
+### Axes and units
+
+- **Metres, at scale 1.** A 4.6 m car is 4.6 Blender units long. Keep the scene's unit scale at 1.0.
+- **Blender** is Z up. Model the car **facing −Y**, so Blender's Front view (numpad 1) looks at its nose. Its left side is then +X.
+- **The glTF exporter** with **+Y Up** turns that into the game's frame: **Y up, +Z forward, +X left**.
+- **The origin** is the car's centre of mass, which is where the spec's coordinates start. A point at `(x, y, z)` in the spec is at `(x, −z, y)` in Blender. For example, the hero car's `wheel_FL` hub `(0.81, −0.21, 1.39)` is at Blender `(0.81, −1.39, −0.21)`.
+
+### Files
+
+- One `.glb` per level of detail: `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb` (for example `vela-gt_lod0.glb`).
+- Every level has **the same node tree** (the same names under the same parents): one set of node matrices poses any of them. Leave out what a level doesn't draw by giving its node no mesh, not by deleting the node.
+- In Blender, keep each level in its own collection (`lod0`, `lod1`, `lod2`) and export one collection per file.
+
+### Nodes
+
+```
+chassis                 root, at the origin (centre of mass), no rotation or scale
+├── body                the body shell (required); more meshes may sit beside it under chassis
+├── wheel_FL/FR/RL/RR   at the hub centres, no rotation or scale: the game steers and spins them
+│   └── (tyre, rim…)    the wheel's meshes, as children
+├── light_head_L/R      optional: headlamps (they shine along the node's +Z)
+├── light_tail_L/R      optional: tail lamps
+├── caliper_FL/FR/…     reserved: brake calipers (they will steer but not spin)
+└── steering_wheel      reserved
+```
+
+- **`chassis`** is the one root, at the origin, with no rotation and scale 1.
+- **Wheel names** are the spec's wheel names (`wheel_FL`, `wheel_FR`, `wheel_RL`, `wheel_RR` for the cars so far). Each wheel node is a direct child of `chassis`.
+  - **Its origin** is the hub centre, within **1 cm** of the spec's wheel position.
+  - **Its rotation** must be none, and its scale 1. Apply rotation and scale (Ctrl+A) and keep the location. The game and the Unreal client steer and spin each wheel about its pivot's own axes, so those axes must be the car's.
+  - **The tyre's radius** must be within **2 cm** of the spec's. The wheel spins about X.
+- **Lamps** are found by name. A lamp's light comes from its mesh's centre (or its origin when it has no mesh) and shines along its +Z, which is forward for headlamps.
+- **Reserved names**, not animated yet: `caliper_` plus a wheel's suffix (`caliper_FL`), and `steering_wheel`. Use them now, and the parts will move when the game learns how.
+- Names are unique. Other names are drawn as they are.
+
+### Materials
+
+Materials are found by name, by their **role**. A name is a role, or a role and a variant after an underscore (`rim_dark`).
+
+| Role         | What it is                                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------------- |
+| `paint`      | The body colour. The game recolours it (traffic shares the player's models). Only the name `paint` exactly. |
+| `glass`      | Windows: tinted, see-through (alpha blend)                                                                  |
+| `tyre`       | Rubber                                                                                                      |
+| `rim`        | Wheels                                                                                                      |
+| `light_head` | Headlamp lenses (emissive)                                                                                  |
+| `light_tail` | Tail lamp lenses (emissive red)                                                                             |
+| `trim`       | Black plastics, grilles, seals                                                                              |
+| `chrome`     | Bright metal                                                                                                |
+
+- **Shading:** Principled BSDF, which the exporter writes as glTF metal/roughness PBR.
+- **Clearcoat** (`KHR_materials_clearcoat`) is allowed, and paint should have it.
+- **Textures:** base colour, metal/roughness, normal, occlusion and emission, as PNG or JPEG. KTX2 comes later.
+
+### Budgets
+
+| Level | Drawn from | Triangles | Primitives (draw calls) | Largest texture |
+| ----- | ---------- | --------- | ----------------------- | --------------- |
+| LOD0  | 0 m        | 60,000    | 40                      | 2048 px         |
+| LOD1  | 25 m       | 15,000    | 32                      | 1024 px         |
+| LOD2  | 80 m       | 2,000     | 20                      | 512 px          |
+
+- **Primitives:** a mesh has one primitive per material on it, and each is a draw call per batch. Merge parts that share a material. Each wheel's parts count once per wheel.
+- **Size:** all three files of one car together stay **under 12 MB**. A phone's whole first download is 50 MB ([perf-budgets.md](perf-budgets.md)).
+- **For scale:** the generated hero car is about 6,500, 2,300 and 500 triangles, with 31, 31 and 16 primitives.
+
+### Shared with Unreal
+
+The Unreal client uses the same names: `chassis` at the centre of mass, and `wheel_FL…` at the hub pivots. Unreal is centimetres, Z up and X forward. Its glTF importer converts from the file's metres, Y up and +Z forward, so the same `.glb` files import as they are. Spec positions stay in metres in the spec. For FBX or a manual import, scale by 100 and turn the car to face +X.
+
+## Exporting from Blender
+
+File → Export → glTF 2.0, once per level, with that level's collection active:
+
+- **Format:** glTF Binary (`.glb`).
+- **Include:** Limit to **Active Collection**. Leave out cameras and lights (lamps are nodes, not Blender lights).
+- **Transform:** **+Y Up** on.
+- **Data → Mesh:** Apply Modifiers on; UVs and Normals on; Tangents optional (the game makes them if missing). Vertex colours off.
+- **Data → Material:** Export. **Images:** Automatic, or JPEG for large colour maps.
+- **Compression:** Draco **off** (the game's loader doesn't decode it).
+- **Animation, Shape Keys, Skinning:** off.
+
+Blender keeps object names unique across the file, so the same name can't be used in two collections. Name the lower levels' objects with a suffix (`wheel_FL.lod1`, `body.lod2`). The kit's export script, coming in step 3, strips the suffixes as it exports. Until then, keep each level in its own `.blend` file.
+
+## The first car, step by step
+
+1. **Start from the spec.** Copy `crates/vehicle/cars/hero-gt.json` to a new spec, or use the hero car's own. The wheel positions and radii are fixed by the physics, so note them.
+2. **Lay out the pivots.** Add an Empty named `chassis` at the origin. Add one Empty per wheel at its hub, converted to Blender as above (`x, −z, y`), and parent each to `chassis`.
+3. **Model** the body facing −Y around the origin. Model each wheel (tyre, rim) centred on its Empty and parent the meshes to it. Name the body `body`. Add lamps as meshes named `light_head_L` and so on.
+4. **Materials:** name them by role (`paint`, `glass`, `tyre`, `rim`, …).
+5. **Apply transforms:** select everything and use Ctrl+A → Rotation & Scale. The wheel Empties keep their location and end up with no rotation or scale.
+6. **Make the lower levels:** duplicate the collection into `lod1` and `lod2`, rename with suffixes, and simplify (Decimate, fewer wheel segments, merged trim).
+7. **Export** each level as above, to `<id>_lod0.glb`, `<id>_lod1.glb` and `<id>_lod2.glb`.
+8. **Check:** `bun run car-check <id>_lod0.glb <id>_lod1.glb <id>_lod2.glb --spec <spec>.json`. Fix every error; read the warnings.
+9. **Look at it** in the car viewer (step 4 of this kit), then in the game (step 2: the spec's `overrides.meridian.model` names the files).
+
+## Checking a car
+
+```sh
+bun run car-check <glb...> --spec <car.json> [--lod 0|1|2] [--json]
+```
+
+- **Level of detail:** each file's comes from its name (`_lod1.glb`), or from `--lod`.
+- **Per file**, it checks:
+  - the root;
+  - the body;
+  - the wheels against the spec: names, parents, pivots, rotation and scale, hubs, tyre radii;
+  - stray `wheel_` and `caliper_` names, and lamp names and directions;
+  - material roles;
+  - the car's size, which catches wrong units or a wrong up axis;
+  - the level's budgets and the file's size.
+- **With several files**, it also checks that the levels share one node tree, that none is missing, and the total size.
+- **Output:** it prints each issue as `error` or `warning` with a code, and exits 1 on any error. `--json` prints the full reports, with the measured hubs, radii, triangles and size.
+
+It names the usual export mistakes. A car facing backwards (modelled facing +Y in Blender), exported in centimetres, or exported without +Y up puts every hub in a predictable wrong place, and the error says which mistake it was.
+
+`@meridian/car-check` is also a library (`checkCar`, `checkSet`), for the car viewer and tests. Its tests run it on the generated hero car at every level, which must pass, and on deliberately broken copies.
