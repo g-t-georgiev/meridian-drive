@@ -29,9 +29,10 @@ import {
   type Model,
   type Quat,
 } from '@meridian/render';
-import { LOD_BUDGETS, type Lod } from '@meridian/car-check';
+import { LOD_BUDGETS, LOD_DISTANCES, type Lod } from '@meridian/car-check';
 import heroSpec from '../../../crates/vehicle/cars/hero-gt.json?raw';
 import coupeSpec from '../../../crates/vehicle/cars/sample-coupe.json?raw';
+import coupeProto7Spec from '../../../crates/vehicle/cars/coupe-proto7.json?raw';
 import {
   droppedSet,
   ENVIRONMENTS,
@@ -49,6 +50,8 @@ import {
   type Generated,
   type LoadedCar,
   type ViewerSpec,
+  repoCars,
+  type RepoCar,
 } from './viewer.ts';
 
 declare global {
@@ -77,7 +80,16 @@ window.__frames = 0;
 const SPECS: Record<string, ViewerSpec> = {
   'hero-gt': JSON.parse(heroSpec) as ViewerSpec,
   'sample-coupe': JSON.parse(coupeSpec) as ViewerSpec,
+  'coupe-proto7': JSON.parse(coupeProto7Spec) as ViewerSpec,
 };
+
+/** The modelled cars in the repository (content/cars/), with the specs that draw them. */
+const CAR_FILES = import.meta.glob<string>('../../../content/cars/**/*.glb', {
+  query: '?url',
+  import: 'default',
+  eager: true,
+});
+const REPO_CARS = repoCars(CAR_FILES, Object.values(SPECS));
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('view');
@@ -255,9 +267,28 @@ async function main(): Promise<void> {
   const carSelect = $<HTMLSelectElement>('car');
   const specSelect = $<HTMLSelectElement>('spec');
   for (const [k, text] of Object.entries(GENERATED)) carSelect.add(new Option(text, k));
+  for (const car of REPO_CARS) carSelect.add(new Option(`Modelled: ${car.base}`, `repo:${car.base}`));
   carSelect.add(new Option('Dropped files', 'dropped'));
   for (const id of Object.keys(SPECS)) specSelect.add(new Option(id, id));
   let dropped: { name: string; bytes: Uint8Array }[] = [];
+
+  /** Loads a modelled car from the repository, checked against its own spec. */
+  const showRepo = async (car: RepoCar) => {
+    specSelect.value = Object.keys(SPECS).find((k) => SPECS[k] === car.spec) ?? specSelect.value;
+    const levels = await Promise.all(
+      car.files.map(async (f) => ({
+        lod: f.lod,
+        name: f.name,
+        bytes: new Uint8Array(await (await fetch(f.url)).arrayBuffer()),
+      })),
+    );
+    return show({
+      label: `${car.base} · ${car.spec.id ?? 'its spec'}`,
+      levels,
+      spec: car.spec,
+      distances: LOD_DISTANCES,
+    });
+  };
 
   const reload = () => {
     const spec = SPECS[specSelect.value];
@@ -270,6 +301,8 @@ async function main(): Promise<void> {
       viewer.problems = problems;
       return;
     }
+    const repo = REPO_CARS.find((c) => `repo:${c.base}` === carSelect.value);
+    if (repo) return showRepo(repo);
     return show(generatedSet(carSelect.value as Generated, spec));
   };
   const run = (p: Promise<void> | undefined) =>

@@ -77,9 +77,9 @@ Modelled cars ([docs/car-asset-kit.md](docs/car-asset-kit.md)) live in `content/
 - **List every car here** before it is merged: its files, its author, where it came from, its licence and the credit line. A test (`packages/car-check/test/content.test.ts`) fails when a car under `content/cars/` has no credit, isn't listed here, or doesn't pass `car-check` against the spec that draws it.
 - **Licences:** only use ones that let the game ship the model: your own work, CC0, CC BY, or a licence bought for it. Not CC BY-NC or CC BY-ND. Keep the source page or receipt.
 
-| Files (`content/cars/…`) | Author | Source | Licence | Credit line (`asset.copyright`) |
-| ------------------------ | ------ | ------ | ------- | ------------------------------- |
-| None yet                 |        |        |         |                                 |
+| Files (`content/cars/…`)                                                            | Author                                                    | Source                                                                                                                                                                                                      | Licence | Credit line (`asset.copyright`)                                 |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------- |
+| `content/cars/coupe-proto7/coupe-proto7_lod0.glb` … `_lod3.glb` (the Coupe Proto-7) | Georgi Georgiev (generated with Claude, at his direction) | Built in code by his car-showcase project's `tools/build-car.mjs` (three.js geometry and GLTFExporter; no third-party meshes, textures or images). A stylised widebody coupe with no badges or brand marks. | MIT     | `Coupe Proto-7 by Georgi Georgiev (generated with Claude), MIT` |
 
 ## Code dependencies
 

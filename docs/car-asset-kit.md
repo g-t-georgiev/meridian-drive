@@ -55,9 +55,11 @@ Materials are found by name, by their **role**. A name is a role, or a role and 
 | `light_tail` | Tail lamp lenses (emissive red)                                                                             |
 | `trim`       | Black plastics, grilles, seals                                                                              |
 | `chrome`     | Bright metal                                                                                                |
+| `light`      | Other lamps: `light_reverse`, `light_indicator`, `light_accent` (emissive)                                  |
 
 - **Shading:** Principled BSDF, which the exporter writes as glTF metal/roughness PBR.
 - **Clearcoat** (`KHR_materials_clearcoat`) is allowed, and paint should have it.
+- **Bright lamps:** `KHR_materials_emissive_strength` is read; the emissive factor times its strength is the lamp's radiance.
 - **Textures:** base colour, metal/roughness, normal, occlusion and emission, as PNG or JPEG. KTX2 comes later.
 
 ### Credit

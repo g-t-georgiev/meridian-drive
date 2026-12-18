@@ -120,6 +120,17 @@ try {
   if (right.errors) fail(`the hero car's files fail: ${JSON.stringify(right)}`);
   if ((await redPixels(page)) < 3000) fail('the dropped car is not visible');
 
+  // The repository's modelled car (content/cars/coupe-proto7): passes against its spec, credited.
+  await page.evaluate(() => (window.__viewer!.loading = true));
+  await page.selectOption('#car', 'repo:coupe-proto7/coupe-proto7');
+  await settled(page);
+  const coupe = await state(page);
+  const credit = (await page.textContent('#report')) ?? '';
+  console.log(`Coupe Proto-7: ${coupe.errors} errors, ${coupe.warnings} warnings (${coupe.car})`);
+  if (coupe.errors) fail(`the Coupe Proto-7 fails the checker: ${JSON.stringify(coupe)}`);
+  if (!credit.includes('Coupe Proto-7 by Georgi Georgiev')) fail("the report does not show the coupe's credit");
+  if ((await redPixels(page, 'car-viewer-coupe.png')) < 3000) fail('the Coupe Proto-7 is not visible');
+
   console.log(`console errors: ${errors.length}`);
   if (errors.length) fail(`console errors:\n${errors.join('\n')}`);
 } catch (e) {
