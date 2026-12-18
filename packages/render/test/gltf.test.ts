@@ -136,3 +136,19 @@ test('KHR_materials_emissive_strength scales the emissive factor', async () => {
   assert.deepEqual(asset.materials[0].emissive, [8, 4, 0]);
   assert.deepEqual(asset.materials[1].emissive, [0.2, 0.2, 0.2]);
 });
+
+test('see-through and double-sided materials round-trip', async () => {
+  const m = PLACEHOLDER_MATERIALS[0];
+  const node = {
+    name: 'n',
+    mesh: { name: 'n', primitives: [box(0, 0, 0, 1, 1, 1, 0), box(0, 0, 0, 1, 1, 1, 1), box(0, 0, 0, 1, 1, 1, 2)] },
+  };
+  const glass = { ...m, name: 'glass', opacity: 0.4 };
+  const liner = { ...m, name: 'trim', doubleSided: true };
+  const asset = await loadGltf(writeGlb(node, [m, glass, liner]));
+  const [a, b, c] = asset.materials;
+  assert.deepEqual([a.opacity, a.doubleSided], [undefined, undefined]);
+  assert.ok(Math.abs(b.opacity! - 0.4) < 1e-6);
+  assert.equal(b.doubleSided, undefined);
+  assert.deepEqual([c.opacity, c.doubleSided], [undefined, true]);
+});

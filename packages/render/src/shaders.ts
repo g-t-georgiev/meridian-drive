@@ -154,6 +154,15 @@ fn baseLobe(n: vec3f, v: vec3f, l: vec3f, albedo: vec3f, metallic: f32, a: f32, 
   return (diffuse + spec) * nl;
 }
 
+// The base layer's specular part alone, times N.L (what glass reflects at full strength).
+fn specLobe(n: vec3f, v: vec3f, l: vec3f, a: f32, f0: vec3f) -> vec3f {
+  let h = normalize(v + l);
+  let nv = max(dot(n, v), 1e-4);
+  let nl = max(dot(n, l), 0.0);
+  let F = fresnel(f0, max(dot(v, h), 0.0));
+  return ggx(max(dot(n, h), 0.0), a) * smithG(nv, nl, a) * F / max(4.0 * nv * nl, 1e-4) * nl;
+}
+
 // The clearcoat's specular lobe for one light, times N.L.
 fn coatLobe(n: vec3f, v: vec3f, l: vec3f, cc: f32, a: f32) -> f32 {
   let h = normalize(v + l);
@@ -188,6 +197,9 @@ fn clusterOf(fragXY: vec2f, depth: f32) -> i32 {
   return i32(tile.x + tile.y * CLUSTER_X + slice * CLUSTER_X * CLUSTER_Y);
 }
 
+// The glass pass: blend see-through surfaces over the scene (premultiplied alpha).
+override glassPass: bool = false;
+
 @fragment
 fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   draw = instances[in.instance];
@@ -197,8 +209,9 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let normalTexel = textureSample(normalTex, normalSmp, in.uv).xyz;
   let occlusionTexel = textureSample(occlusionTex, occlusionSmp, in.uv).r;
   let emissiveTexel = textureSample(emissiveTex, emissiveSmp, in.uv).rgb;
-  // See-through materials (opacity < 1): screen-door dithering with a 4x4 Bayer pattern.
-  if (draw.maps.z > 0.0) {
+  // See-through materials (opacity < 1) are blended in the glass pass. Elsewhere (probe
+  // captures, which aren't sorted) they're screen-door dithered with a 4x4 Bayer pattern.
+  if (!glassPass && draw.maps.z > 0.0) {
     let p = vec2u(in.position.xy) % vec2u(4u);
     let bayer = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
     if ((bayer[p.y * 4u + p.x] + 0.5) / 16.0 < draw.maps.z) { discard; }
@@ -231,6 +244,8 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let sun = frame.sunColor.rgb * shadow.lit;
   var color = baseLobe(n, v, sunL, albedo, metallic, a, f0) * sun;
   var coat = coatLobe(n, v, sunL, cc, ca2) * sun;
+  // The reflected light alone: glass keeps it at full strength and lets the rest through.
+  var reflected = specLobe(n, v, sunL, a, f0) * sun;
 
   // Point and spot lights of this fragment's cluster.
   let depth = dot(in.worldPos - frame.cameraPos.xyz, frame.cameraForward.xyz);
@@ -240,6 +255,7 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     for (var i = 0u; i < cell.y; i++) {
       let local = localLight(lights[clusterLights[cell.x + i]], in.worldPos);
       color += baseLobe(n, v, local.dir, albedo, metallic, a, f0) * local.radiance;
+      reflected += specLobe(n, v, local.dir, a, f0) * local.radiance;
       coat += coatLobe(n, v, local.dir, cc, ca2) * local.radiance;
     }
   }
@@ -252,18 +268,29 @@ fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   let ab = envBrdfLut(nv, roughness);
   let envSpec = f0 * ab.x + ab.y;
   color += envIrradiance(env, n) / PI * albedo * (1.0 - metallic) * (1.0 - envSpec) * ao;
-  color += envSpecular(env, in.worldPos, r, roughness) * envSpec * ao;
+  let envReflected = envSpecular(env, in.worldPos, r, roughness) * envSpec * ao;
+  color += envReflected;
+  reflected += envReflected;
 
   // Clearcoat: a second, smooth dielectric lobe on top (car paint lacquer).
   if (cc > 0.0) {
     let fcEnv = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * cc;
-    color = color * (1.0 - fcEnv) + coat + envSpecular(env, in.worldPos, r, ca) * fcEnv;
+    let coatReflected = coat + envSpecular(env, in.worldPos, r, ca) * fcEnv;
+    color = color * (1.0 - fcEnv) + coatReflected;
+    reflected = reflected * (1.0 - fcEnv) + coatReflected;
   }
 
-  color += draw.emissive.rgb * emissiveTexel * frame.params.y;
+  let emitted = draw.emissive.rgb * emissiveTexel * frame.params.y;
+  color += emitted;
   if (frame.shadowParams.z > 0.0 && shadow.cascade < 4) { color *= CASCADE_TINT[shadow.cascade]; }
   // Probe debug: red the strongest probe's weight, green the second's, blue the sky's.
   if (frame.ibl.y > 0.5) { color *= vec3f(0.25) + 0.75 * vec3f(env.weight.x, env.weight.y, env.sky); }
+  if (glassPass) {
+    // Premultiplied over the scene (blend: one, one-minus-src-alpha): the body colour covers
+    // opacity of what's behind; reflections and glow are added at full strength.
+    let opacity = 1.0 - draw.maps.z;
+    return vec4f((color - reflected - emitted) * opacity + reflected + emitted, opacity);
+  }
   // Linear HDR radiance; the tonemap pass applies exposure and encodes for the display.
   return vec4f(color, 1.0);
 }

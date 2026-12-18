@@ -86,7 +86,7 @@ A run records two things from the moment the car is put on the start line:
 - **Every tick's driver input**, in the simulation's 6-byte wire form (`DriverInput::to_wire`), plus the assist levels whenever they change. The physics applies exactly these bytes, so replaying them reproduces the run bit for bit.
 - **The chassis pose every 4 ticks**, so the ghost car can be drawn by interpolating keyframes, without simulating it.
 
-The ghost car is the same model, drawn see-through by screen-door dithering (`Material.opacity` in the renderer: no sorting, and still depth-tested).
+The ghost car is the same model, drawn see-through by screen-door dithering (`Material.opacity` swapped in per draw: no sorting, and still depth-tested; a model's own see-through materials, such as glass, are blended instead).
 
 ### Why a replay matches exactly
 

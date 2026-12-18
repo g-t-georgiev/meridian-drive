@@ -76,6 +76,11 @@ declare global {
       /** A generated car's file bytes (to drop back in through the file input). */
       generated: (kind: Generated, spec: string, lod: Lod) => number[];
     };
+    /**
+     * Renders `frames` frames offscreen at width × height and returns the GPU time per pass,
+     * averaged (ms; empty when the device has no timestamp queries).
+     */
+    __timing?: (frames: number, width: number, height: number) => Promise<Record<string, number>>;
     /** Renders one frame offscreen and returns its RGBA pixels (smoke tests). */
     __capture?: (width: number, height: number) => Promise<Uint8Array>;
   }
@@ -124,7 +129,8 @@ function segmented<T extends string>(el: HTMLElement, options: [T, string][], va
 
 async function main(): Promise<void> {
   const gpu = await initWebGpu(canvas);
-  const sampleCount = 4;
+  // `?msaa=1` draws without multisampling, as the game's low tier does (for timing it).
+  const sampleCount = params.get('msaa') === '1' ? 1 : 4;
   const renderer = new Renderer(gpu.device, gpu.format, { sampleCount });
 
   // ---- State ----
@@ -488,6 +494,28 @@ async function main(): Promise<void> {
   // `?offscreen` skips the canvas loop: headless test browsers can't present WebGPU canvases.
   if (params.has('offscreen')) window.__frames = 1;
   else requestAnimationFrame(frame);
+
+  window.__timing = async (frames, width, height) => {
+    const timer = renderer.enableGpuTiming();
+    const target = gpu.device.createTexture({
+      size: [width, height],
+      format: gpu.format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    const sums: Record<string, number> = {};
+    for (let i = 0; i < frames + 2; i++) {
+      camera.update(width / height);
+      renderer.render(target, camera, pose(0));
+      await gpu.device.queue.onSubmittedWorkDone();
+      // Give the timestamp read-back a moment, and skip the first frames (warm-up).
+      await new Promise((r) => setTimeout(r, 30));
+      if (i < 2) continue;
+      for (const p of timer.last.passes) sums[p.label] = (sums[p.label] ?? 0) + p.ms / frames;
+      sums.total = (sums.total ?? 0) + timer.last.totalMs / frames;
+    }
+    target.destroy();
+    return sums;
+  };
 
   window.__capture = async (width, height) => {
     const device = gpu.device;

@@ -59,6 +59,8 @@ Materials are found by name, by their **role**. A name is a role, or a role and 
 
 - **Shading:** Principled BSDF, which the exporter writes as glTF metal/roughness PBR.
 - **Clearcoat** (`KHR_materials_clearcoat`) is allowed, and paint should have it.
+- **Glass:** `alphaMode: BLEND` with the base colour's alpha as its opacity. It is drawn after the solid parts, farthest first, back faces then front faces, with its reflections at full strength. Keep each window one closed surface or one sheet; don't stack glass layers.
+- **Double-sided** (`doubleSided`) draws both faces, for single sheets seen from both sides (wheel-arch liners). Everything else has its back faces culled.
 - **Bright lamps:** `KHR_materials_emissive_strength` is read; the emissive factor times its strength is the lamp's radiance.
 - **Textures:** base colour, metal/roughness, normal, occlusion and emission, as PNG or JPEG. KTX2 comes later.
 
@@ -204,6 +206,8 @@ Each car-graphics change is judged on the same three shots. The viewer's smoke t
 ```sh
 bun apps/car-viewer/scripts/compare.ts apps/car-viewer/test-output <car-showcase>/renders apps/car-viewer/test-output/compare
 ```
+
+- **Frame times:** `SMOKE_CHANNEL=msedge bun scripts/timing.ts` in `apps/car-viewer` times every render pass on this machine's GPU, as the high, medium and low tiers would draw the coupe close up.
 
 - **Output:** for each shot, `compare-<shot>.png` (the showcase's grey-studio render left, ours right), `diff-<shot>.png` (brighter where they differ), and the mean difference (lower is closer).
 - **Running it locally on Windows:** `SMOKE_GPU=1 SMOKE_CHANNEL=msedge bun scripts/smoke.ts` in `apps/car-viewer` (Edge's headless WebGPU works through Direct3D; the bundled Chromium has none).
