@@ -34,6 +34,8 @@ jobs:
         run: vp check
       - run: vp run typecheck
       - run: vp test
+      - name: Blender car kit helpers (Python, outside Blender)
+        run: python3 -m unittest discover -s tools/blender
 
   rust:
     name: Rust and WASM

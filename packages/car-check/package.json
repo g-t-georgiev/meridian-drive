@@ -4,7 +4,8 @@
   "private": true,
   "description": "Checks a car model (.glb, one per level of detail) against the car asset contract (docs/car-asset-kit.md) and its car spec.",
   "bin": {
-    "car-check": "./src/cli.ts"
+    "car-check": "./src/cli.ts",
+    "car-template": "./src/template-cli.ts"
   },
   "type": "module",
   "exports": {

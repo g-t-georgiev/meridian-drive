@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vite-plus/test';
 import { heroCarGlb, loadGltf, type GltfAsset } from '@meridian/render';
-import { checkCar, checkSet, errors, imageSide, LOD_BUDGETS, warnings, type CarSpecWheels } from '../src/index.ts';
+import {
+  carTemplateGlb,
+  checkCar,
+  checkSet,
+  errors,
+  imageSide,
+  LOD_BUDGETS,
+  warnings,
+  type CarSpecWheels,
+} from '../src/index.ts';
 
 const spec = JSON.parse(
   readFileSync(new URL('../../../crates/vehicle/cars/hero-gt.json', import.meta.url), 'utf8'),
@@ -116,5 +125,30 @@ describe('the car checker', () => {
     new DataView(ktx.buffer).setUint32(20, 512, true);
     new DataView(ktx.buffer).setUint32(24, 512, true);
     expect(imageSide(ktx)).toBe(512);
+  });
+  test('the template for a spec passes the checker, for the hero car and the sample coupe', async () => {
+    const coupe = JSON.parse(
+      readFileSync(new URL('../../../crates/vehicle/cars/sample-coupe.json', import.meta.url), 'utf8'),
+    ) as CarSpecWheels;
+    for (const s of [spec, coupe]) {
+      const bytes = carTemplateGlb(s);
+      const asset = await loadGltf(bytes);
+      const r = checkCar(asset, s, 0, bytes);
+      expect(r.issues).toEqual([]);
+      // Every role has its material, and the lamps are there.
+      // (The loader adds its own `default` last.)
+      expect(asset.materials.map((m) => m.name).slice(0, 8)).toEqual([
+        'paint',
+        'glass',
+        'tyre',
+        'rim',
+        'light_head',
+        'light_tail',
+        'trim',
+        'chrome',
+      ]);
+      for (const n of ['light_head_L', 'light_head_R', 'light_tail_L', 'light_tail_R'])
+        expect(asset.nodes.some((x) => x.name === n)).toBe(true);
+    }
   });
 });
