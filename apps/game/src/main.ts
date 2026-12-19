@@ -193,6 +193,9 @@ async function main(): Promise<void> {
     carSpec,
     carModelUrl: (path) => CAR_FILES[`../../../content/cars/${path}`] ?? path,
     quality,
+    // Offscreen (headless tests on a software GPU) a frame can take seconds: let each one
+    // carry up to a quarter second of simulation (the frame's capped dt) rather than 8 ticks.
+    maxStepsPerFrame: params.has('offscreen') ? 30 : undefined,
     traffic,
     pedestrians,
     events: { events: loadEvents(), store: defaultProgressStore(), hud: new EventsHudView(document) },
