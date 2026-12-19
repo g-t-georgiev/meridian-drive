@@ -118,6 +118,12 @@ export interface GameOptions {
   events?: { events: EventDef[]; store: ProgressStore; hud?: EventsHudSink };
   /** Pedestrians on the sidewalks around the player; left out, there are none. */
   pedestrians?: PedestrianSettings;
+  /**
+   * Most simulation ticks per rendered frame (the scheduler's default is 8). Headless runs on a
+   * software GPU raise it, so that a slow frame carries more simulated time and a test needs
+   * fewer frames for the same drive.
+   */
+  maxStepsPerFrame?: number;
 }
 
 const NEUTRAL = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shift: 0 };
@@ -221,7 +227,10 @@ export class Game implements RaceHost {
     this.carModels = new CarModels(options.carModelUrl, undefined, options.quality?.carTopLod ?? 0);
     this.trafficSettings = options.traffic;
     this.pedestrianSettings = options.pedestrians;
-    this.scheduler = new Scheduler(this.world, this.services, { tickRate: this.tickRate });
+    this.scheduler = new Scheduler(this.world, this.services, {
+      tickRate: this.tickRate,
+      maxStepsPerFrame: options.maxStepsPerFrame,
+    });
     this.scheduler.add(
       new PlayerInputSystem(),
       new TrafficSystem(),
