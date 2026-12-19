@@ -90,7 +90,7 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
 - **Pedestrians as rigid bodies.** A car knocks them down and they push back on it (Contact above), but they aren't bodies in the physics: they don't block a car, and cars pass through one lying down. The rest of the plan is in layers: see [Reacting to cars: the plan](#reacting-to-cars-the-plan) below.
 - **Walking footpaths.** Footways and paths from the map data, not only the sidewalks along roads.
 - **Cars obeying the walk signals.** Today cars stop only for a pedestrian already on a crossing.
-- **Pedestrians in races.** They are off in races now, because they steer the race's traffic and an attempt must replay exactly. They can join races once the traffic model runs in the Rust core.
+- **Pedestrians in races.** They are off in races, because they steer the race's traffic and an attempt must replay exactly. The traffic model has run in the Rust core since #58, which was the condition for this. What's left is running the pedestrians' race-time decisions in that core too, seeded with the race, so a replay stays exact.
 
 ## Reacting to cars: the plan
 
