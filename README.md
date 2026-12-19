@@ -13,6 +13,8 @@ real map data, with city streets, open roads, circuits, off-road and rally.
 
 Status: pre-alpha. The first region is Los Angeles.
 
+What's built so far, phase by phase, and how to test it: the [developer test guide](docs/dev-guide/README.md). Play-test preview: <https://g-t-georgiev.github.io/meridian-drive/>.
+
 ## Repository layout
 
 | Path                    | What it is                                                                                                                                                                                                                                               |
@@ -76,6 +78,11 @@ rejects subjects that are not Conventional Commits.
 Feature branches (`type/short-desc`, e.g. `feat/world-import`) open pull requests into `dev`
 (squash merge); `dev` is released to `main` with a merge commit. Commits and PR titles follow
 Conventional Commits; reviews use Conventional Comments.
+
+Every feature PR updates the [developer test guide](docs/dev-guide/README.md):
+
+- new URL options, keys and settings go in its reference;
+- what to test, and the expected result, go on the phase's page.
 
 ## Licence and data
 
