@@ -231,8 +231,13 @@ async function main(): Promise<void> {
   let last = performance.now();
   let fps = 60;
   let scale = 1;
+  // Offscreen there's no swap chain to hold the page back, so a slow GPU (software rendering
+  // in CI) would fall further and further behind: the page queued 240 frames in a few seconds
+  // and the GPU then spent minutes on them, stalling everything after. Keep two in flight.
+  let inFlight = 0;
   const frame = (now: number) => {
     requestAnimationFrame(frame);
+    if (offscreen && inFlight >= 2) return;
     if (now - last < minInterval) return;
     const interval = now - last;
     const dt = Math.min(0.25, interval / 1000);
@@ -248,6 +253,10 @@ async function main(): Promise<void> {
     const [w, h] = offscreen ? [960, 540] : [canvas.width, canvas.height];
     game.frame(dt, w / h);
     game.render(offscreen ? offscreenTarget() : gpu.context.getCurrentTexture());
+    if (offscreen) {
+      inFlight++;
+      void gpu.device.queue.onSubmittedWorkDone().then(() => inFlight--);
+    }
     window.__frames++;
     const t = game.terrain.stats;
     status.textContent =
