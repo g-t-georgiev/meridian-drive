@@ -13,6 +13,9 @@ import { build, preview } from 'vite-plus';
 import { PERF_BUDGETS } from '../../../packages/perf/src/budgets.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+// Each line says how long the run has taken so far: a slow GPU shows up as one slow phase.
+const started = performance.now();
+const log = (line: string) => console.log(`[${((performance.now() - started) / 1000).toFixed(0)} s] ${line}`);
 await build({ root, logLevel: 'error' });
 const server = await preview({ root, logLevel: 'error', preview: { port: 0 } });
 const url = server.resolvedUrls!.local[0];
@@ -42,7 +45,7 @@ async function denseWorld(browser: Awaited<ReturnType<typeof chromium.launch>>, 
   const manifest = fileURLToPath(new URL(`../../../data/world/${area}/manifest.json`, import.meta.url));
   if (!existsSync(manifest)) {
     if (process.env.SMOKE_DENSE_WORLD) throw new Error(`no world data at ${manifest}`);
-    console.log(`dense world: skipped (no data/world/${area}; CI fetches it)`);
+    log(`dense world: skipped (no data/world/${area}; CI fetches it)`);
     return;
   }
   for (const tier of ['low', 'medium'] as const) {
@@ -73,7 +76,7 @@ async function denseWorld(browser: Awaited<ReturnType<typeof chromium.launch>>, 
       return { most, traffic: game.traffic?.traffic.cars.length ?? 0, tiles: game.terrain.stats.loaded };
     });
     const budget = PERF_BUDGETS[tier].drawCalls;
-    console.log(
+    log(
       `${area} ${tier}: draw calls up to ${seen.most} (budget ${budget}), ${seen.traffic} traffic cars, ${seen.tiles} tiles`,
     );
     if (seen.most > budget) throw new Error(`${area} on ${tier}: ${seen.most} draw calls, over the budget's ${budget}`);
@@ -110,7 +113,7 @@ try {
     ...window.__game!.playerState,
   }));
   const moved = Math.hypot(end.position[0] - start.position[0], end.position[2] - start.position[2]);
-  console.log(
+  log(
     `ticks ${end.tick - start.tick}, frames ${end.frames}, speed ${end.speed.toFixed(1)} m/s, gear ${end.gear}, ` +
       `moved ${moved.toFixed(1)} m, terrain ${end.tiles.full} full / ${end.tiles.loaded} tiles, ` +
       `car reflections captured ${end.probes} times, console errors ${errors.length}`,
@@ -145,7 +148,7 @@ try {
     touchButtons: document.querySelectorAll('.touch button').length,
     traffic: window.__game!.traffic?.traffic.cars.length ?? 0,
   }));
-  console.log(
+  log(
     `low tier: msaa ${low.samples}, draw calls ${low.drawCalls} (budget ${PERF_BUDGETS.low.drawCalls}), ` +
       `terrain far ${low.far}, touch buttons ${low.touchButtons}, traffic cars ${low.traffic}`,
   );
@@ -171,7 +174,7 @@ try {
     error: window.__error,
     credit: document.querySelector('#credit')?.textContent ?? '',
   }));
-  console.log(`coupe: credit "${coupeState.credit}"`);
+  log(`coupe: credit "${coupeState.credit}"`);
   if (coupeState.error) throw new Error(`the coupe failed to start: ${coupeState.error}`);
   if (!coupeState.credit.includes('Coupe Proto-7')) throw new Error("the coupe's credit is not shown");
   if (errors.length) throw new Error(`console errors:\n${errors.join('\n')}`);
