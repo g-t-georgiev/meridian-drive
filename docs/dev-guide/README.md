@@ -108,8 +108,7 @@ Options go after the address, joined with `&`, for example `?quality=low&car=cou
 | `?race=<id>`                       | Starts that course on load. Hollywood ids: `boulevard-sprint`, `boulevard-time-attack`, `hollywood-block`, `mulholland-drive`, `runyon-canyon`, `dirt-mulholland`, `hills-dirt`. Test world: `hill-sprint`. | –                                      | #35      |
 | `?course=<course JSON>`            | Adds a course given in the address and starts it. The editor's **Race here** uses it.                                                                                                                       | –                                      | #44      |
 | `?offscreen`                       | Renders into a hidden texture instead of the canvas. Only for headless tests: you see nothing.                                                                                                              | off                                    | #26, #86 |
-
-Not in the game: `?perf`. The performance overlay is only in the sandbox (see [Flags](#flags-docs-and-code-that-disagree)).
+| `?perf`                            | The performance overlay: frame, CPU and GPU pass times, draws and lights, against the tier's budget. Use it on a phone or PC to check frame times.                                                          | off                                    | #88      |
 
 ### Sandbox (`apps/sandbox`, local only)
 
@@ -257,21 +256,16 @@ Checks: `vp check`, `vp test`, `bun run typecheck`, `cargo test`. Each app's hea
 
 ## Checking the slice gate
 
-| Gate                       | How to check                                                                                                                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 60 fps on your PC          | The preview on medium and high. The game's status line, top left, shows fps. Last measured on 2026-12-18: 57–58 fps (the display's refresh) at 4.4–4.6 ms of GPU time.                           |
-| 30 fps on a phone          | The preview on your phone (low by default). The status line's fps should hold near 30, the low tier's cap.                                                                                       |
-| Handling feels right       | Drive the hero GT and the coupe on city streets, Mulholland and the dirt roads. Try the assists (1 2 3) and the telemetry (T). Tyre temperature and wear are on ([hero-car.md](../hero-car.md)). |
-| First download under 50 MB | CI checks it on every PR: the game build is 12.3 MB (4.2 MB gzipped). The Pages workflow checks the build plus the Hollywood world before it deploys.                                            |
+| Gate                       | How to check                                                                                                                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 60 fps on your PC          | The preview on medium and high with `?perf` (GPU and CPU time per pass). The status line, top left, shows fps. Last measured on 2026-12-18: 57–58 fps (the display's refresh) at 4.4–4.6 ms of GPU time. |
+| 30 fps on a phone          | The preview on your phone (low by default), with `?perf`. The fps should hold near 30, the low tier's cap.                                                                                               |
+| Handling feels right       | Drive the hero GT and the coupe on city streets, Mulholland and the dirt roads. Try the assists (1 2 3) and the telemetry (T). Tyre temperature and wear are on ([hero-car.md](../hero-car.md)).         |
+| First download under 50 MB | CI checks it on every PR: the game build is 12.3 MB (4.2 MB gzipped). The Pages workflow checks the build plus the Hollywood world before it deploys.                                                    |
 
 ## Flags: docs and code that disagree
 
-Found while writing this guide. Each will be fixed in its own small PR:
-
-1. **`?perf` in the game.** [perf-budgets.md](../perf-budgets.md) says frame times are judged on devices "with the `?perf` overlay", but only the sandbox has `?perf`. The game shows fps in its status line and has no per-pass overlay. Either the game gets `?perf`, or the doc should point to the status line.
-2. **The render README's "Not yet" list.** It still lists alpha modes and LOD, but blended glass (#76) and four car levels (#73) exist now.
-3. **Options missing from code comments.** The game's header comment in `main.ts` lists most options but not `?at`, `?pedlab` and `?peddebug` (documented in editor.md and pedestrians.md). The car viewer's lists none of `?msaa`, `?taa`, `?ao`, `?probe` and `?bloom`, and `?shot` is only in car-asset-kit.md. This guide is now the full list.
-4. **Pedestrians in races.** [pedestrians.md](../pedestrians.md) says pedestrians can join races "once the traffic model runs in the Rust core". That happened in #58, and they're still off in races.
+None known. Four mismatches found while writing this guide were fixed in #88. If you find one, fix it or list it here.
 
 ## Keeping this guide current
 

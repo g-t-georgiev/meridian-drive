@@ -8,6 +8,9 @@
  * the paint (the `paint` material, as the game recolours it), steers and spins the wheels
  * through their nodes as the game does, and shows the asset checker's report.
  *
+ * Options: `?shot=front|rear|side` opens on one of the car-showcase's cameras; `?msaa=1`, `?taa=0`,
+ * `?ao=0`, `?probe=0` and `?bloom=0` turn multisampling, TAA, ambient occlusion, the live
+ * reflection probe and bloom off, to compare.
  * `?offscreen` renders only on request through `window.__capture` (the headless smoke test).
  */
 import {

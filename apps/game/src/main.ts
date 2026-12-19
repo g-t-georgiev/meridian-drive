@@ -13,6 +13,9 @@
  *   on-screen touch controls (`?touch` shows them on any tier).
  * - `?offscreen` renders into an offscreen texture instead of the canvas (headless browsers
  *   can't present WebGPU canvases).
+ * - `?at=x,z` starts on the road nearest that point (the editor's "Drive here").
+ * - `?perf` shows the performance overlay: frame, CPU and GPU pass times, draws and lights,
+ *   against the quality tier's budget.
  *
  * Drive with W A S D or the arrow keys, Space for the handbrake, or a gamepad. T shows the
  * telemetry overlay; 1, 2, 3 step ABS, TCS and ESC through off / low / high. M mutes the
@@ -24,13 +27,15 @@
  * - `?traffic=off` leaves the roads empty; `?traffic=<number>` seeds the ambient traffic
  *   (default 1). How many cars, and how many near you are driven in the physics, come from
  *   the quality tier.
- * - `?peds=off` leaves the sidewalks empty (pedestrians are sized by the quality tier)
+ * - `?peds=off` leaves the sidewalks empty (pedestrians are sized by the quality tier);
+ *   `?pedlab` doubles them, draws their perception and stages one with P or O;
+ *   `?peddebug` draws the perception alone (docs/pedestrians.md).
  */
 import { PedDebugSystem, PedDebugView, PedLabSystem } from './traffic/ped-debug.ts';
 import { loadPhysics } from '@meridian/physics';
 import physicsGlueUrl from '@meridian/physics/pkg/physics_wasm.js?url';
 import physicsWasmUrl from '@meridian/physics/pkg/physics_wasm_bg.wasm?url';
-import { FrameRateGovernor } from '@meridian/perf';
+import { FrameRateGovernor, PerfOverlay } from '@meridian/perf';
 import { initWebGpu, Renderer, WebGpuUnavailableError } from '@meridian/render';
 import { enableKtx2 } from '@meridian/render/basis-web';
 import carSounds from '../../../content/audio/car.json' with { type: 'json' };
@@ -229,6 +234,10 @@ async function main(): Promise<void> {
   };
 
   const governor = new FrameRateGovernor(quality.budget);
+  // `?perf` shows the performance overlay against the tier's budget (GPU pass times where the
+  // browser has timestamp queries).
+  const overlay = params.has('perf') ? new PerfOverlay(document.body, quality.tier) : undefined;
+  if (overlay) renderer.enableGpuTiming();
   // A frame is skipped when it comes sooner than this after the last (the tier's fps cap).
   const minInterval = quality.fpsCap ? 1000 / quality.fpsCap - 3 : 0;
   let last = performance.now();
@@ -261,6 +270,18 @@ async function main(): Promise<void> {
       void gpu.device.queue.onSubmittedWorkDone().then(() => inFlight--);
     }
     window.__frames++;
+    if (overlay) {
+      const r = renderer;
+      overlay.update({
+        frameMs: interval,
+        cpuMs: r.stats.cpuMs,
+        gpu: r.timer?.supported ? r.timer.last : undefined,
+        drawCalls: r.stats.drawCalls,
+        instances: r.stats.instances,
+        lights: r.stats.lights,
+        resolution: [w, h],
+      });
+    }
     const t = game.terrain.stats;
     status.textContent =
       `${world.name} · ${fps.toFixed(0)} fps · ${quality.tier} quality · ${w}×${h}\n` +
