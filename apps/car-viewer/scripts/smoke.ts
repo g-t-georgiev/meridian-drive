@@ -41,9 +41,25 @@ const state = (page: Page) =>
     const v = window.__viewer!;
     return { car: v.car, lod: v.lod, errors: v.errors, warnings: v.warnings, problems: v.problems };
   });
+/**
+ * Renders a frame at w × h and returns its RGBA bytes. They cross from the page as base64: as a
+ * plain array, 1600 × 900 pixels were 5.8 million numbers in JSON, slower than the rendering.
+ */
+async function capture(page: Page, w: number, h: number): Promise<Uint8Array> {
+  const base64 = await page.evaluate(
+    async ([w, h]) => {
+      const px = await window.__capture!(w, h);
+      let s = '';
+      for (let i = 0; i < px.length; i += 0x8000) s += String.fromCharCode(...px.subarray(i, i + 0x8000));
+      return btoa(s);
+    },
+    [w, h],
+  );
+  return new Uint8Array(Buffer.from(base64, 'base64'));
+}
 /** Renders a frame and counts strongly red pixels (the car, painted red). */
 async function redPixels(page: Page, file?: string): Promise<number> {
-  const rgba = await page.evaluate(async ([w, h]) => Array.from(await window.__capture!(w, h)), [width, height]);
+  const rgba = await capture(page, width, height);
   if (file) {
     const { PNG } = await import('pngjs');
     const png = new PNG({ width, height });
@@ -62,9 +78,8 @@ async function redPixels(page: Page, file?: string): Promise<number> {
  * Renders a showcase-sized frame, writes it to test-output/<file>, and counts the samples
  * that differ from the frame's corner (the backdrop): the car and its shadow.
  */
-async function shotPixels(page: Page, file: string): Promise<number> {
-  const [w, h] = [1600, 900];
-  const rgba = await page.evaluate(async ([w, h]) => Array.from(await window.__capture!(w, h)), [w, h]);
+async function shotPixels(page: Page, file: string, [w, h]: [number, number]): Promise<number> {
+  const rgba = await capture(page, w, h);
   const { PNG } = await import('pngjs');
   const png = new PNG({ width: w, height: h });
   png.data.set(rgba);
@@ -155,17 +170,21 @@ try {
   if ((await redPixels(page, 'car-viewer-coupe.png')) < 3000) fail('the Coupe Proto-7 is not visible');
 
   // The coupe from the car-showcase's three cameras, in its own paint, in the showcase's grey
-  // studio and in ours, 1600 × 900 like the showcase's renders (scripts/compare.ts puts them side
-  // by side). They must show the car: enough pixels off the backdrop's grey.
+  // studio and in ours. The grey studio is 1600 × 900 like the showcase's renders
+  // (scripts/compare.ts puts them side by side); ours, which nothing compares, is half that each
+  // way, to save the software GPU in CI. They must show the car: enough samples off the
+  // backdrop's grey (20,000 at full size, scaled with the area).
   await page.click('#paint-reset');
   for (const env of ['showcase', 'studio'] as const) {
     await page.click(`#env button[data-value="${env}"]`);
+    const size: [number, number] = env === 'showcase' ? [1600, 900] : [800, 450];
+    const least = (20_000 * size[0] * size[1]) / (1600 * 900);
     for (const shot of ['front', 'rear', 'side'] as const) {
       await page.evaluate((s) => window.__viewer!.shot(s), shot);
       const file = `coupe-${env}-${shot}.png`;
-      const car = await shotPixels(page, file);
+      const car = await shotPixels(page, file, size);
       console.log(`${file}: ${car} car samples`);
-      if (car < 20_000) fail(`the coupe is not in the ${env} ${shot} shot`);
+      if (car < least) fail(`the coupe is not in the ${env} ${shot} shot`);
     }
   }
   await page.evaluate(() => window.__viewer!.shot());
