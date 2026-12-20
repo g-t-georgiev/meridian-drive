@@ -4,6 +4,8 @@ Part of the project handover; project-wide files are one level up in [PROJECT_HA
 
 Cross-repo decisions (Unreal chosen, Rust car model via C ABI, shared formats) are in [GLOBAL_DECISIONS.md](../../GLOBAL_DECISIONS.md) (D9, D16, D17).
 
+## Decisions
+
 | Decision                                                                                                                                                                 | Why                                       | Alternatives rejected  | When             | Session                           | Still valid                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- | ---------------------- | ---------------- | --------------------------------- | ----------------------------------------------- |
 | NFS focus (arcade handling, pursuits, night look) with GT-style car presentation; Windows only for now; first map from Midtown/LA data; Meshy for placeholder art        | Georgi's answers to the game target draft | Browser build          | Dec 13 17:37 UTC | Plan AAA direction for Metro Rush | Yes [memory: aaa-direction-2026-12.md]          |

@@ -15,7 +15,7 @@ Roles as set in the agent-handoff project group on Georgi's PC (core, unreal, re
 ## Reading order
 
 1. [MASTER_CONTEXT.md](MASTER_CONTEXT.md): what the project is, goals, constraints, tech stack.
-2. [NEXT_ACTIONS.md](NEXT_ACTIONS.md) and [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md): what happens now and what waits on Georgi.
+2. [CURRENT_STATE.md](CURRENT_STATE.md), [NEXT_ACTIONS.md](NEXT_ACTIONS.md) and [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md): what happens now and what waits on Georgi.
 3. [REPOS/meridian-drive/](REPOS/meridian-drive/REPO_CONTEXT.md): REPO_CONTEXT, CURRENT_STATE, NEXT_ACTIONS, then ARCHITECTURE, INSTRUCTIONS, DECISIONS, MEMORY, GIT_STATE.
 4. [PROJECT_INSTRUCTIONS.md](PROJECT_INSTRUCTIONS.md) and [GLOBAL_DECISIONS.md](GLOBAL_DECISIONS.md): rules and decisions for every repo.
 5. [CROSS_THREAD_DEPENDENCIES.md](CROSS_THREAD_DEPENDENCIES.md): cross-repo contracts (C ABI, coordinates, car format, Unreal export).

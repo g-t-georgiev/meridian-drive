@@ -9,9 +9,9 @@ How this handover was made, what it rests on, and what a new agent should know b
 
 ## Files
 
-- `PROJECT_HANDOVER/` (project-wide): START_HERE, MASTER_CONTEXT, PROJECT_INSTRUCTIONS, PROJECT_MEMORY, GLOBAL_DECISIONS (cross-repo decisions only), THREAD_REGISTRY (grouped by repo, with "Repos written" and "Repos read"), THREAD_HANDOVERS (index), MASTER_ROADMAP, CROSS_THREAD_DEPENDENCIES (incl. cross-repo contracts), OPEN_QUESTIONS, NEXT_ACTIONS (short, links to each repo), REFERENCES (everything only read).
+- `PROJECT_HANDOVER/` (project-wide): START_HERE, MASTER_CONTEXT, PROJECT_INSTRUCTIONS, PROJECT_MEMORY, GLOBAL_DECISIONS (cross-repo decisions only), THREAD_REGISTRY (grouped by repo, with "Repos written" and "Repos read"), THREAD_HANDOVERS (index), CURRENT_STATE (project-wide summary), MASTER_ROADMAP, CROSS_THREAD_DEPENDENCIES (incl. cross-repo contracts), OPEN_QUESTIONS, NEXT_ACTIONS (short, links to each repo), REFERENCES ("History only (deprecated)" and "Read only"). START_HERE and THREAD_HANDOVERS are extra index files, not required by the prompt.
 - `PROJECT_HANDOVER/REPOS/<repo>/` for meridian-drive (core), metro-rush-ue (unreal) and metro-rush-99 (deprecated): REPO_CONTEXT, INSTRUCTIONS, MEMORY, ARCHITECTURE, DECISIONS (local to the repo), CURRENT_STATE, GIT_STATE, NEXT_ACTIONS.
-- Restructure (Georgi, 2026-12-20 02:32 UTC): the first version (commit f587166) had project-wide PROJECT_ARCHITECTURE, CURRENT_STATE and GIT_STATE files; their content moved into the per-repo files, and decisions D1-D33 were split between GLOBAL_DECISIONS and each repo's DECISIONS (numbers kept). No facts were added in the restructure.
+- Restructure (Georgi, 2026-12-20 02:32 UTC, then his final handover prompt at 02:38 UTC): the first version (commit f587166) had project-wide PROJECT_ARCHITECTURE, CURRENT_STATE and GIT_STATE files; their detail moved into the per-repo files, a short project-wide CURRENT_STATE was kept, and decisions D1-D33 were split between GLOBAL_DECISIONS and each repo's DECISIONS (numbers kept). The only new fact is Georgi's statement that metro-rush-99 is deprecated, which answered an open question.
 - `THREAD_HANDOVER/`: one file for each of the 10 project threads other than this one.
 - This file.
 

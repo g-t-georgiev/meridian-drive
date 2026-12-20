@@ -4,6 +4,8 @@ Part of the project handover; project-wide files are one level up in [PROJECT_HA
 
 Decisions local to Meridian Drive. Cross-repo decisions (branch model, Unreal sharing the Rust car model, shared formats) are in [GLOBAL_DECISIONS.md](../../GLOBAL_DECISIONS.md). Numbers match the original combined list.
 
+## Decisions
+
 | #   | Decision                                                                                                                                                                          | Why                                      | Alternatives rejected                       | When             | Session                                   | Still valid                                                        |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------- | ---------------- | ----------------------------------------- | ------------------------------------------------------------------ |
 | D11 | Name "Meridian Drive"; repo `meridian-drive`                                                                                                                                      | New identity, not Metro Rush             | Open Line, Gridline, Terra Velo, Longroad   | Dec 14 10:42 UTC | Plan web-native racer                     | Yes [memory: web-racer-2026-12.md]                                 |

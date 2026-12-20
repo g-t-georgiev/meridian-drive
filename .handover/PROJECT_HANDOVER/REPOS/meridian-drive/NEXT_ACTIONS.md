@@ -2,6 +2,8 @@
 
 Part of the project handover; project-wide files are one level up in [PROJECT_HANDOVER](../../START_HERE.md). Sources in brackets.
 
+## Short term
+
 1. Georgi reviews and merges the handover PR #91 (`docs/project-handover` → `dev`) [this thread].
 2. Georgi play-tests <https://g-t-georgiev.github.io/meridian-drive/?perf> on PC and phone (`&quality=low|medium|high`, `&car=coupe`, a race) against the Expected lines in `docs/dev-guide/` [meridian-drive `docs/dev-guide/README.md`].
 3. Fix findings as `fix/<short-desc>` PRs into `dev`, each updating `docs/dev-guide/`, merged when green [meridian-drive `README.md`].
@@ -11,4 +13,6 @@ Part of the project handover; project-wide files are one level up in [PROJECT_HA
 7. When the Unreal glue starts: tag `vehicle-ffi` at the current ABI (1.3) for metro-rush-ue [memory: aaa-direction-2026-12.md].
 8. Tidy-up on Georgi's OK: delete or merge `docs/perf-backlog`.
 
-Longer term: continuous world beyond Hollywood, other terrains and track racing, OpenDRIVE import, `apps/server` and multiplayer, sound editor app, livery editor, WebGL2 fallback decision, Electron/Capacitor, Georgi's own Blender cars, CC0 then recorded voices, police AI in layers [meridian-drive `README.md`; memory: web-racer-2026-12.md, MEMORY.md].
+## Long term
+
+continuous world beyond Hollywood, other terrains and track racing, OpenDRIVE import, `apps/server` and multiplayer, sound editor app, livery editor, WebGL2 fallback decision, Electron/Capacitor, Georgi's own Blender cars, CC0 then recorded voices, police AI in layers [meridian-drive `README.md`; memory: web-racer-2026-12.md, MEMORY.md].

@@ -20,4 +20,4 @@ Nothing. No open PRs; last activity Dec 10 (HUD display case, unanswered) [GitHu
 
 ## Releases
 
-No GitHub releases or tags. Last release PR #77 (Dec 6), `main` = 75414a0; `dev` 6 commits ahead. Waiting on Georgi: whether the repo is still developed at all, then the host choice [GitHub; memory: server-hosting.md].
+No GitHub releases or tags. Last release PR #77 (Dec 6), `main` = 75414a0; `dev` 6 commits ahead. Nothing waiting: Georgi declared the repo deprecated [Georgi, this thread, 2026-12-20 02:32 UTC]; the host choice only matters if he revives it [GitHub; memory: server-hosting.md].

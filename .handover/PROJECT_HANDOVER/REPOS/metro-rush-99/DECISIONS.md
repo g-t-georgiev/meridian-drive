@@ -4,6 +4,8 @@ Part of the project handover; project-wide files are one level up in [PROJECT_HA
 
 Decisions local to Metro Rush 99. Numbers match the original combined list; cross-repo ones are in [GLOBAL_DECISIONS.md](../../GLOBAL_DECISIONS.md).
 
+## Decisions
+
 | #   | Decision                                                                                                                                   | Why                                                  | Alternatives rejected             | When         | Session                                                       | Still valid                                                             |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | --------------------------------- | ------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | D4  | Metro Rush 99: UI talks to the game only via hooks on the game event bus; game loop out of React                                           | Decouple rendering from game logic (Pac-Man pattern) | Game loop in `useEffect`          | Dec 1        | Close drawbridge gap, add honking, expand cars (audit thread) | Yes for that repo [memory: code-audit-2026-12.md]                       |
