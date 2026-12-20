@@ -1,5 +1,7 @@
 # Thread handover: Build data-driven content and level builder
 
+Repos: metro-rush-99 (worked)
+
 Thread: "Build data-driven content and level builder" (cloud, Dec 1-6 2026, 162 messages, resolved Dec 6 08:26 UTC). Repository: metro-rush-99. Summarised from project memory, the project chat and the PR history; the thread itself was not opened [see MIGRATION_NOTES.md].
 
 ## 1. Objective
@@ -21,6 +23,8 @@ Georgi accepted all 8 roadmap recommendations (zod, in-game 2D editor, levels in
 `packages/content`, `content/` (catalog, levels, themes, sounds, schema), `src/editor/*` (plan, tools, forms, 3D preview, OSM import), `src/sim/Simulation.ts` (later `packages/sim`), `apps/server/src/race/*`, `authority/*`, `leaderboard/*`, `packages/shared/src/{netsim,simCodec,race,ghost}.ts`, `scripts/devMultiplayer.ts`, `scripts/mp/*`, `Dockerfile`, `apps/server/src/config.ts`, `src/game/{roadNetwork,roadDecks,areas}.ts`, `content/levels/midtown` (real LA), `content/levels/midtown-classic` [memory: engine-roadmap-2026-12.md, midtown-la-rebuild.md; metro-rush-99 `AGENTS.md`].
 
 ## 5. Git branch and commits
+
+### metro-rush-99
 
 `claude/project-thread-tiinsk` for #28-#48 (reused), then `feat/leaderboards-ghosts` #49, `feat/deploy-server` #50, `fix/mp-args` #51, `fix/mirror-bridge` #52, `feat/ai-vehicle-physics` #53, `fix/bot-driving` #54, `feat/road-paths` #55, `feat/curved-roads` #56, `feat/turned-buildings` #57, `feat/water-shapes` #58, `feat/editor-road-tools` #59, `feat/osm-import` #60, `feat/midtown-la` #61, `fix/time-trial-layout` #62. Machine-session branches `claude/project-thread-vttjjh` and `claude/project-thread-fqos80` (temporary OSM extract push) [GitHub PR list; local clone].
 
@@ -50,4 +54,4 @@ Agreed file ownership with "Fix police cars stuck in buildings" on Dec 4 [thread
 
 ## 12. What the coordinator must know
 
-Bump a level's `revision` whenever a layout is rebuilt (time-trial records are keyed by it). Keep the ODbL `attribution` on any OSM-built level. The local clone still holds branches `claude/project-thread-fqos80` and `claude/project-thread-vttjjh` [memory: midtown-la-rebuild.md; GIT_STATE.md].
+Bump a level's `revision` whenever a layout is rebuilt (time-trial records are keyed by it). Keep the ODbL `attribution` on any OSM-built level. The local clone still holds branches `claude/project-thread-fqos80` and `claude/project-thread-vttjjh` [memory: midtown-la-rebuild.md; REPOS/metro-rush-99/GIT_STATE.md].

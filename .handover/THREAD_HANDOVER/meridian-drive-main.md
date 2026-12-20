@@ -1,5 +1,7 @@
 # Thread handover: Plan web-native open-world racing game (Meridian Drive)
 
+Repos: meridian-drive (worked), metro-rush-ue (reference)
+
 Thread: "Plan web-native open-world racing game" (cloud, Dec 13-19 2026, 362 messages, open, waiting on Georgi). Repository: meridian-drive (core). Its builds and syncs ran through a machine session on Georgi's PC (`claude-code:118b460f-…`, 4,496 messages, and four earlier ones). The latest 15 messages were read; the rest comes from project memory (`web-racer-2026-12.md`, `meridian-dec16.md`, `meridian-dec18.md`, `MEMORY.md`), the repo and the PR history [see MIGRATION_NOTES.md].
 
 ## 1. Objective
@@ -15,7 +17,7 @@ Alongside the Unreal track, build a cross-platform (browser, desktop, mobile PWA
 
 ## 3. Reasoning and decisions
 
-See [GLOBAL_DECISIONS.md](../PROJECT_HANDOVER/GLOBAL_DECISIONS.md) D10-D32: custom renderer (WebGPU-only until the slice), LA first, name Meridian Drive, Bun + Vite+, own Rust vehicle crate shared with Unreal via C ABI, hybrid editor with splines (3D only), earthworks rule, separate tool apps, data-driven audio, traffic and pedestrian rules, layered AI, world data release rule, car quality and budgets, Coupe Proto-7 hero car, livery rule, CI rules, dev guide. Georgi authorised the thread to merge its own feature PRs when green (squash); releases need his word [memory: web-racer-2026-12.md].
+See [GLOBAL_DECISIONS.md](../PROJECT_HANDOVER/GLOBAL_DECISIONS.md) (D10, D16, D17, D30) and [REPOS/meridian-drive/DECISIONS.md](../PROJECT_HANDOVER/REPOS/meridian-drive/DECISIONS.md) (D11-D32): custom renderer (WebGPU-only until the slice), LA first, name Meridian Drive, Bun + Vite+, own Rust vehicle crate shared with Unreal via C ABI, hybrid editor with splines (3D only), earthworks rule, separate tool apps, data-driven audio, traffic and pedestrian rules, layered AI, world data release rule, car quality and budgets, Coupe Proto-7 hero car, livery rule, CI rules, dev guide. Georgi authorised the thread to merge its own feature PRs when green (squash); releases need his word [memory: web-racer-2026-12.md].
 
 ## 4. Files created, modified or deleted
 
@@ -23,7 +25,13 @@ The whole repository: `packages/*`, `crates/*`, `apps/{game,editor,car-viewer,sa
 
 ## 5. Git branch and commits
 
-One `type/short-desc` branch per PR, PRs #1-#90 (all merged except #85, closed; its branch `docs/perf-backlog` 2b47968 remains). Releases: #17, #24 (to `main`), v0.1.0 (#41, merge 6830edf), v0.2.0 (#49, d1a8812), v0.3.0 (#66, 6cf3ce5). Tags `vehicle-ffi-v1.0.0` (12a83a5), `world-hollywood-v1..v3`. `dev` = f582cb4 [GitHub; memory].
+### meridian-drive
+
+One `type/short-desc` branch per PR, PRs #1-#90 (all merged except #85, closed; its branch `docs/perf-backlog` 2b47968 remains). Releases: #17, #24 (to `main`), v0.1.0 (#41, merge 6830edf), v0.2.0 (#49, d1a8812), v0.3.0 (#66, 6cf3ce5). Tags `vehicle-ffi-v1.0.0` (12a83a5), `world-hollywood-v1..v3`. `dev` = f582cb4. Machine-session branch `build/bun-vite-plus` became PR #6 [GitHub; memory].
+
+### metro-rush-ue
+
+None; its `sync-dev.yml` was copied as a template [memory: web-racer-2026-12.md].
 
 ## 6. Implemented and verified
 

@@ -1,5 +1,7 @@
 # Thread handover: Set up branching, CI and branch preview page
 
+Repos: metro-rush-99 (worked)
+
 Thread: "Set up branching, CI and branch preview page" (cloud, Dec 1 2026, resolved). Repository: metro-rush-99. Read in full for this handover [thread messages 2026-12-01 14:11-15:12 UTC].
 
 ## 1. Objective
@@ -24,6 +26,8 @@ Create `dev` from `main` with feature branches off `dev`; add a CI workflow and 
 - Game icon/favicon and offline preview flag (PR #3; exact paths not re-read). [thread; PRs #1, #3]
 
 ## 5. Git branch and commits
+
+### metro-rush-99
 
 Branch `claude/project-thread-068anl`; PR #1 (ci: add CI and per-branch GitHub Pages previews) and PR #3 (ci: keep branch previews offline and add a favicon) into `dev`; #2 and #4 were the `dev`→`main` releases [GitHub PR list].
 

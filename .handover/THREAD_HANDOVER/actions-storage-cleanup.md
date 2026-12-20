@@ -1,5 +1,7 @@
 # Thread handover: Cut GitHub Actions storage usage
 
+Repos: meridian-drive (worked), metro-rush-99 (reference), metro-rush-ue (reference)
+
 Thread: "Cut GitHub Actions storage usage" (cloud, Dec 17 2026, 4 messages plus status cards, resolved). Repositories: all three (cleanup in meridian-drive). Read in full [thread messages 2026-12-17 18:51-19:01 UTC].
 
 ## 1. Objective
@@ -20,7 +22,17 @@ meridian-drive `.github/workflows/ci.yml`: `retention-days: 2` on the smoke-test
 
 ## 5. Git branch and commits
 
-`ci/artifact-retention`, meridian-drive PR #67, merged Dec 17 19:01 UTC [GitHub PR list].
+### meridian-drive
+
+`ci/artifact-retention`, PR #67, merged Dec 17 19:01 UTC; 117 old artifacts deleted through the API [GitHub PR list; thread].
+
+### metro-rush-99
+
+None (only checked for artifacts: none found).
+
+### metro-rush-ue
+
+None (only checked for artifacts: none found).
 
 ## 6. Implemented and verified
 

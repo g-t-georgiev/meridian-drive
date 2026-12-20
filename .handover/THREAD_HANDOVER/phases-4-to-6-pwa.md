@@ -1,5 +1,7 @@
 # Thread handover: phases 4 to 6 and the PWA
 
+Repos: metro-rush-99 (worked)
+
 Thread title: "Make the game an installable offline PWA" (cloud, Dec 6 2026, 105 messages, resolved Dec 6 22:33 UTC). It started from Georgi's "Yes, start and do the small extras as well" and covered roadmap phases 4, 5 and 6 and the release. Repository: metro-rush-99. Summarised from project memory, the project chat and the PR history; the thread itself was not opened [see MIGRATION_NOTES.md].
 
 ## 1. Objective
@@ -22,6 +24,8 @@ Phase 4 in one PR (#63) at Georgi's request; sim move to `packages/sim` in two P
 `src/engine/{shadowMap,sky,postProcess,sceneShader,environment,lights,music}.ts`, `vehicleMesh.ts`, `AGENTS.md`; `packages/sim/**` (39 files moved); `content/catalog/vehicles/*` (16 cars), `stuntScore.ts`, tail target system, pedestrian prefabs and crowds, `content/levels/chicago`, `scripts/levels/chicagoDesign.ts`; `public/manifest.webmanifest`, `public/icons`, `src/pwa/*`, `scripts/pwaServiceWorker.ts`, `RunOutbox.ts`, `content/packs/old-midtown`, `apps/server/src/content/levelPacks.ts` [memory files above; metro-rush-99 `AGENTS.md`].
 
 ## 5. Git branch and commits
+
+### metro-rush-99
 
 `feat/graphics-sound` #63, `chore/smaller-server-image` #64, `feat/roads-past-edge` #65, `refactor/sim-visual-split` #66, `refactor/packages-sim` #67, `feat/car-classes` #68, `feat/mission-kinds` #69, `feat/pedestrian-variety` #70, `feat/chicago-city` #71, `feat/rooms-per-city` #72, `feat/pwa-install` #73, `feat/offline-sw` #74, `feat/offline-sync` #75, `feat/level-packs` #76, release #77 (`main` = 75414a0, Dec 6 22:31 UTC) [GitHub PR list].
 

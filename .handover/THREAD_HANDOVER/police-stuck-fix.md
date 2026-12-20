@@ -1,5 +1,7 @@
 # Thread handover: Fix police cars stuck in buildings
 
+Repos: metro-rush-99 (worked)
+
 Thread: "Fix police cars stuck in buildings" (cloud, Dec 4 2026, 11 messages, resolved Dec 5). Repository: metro-rush-99. Read almost in full [thread messages 2026-12-04 17:02-17:27 UTC].
 
 ## 1. Objective
@@ -19,6 +21,8 @@ Cops follow roads when a building blocks line of sight (close ramming unchanged)
 `src/ecs/aiSystems.ts` (PolicePursuitSystem), `src/ecs/components.ts` (PoliceBrainComponent, KinematicBodyComponent), `src/ecs/agentSystems.ts` (AgentLocomotionSystem, edge clamp in AgentStaticCollisionSystem), `src/game/roadRoute.ts`, a new test [thread messages to the other thread, 17:04-17:08 UTC].
 
 ## 5. Git branch and commits
+
+### metro-rush-99
 
 Branch `claude/project-thread-dm0760`; PR #45 "fix(ai): stop police cars getting stuck against buildings", merged Dec 4 17:15 UTC [GitHub PR list].
 

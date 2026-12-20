@@ -1,5 +1,7 @@
 # Thread handover: Polish HUD dials, garage and city look
 
+Repos: metro-rush-99 (reference)
+
 Thread: "Polish HUD dials, garage and city look" (cloud, Dec 10 2026, 3 messages plus status cards, resolved Dec 13 by the coordinator). Repository: metro-rush-99. Read in full [thread messages 2026-12-10 19:06-19:15 UTC].
 
 ## 1. Objective
@@ -20,7 +22,9 @@ None in the repo. Display case artifact "Metro Rush 99 polish picks": `https://c
 
 ## 5. Git branch and commits
 
-None.
+### metro-rush-99
+
+None: no branch, commit or PR; code only read [thread].
 
 ## 6. Implemented and verified
 

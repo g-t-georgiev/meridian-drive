@@ -1,5 +1,7 @@
 # Thread handover: Plan AAA direction for Metro Rush (Unreal track)
 
+Repos: metro-rush-ue (worked), metro-rush-99 (reference), meridian-drive (reference)
+
 Thread: "Plan AAA direction for Metro Rush" (cloud, Dec 13-17 2026, 89 messages, open/idle). Repository: metro-rush-ue (started from metro-rush-99). The latest 10 messages were read; the rest comes from project memory (`aaa-direction-2026-12.md`) and the PR history [see MIGRATION_NOTES.md].
 
 ## 1. Objective
@@ -24,7 +26,17 @@ metro-rush-ue: `README.md`, `.gitignore`, `.gitattributes` (LFS), `LICENSE` (MIT
 
 ## 5. Git branch and commits
 
+### metro-rush-ue
+
 Initial commit c0bf0da on `main` and `dev`; PRs #1 `chore/mit-license`, #2 `ci/sync-dev-after-release`, #3 `ci/sync-dev-deploy-key`, #4 `feat/vehicle-core` (merged Dec 16, `dev` 995bb23) [GitHub PR list].
+
+### metro-rush-99
+
+None; its `main` 75414a0 was read through the AI Studio ZIP [memory: aaa-direction-2026-12.md].
+
+### meridian-drive
+
+None by this thread; the plugin pins tag `vehicle-ffi-v1.0.0` (12a83a5). The C ABI itself was built by the Meridian thread (#16) with this thread's requirements [memory].
 
 ## 6. Implemented and verified
 

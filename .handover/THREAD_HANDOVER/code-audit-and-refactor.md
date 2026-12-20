@@ -1,5 +1,7 @@
 # Thread handover: code audit, ECS refactor and leftovers
 
+Repos: metro-rush-99 (worked)
+
 Thread title: "Close drawbridge gap, add honking, expand cars" (cloud, Dec 1 2026, 89 messages, resolved). It started from Georgi's "Continue" on the codebase analysis and refactor; the title reflects its last task. Repository: metro-rush-99. Summarised from project memory, the project chat and the PR history; the thread itself was not opened [see MIGRATION_NOTES.md].
 
 ## 1. Objective
@@ -22,7 +24,11 @@ Highlights: `GameHost` (loop outside React), `src/hooks/*`, ECS resources/events
 
 ## 5. Git branch and commits
 
+### metro-rush-99
+
 Branch `claude/project-thread-0634ho` (reused per PR). PRs #5-#20, #22, #24-#26 into `dev`; releases #21 and #27 to `main` (Dec 1); #23 `dev`→`main` for sync-dev [GitHub PR list].
+
+Also read (no git writes): Georgi's local Pac-Man folder, see [REFERENCES.md](../PROJECT_HANDOVER/REFERENCES.md).
 
 ## 6. Implemented and verified
 

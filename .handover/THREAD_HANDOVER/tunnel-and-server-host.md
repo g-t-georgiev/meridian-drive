@@ -1,5 +1,7 @@
 # Thread handover: Set up tunnel and free server host
 
+Repos: metro-rush-99 (worked)
+
 Thread: "Set up tunnel and free server host" (cloud, Dec 7 2026, 16 messages, resolved Dec 13 by the coordinator). Repository: metro-rush-99. Read almost in full [thread messages 2026-12-07 16:43-18:29 UTC].
 
 ## 1. Objective
@@ -22,6 +24,8 @@ A Cloudflare Tunnel for play-tests with friends from Georgi's PC, then a free cl
 `scripts/tunnel.ts`, `scripts/tunnel/args.ts`, `docs/play-test-tunnel.md`, `apps/server/src/config.ts` (HOST, ICE), `apps/server/src/iceServers.ts`, `createAppServer.ts`, `src/network/RealtimeClient.ts`, `sessionParams.ts`, `NetPreference` [metro-rush-99 `AGENTS.md`; thread].
 
 ## 5. Git branch and commits
+
+### metro-rush-99
 
 `feat/cloudflare-tunnel` PR #78 (merged 18:25 UTC), `feat/webrtc-opt-in` PR #79 (merged 18:28 UTC, `dev` 8134803). Not released to `main` [GitHub PR list].
 
