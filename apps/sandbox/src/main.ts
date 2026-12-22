@@ -46,6 +46,11 @@ declare global {
     __error?: string;
     /** Renders one frame offscreen and returns its RGBA pixels (smoke tests). */
     __capture?: (width: number, height: number) => Promise<Uint8Array>;
+    /**
+     * Pure black pixels in frames with every effect on (TAA, AO, bloom), smoke tests: in a
+     * frame with a material that is NaN, and in the frame after it.
+     */
+    __blackPixels?: (width: number, height: number) => Promise<{ broken: number; after: number }>;
     /** GPU vs CPU-reference visible instance counts per culled view (camera, cascades). */
     __cullStats?: () => Promise<{ total: number; gpu: number[]; cpu: number[] }>;
   }
@@ -343,6 +348,79 @@ async function main(): Promise<void> {
   if (params.has('offscreen')) window.__frames = 1;
   else requestAnimationFrame(frame);
 
+  /** An offscreen target's RGBA pixels. */
+  const readPixels = async (texture: GPUTexture, width: number, height: number): Promise<Uint8Array> => {
+    const device = gpu.device;
+    const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
+    const buffer = device.createBuffer({
+      size: bytesPerRow * height,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    const encoder = device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    const src = new Uint8Array(buffer.getMappedRange());
+    const out = new Uint8Array(width * height * 4);
+    const bgra = gpu.format === 'bgra8unorm';
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * bytesPerRow + x * 4;
+        const o = (y * width + x) * 4;
+        out[o] = src[i + (bgra ? 2 : 0)];
+        out[o + 1] = src[i + 1];
+        out[o + 2] = src[i + (bgra ? 0 : 2)];
+        out[o + 3] = 255;
+      }
+    }
+    buffer.unmap();
+    buffer.destroy();
+    return out;
+  };
+
+  window.__blackPixels = async (width, height) => {
+    const target = gpu.device.createTexture({
+      size: [width, height],
+      format: gpu.format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
+    const r = new Renderer(gpu.device, gpu.format, { sampleCount, taa: true, ao: true, bloom: true });
+    configure(r);
+    r.environment = renderer.environment;
+    const model = await r.createModel(car);
+    const broken = new Map(car.materials.map((m) => [m, m]));
+    const lamp = car.materials.find((m) => m.name === 'light_tail') ?? car.materials[0];
+    broken.set(lamp, { ...lamp, emissive: [NaN, NaN, NaN] });
+    worldMatrices(car, sceneRoot(), carItem.matrices);
+    const groundModel = await r.createModel(ground);
+    // From behind, where the tail lamps show.
+    const orbit = new OrbitCamera();
+    orbit.target = at([0, 0, 0]);
+    orbit.distance = 5;
+    orbit.yaw = Math.PI;
+    orbit.pitch = 0.2;
+    orbit.update(width / height);
+    // One item for the car all along, so its history carries over from frame to frame.
+    const item: DrawItem = { model, matrices: carItem.matrices, inProbes: false };
+    const black = async () => {
+      r.render(target, orbit, [{ model: groundModel, matrices: groundItem.matrices }, item]);
+      const px = await readPixels(target, width, height);
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] === 0) n++;
+      return n;
+    };
+    await black();
+    item.materials = broken;
+    const during = await black();
+    item.materials = undefined;
+    const after = await black();
+    model.destroy();
+    groundModel.destroy();
+    r.destroy();
+    target.destroy();
+    return { broken: during, after };
+  };
+
   window.__capture = async (width, height) => {
     const device = gpu.device;
     const target = device.createTexture({
@@ -361,29 +439,7 @@ async function main(): Promise<void> {
     configure(capture);
     capture.lights = sceneLights();
     capture.render(target, camera, [...items, ...lampItems]);
-    const bytesPerRow = Math.ceil((width * 4) / 256) * 256;
-    const buffer = device.createBuffer({
-      size: bytesPerRow * height,
-      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-    });
-    const encoder = device.createCommandEncoder();
-    encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow }, [width, height]);
-    device.queue.submit([encoder.finish()]);
-    await buffer.mapAsync(GPUMapMode.READ);
-    const src = new Uint8Array(buffer.getMappedRange());
-    const out = new Uint8Array(width * height * 4);
-    const bgra = gpu.format === 'bgra8unorm';
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const i = y * bytesPerRow + x * 4;
-        const o = (y * width + x) * 4;
-        out[o] = src[i + (bgra ? 2 : 0)];
-        out[o + 1] = src[i + 1];
-        out[o + 2] = src[i + (bgra ? 0 : 2)];
-        out[o + 3] = 255;
-      }
-    }
-    buffer.unmap();
+    const out = await readPixels(target, width, height);
     items.forEach((it) => it.model.destroy());
     capture.destroy();
     target.destroy();

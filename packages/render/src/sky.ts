@@ -92,7 +92,7 @@ fn skyGradient(d: vec3f, zenith: vec3f, horizon: vec3f, ground: vec3f, sunDir: v
   if (d.y < 0.0) { c = mix(horizon, ground, clamp(-d.y * 4.0, 0.0, 1.0)); }
   let mu = max(dot(d, sunDir), 0.0);
   let above = smoothstep(-0.05, 0.02, d.y);
-  let band = pow(1.0 - abs(d.y), 6.0);
+  let band = pow(max(1.0 - abs(d.y), 0.0), 6.0);
   return c + sunColor * above * (0.012 * pow(mu, 4.0) + 0.05 * pow(mu, 32.0) + 0.03 * band * mu * mu);
 }
 // One softbox's light along unit d.
