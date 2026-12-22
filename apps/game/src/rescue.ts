@@ -115,20 +115,29 @@ export class Trail {
 }
 
 /**
- * Without a trail (the car never was on a road): where to put back a car that fell at (x, z), on the nearest road, a little way in from
- * there and facing away from it, so that it doesn't drive straight off again.
+ * Without a trail (the car never was on a road): where to put back a car that fell at (x, z), on
+ * the nearest road, a little way in from there and facing away from it, so that it doesn't drive
+ * straight off again. Never the wrong way along a one-way road: another road is used instead.
  */
 export function rescueSpot([x, z]: readonly [number, number], roads: RescueRoads, ground: GroundHeight): Spawn {
-  const away = (s: Spawn): Spawn => {
-    const d = (s.position[0] - x) * Math.sin(s.yaw) + (s.position[2] - z) * Math.cos(s.yaw);
-    return d < 0 ? { ...s, yaw: s.yaw + Math.PI } : s;
+  const dist = (s: Spawn, [px, pz]: readonly [number, number]) => Math.hypot(s.position[0] - px, s.position[2] - pz);
+  // The nearest place on a road from which the traffic's way leads away from the drop.
+  const nearest = (from: [number, number]): Spawn => {
+    let best: Spawn | undefined;
+    for (const e of roads) {
+      if (e.tunnel) continue;
+      const s = nearestOnRoads([e], from);
+      if (best && dist(s, from) >= dist(best, from)) continue;
+      const back = (s.position[0] - x) * Math.sin(s.yaw) + (s.position[2] - z) * Math.cos(s.yaw) < 0;
+      if ((back ? e.lanesBackward : e.lanesForward) === 0) continue;
+      best = back ? { ...s, yaw: s.yaw + Math.PI } : s;
+    }
+    return best ?? nearestOnRoads(roads, from);
   };
   // Along the road from the edge, until there is ground under the whole car.
-  let { position: at, yaw } = away(nearestOnRoads(roads, [x, z]));
+  let { position: at, yaw } = nearest([x, z]);
   for (let k = 0; k < 10; k++) {
-    ({ position: at, yaw } = away(
-      nearestOnRoads(roads, [at[0] + Math.sin(yaw) * INSET, at[2] + Math.cos(yaw) * INSET]),
-    ));
+    ({ position: at, yaw } = nearest([at[0] + Math.sin(yaw) * INSET, at[2] + Math.cos(yaw) * INSET]));
     const solid = [-4, 0, 4].every((d) => !Number.isNaN(ground(at[0] + Math.sin(yaw) * d, at[2] + Math.cos(yaw) * d)));
     if (solid) break;
   }
