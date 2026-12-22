@@ -20,9 +20,11 @@ import {
   Pose,
   RaceHudService,
   RaceService,
+  RescueService,
   SceneService,
 } from '../components.ts';
 import type { InputSource } from '../input.ts';
+import { hasFallen } from '../rescue.ts';
 import { ghostPose } from './ghost.ts';
 import { markerPlace } from './race-scene.ts';
 import { raceReadout } from './race-hud.ts';
@@ -65,7 +67,7 @@ export class RaceSystem extends System {
     this.query = world.query([Pose, PlayerControlled]);
   }
 
-  update({ world, services }: SystemContext): void {
+  update({ world, services, dt }: SystemContext): void {
     if (!services.has(RaceService) || this.query.size === 0) return;
     const director = services.get(RaceService);
     const run = director.run;
@@ -74,7 +76,14 @@ export class RaceSystem extends System {
     const p = world.store(Pose);
     [this.from[0], this.from[1], this.to[0], this.to[1]] = [p.px[i], p.pz[i], p.x[i], p.z[i]];
     this.pose.set([p.x[i], p.y[i], p.z[i], p.qx[i], p.qy[i], p.qz[i], p.qw[i]]);
-    director.onEvents(run.afterStep(this.from, this.to, this.pose));
+    const physics = services.get(PhysicsService);
+    const fallen = hasFallen(
+      [p.x[i], p.y[i], p.z[i]],
+      (p.py[i] - p.y[i]) / dt,
+      services.get(RescueService).roads,
+      (x, z) => physics.ground_height(x, z),
+    );
+    director.onEvents(run.afterStep(this.from, this.to, this.pose, fallen));
   }
 }
 

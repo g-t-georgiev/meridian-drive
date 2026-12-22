@@ -3,6 +3,7 @@
  * handles (render assets, the physics module) are object components or services.
  */
 import { defineComponent, defineObject, defineTag, token } from '@meridian/ecs';
+import type { RescueRoads } from './rescue.ts';
 import type { Physics } from '@meridian/physics';
 import type { DrawItem, GltfAsset, Model, Quat, Renderer, Vec3 } from '@meridian/render';
 import type { AudioControls } from './audio/audio-controls.ts';
@@ -159,5 +160,7 @@ export const EventsHudService = token<EventsHudSink>('eventsHud');
 export const PedestrianService = token<PedestrianDirector>('pedestrians');
 /** A race's own traffic, while its course has some (always provided; empty otherwise). */
 export const RaceTrafficService = token<{ director?: TrafficDirector }>('raceTraffic');
+/** What putting a fallen car back on a road needs (rescue.ts). */
+export const RescueService = token<{ roads: RescueRoads; placeCar(x: number, z: number, yaw: number): void }>('rescue');
 /** Absent when running without a GPU (headless simulation). */
 export const RendererService = token<Renderer>('renderer');

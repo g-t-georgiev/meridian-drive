@@ -86,6 +86,15 @@ class RamDriver extends RoadDriver {
   }
 }
 
+/** Drives straight off the end of the world, and once the race has put it back, reverses. */
+class CliffDriver extends RoadDriver {
+  override sample(): DriverInput {
+    const back = (this.game?.race?.run?.race.resets ?? 0) > 0;
+    this.input = { throttle: back ? 0 : 1, brake: back ? 1 : 0, steer: 0, handbrake: 0, shift: 0 };
+    return this.input;
+  }
+}
+
 async function newGame(
   physics: PhysicsModule,
   driver = new RoadDriver(),
@@ -174,5 +183,60 @@ describe.skipIf(!hasWasm)('race replay (WASM)', () => {
     const again = await finish(other.game);
     expect(other.game.race!.run!.race.resets).toBe(1);
     expect(again.hash).toBe(ghost.hash);
+  }, 120_000);
+
+  test('a car that falls off the map in a race goes back to its last gate, and the run still replays', async () => {
+    const physics = await loadPhysics({ wasm: readFileSync(wasmUrl) });
+    // No route, so only the fall can reset it. The start faces the end of the world, 60 m on;
+    // the finish is behind it.
+    const edge = 6 * 256;
+    const course = parseCourse({
+      ...testCourse,
+      route: undefined,
+      offRoute: undefined,
+      traffic: 'off',
+      start: { at: [0, edge - 60], yaw: 0 },
+      gates: [{ at: [0, edge - 75], heading: Math.PI, width: 20 }],
+    });
+    const { game } = await newGame(physics, new CliffDriver(), course);
+    await game.race!.start();
+    const ghost = await finish(game);
+    expect(game.race!.run!.race.resets).toBe(1);
+
+    const other = await newGame(physics, new RoadDriver(), course);
+    await other.game.race!.replay(ghost);
+    const again = await finish(other.game);
+    expect(other.game.race!.run!.race.resets).toBe(1);
+    expect(again.ticks).toBe(ghost.ticks);
+    expect(again.hash).toBe(ghost.hash);
+  }, 120_000);
+
+  test('outside a race, a car that falls off the map is put back on the road, facing in', async () => {
+    const physics = await loadPhysics({ wasm: readFileSync(wasmUrl) });
+    const { game } = await newGame(physics, new RoadDriver());
+    const edge = 6 * 256;
+    // Rolling off the end of the road at speed.
+    game.placeCar(0, edge - 30, 0);
+    for (let i = 0; i < 20; i++) {
+      game.frame(4 / 120, 16 / 9);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    let lowest = Infinity;
+    let back = false;
+    for (let i = 0; i < 900 && !back; i++) {
+      game.frame(4 / 120, 16 / 9);
+      await new Promise((r) => setTimeout(r, 0));
+      const y = game.playerState.position[1];
+      back = y > lowest + 10;
+      lowest = Math.min(lowest, y);
+    }
+    expect(back).toBe(true);
+    const [x, y, z] = game.playerState.position;
+    expect(Math.abs(x)).toBeLessThan(2);
+    expect(z).toBeLessThan(edge - 15);
+    expect(z).toBeGreaterThan(edge - 60);
+    expect(y).toBeGreaterThan(SyntheticWorld.height(0, z));
+    const pose = game.world.read(game.player, Pose);
+    expect(Math.cos(headingOf([pose.qx, pose.qy, pose.qz, pose.qw]))).toBeLessThan(-0.9);
   }, 120_000);
 });

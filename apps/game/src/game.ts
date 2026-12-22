@@ -17,6 +17,7 @@ import {
 } from '@meridian/render';
 import { carAssets, CarModels } from './car-model.ts';
 import { ChaseCamera } from './chase-camera.ts';
+import { RescueSystem } from './rescue.ts';
 import {
   AudioControlsService,
   AudioService,
@@ -36,6 +37,7 @@ import {
   RaceHudService,
   RaceService,
   RendererService,
+  RescueService,
   SceneService,
   TerrainService,
   EventsHudService,
@@ -195,7 +197,11 @@ export class Game implements RaceHost {
       .provide(TerrainService, this.terrain)
       .provide(CameraService, this.camera)
       .provide(SceneService, this.scene)
-      .provide(RaceTrafficService, this.raceTraffic);
+      .provide(RaceTrafficService, this.raceTraffic)
+      .provide(RescueService, {
+        roads: [...options.world.roads.all()],
+        placeCar: (x, z, yaw) => this.placeCar(x, z, yaw),
+      });
     if (options.renderer) this.services.provide(RendererService, options.renderer);
     if (options.hud)
       this.services
@@ -239,6 +245,7 @@ export class Game implements RaceHost {
       new CarInputSystem(),
       new PhysicsSystem(),
       new RaceSystem(),
+      new RescueSystem(),
       new EventSystem(),
       new GhostRenderSystem(),
       this.markers,

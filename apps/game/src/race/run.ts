@@ -85,11 +85,12 @@ export class RaceRun {
 
   /**
    * After the step: `from` and `to` are the chassis x, z before and after it, `pose` the
-   * chassis position and rotation now (7 numbers). Returns the race events of this tick.
+   * chassis position and rotation now (7 numbers), `fallen` whether the car has fallen off
+   * the world. Returns the race events of this tick.
    */
-  afterStep(from: readonly number[], to: readonly number[], pose: ArrayLike<number>): RaceEvent[] {
+  afterStep(from: readonly number[], to: readonly number[], pose: ArrayLike<number>, fallen = false): RaceEvent[] {
     if (!this.recording) return [];
-    const events = this.race.step(from, to);
+    const events = this.race.step(from, to, fallen);
     this.recorder.endTick(pose);
     if (this.race.phase === 'finished')
       this.ghost = this.recorder.finish({
