@@ -1,4 +1,5 @@
 export * from './buildings.ts';
+export * from './fit-tile.ts';
 export * from './lod.ts';
 export * from './mesh-builder.ts';
 export * from './overview-mesh.ts';

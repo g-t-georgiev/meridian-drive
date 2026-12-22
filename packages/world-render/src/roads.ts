@@ -27,6 +27,12 @@ const MAX_STEP = 4;
 const MAX_COLUMN = 3;
 /** Over how many metres from an elevated edge's ends its deck blends into the draped road. */
 const DECK_BLEND = 15;
+/** Over how many metres a lifted road blends back into the ground. */
+const LIFT_BLEND = 10;
+/** Roads on each other are level where their heights differ by less than this, metres. */
+const LEVEL = 1.6;
+/** A lifted road this far off the ground is a deck, with barriers and pillars, metres. */
+const LIFTED_DECK = 0.8;
 const LINE = 0.12;
 const DASH = 3;
 const GAP = 9;
@@ -67,7 +73,8 @@ export class RoadPath {
 
   /**
    * `bank` (radians, positive raises the left edge) tilts the surface across where the road is
-   * at its own heights (`deck` 1), and blends out with `deck` where it is draped.
+   * at its own heights (`deck` 1), and blends out with `deck` where it is draped. `level` has the
+   * last word on each point's height (another road's surface there).
    */
   constructor(
     points: V3[],
@@ -75,6 +82,7 @@ export class RoadPath {
     ground: (x: number, z: number) => number,
     deck: (x: number, z: number) => number = () => 0,
     bank: (x: number, z: number) => number = () => 0,
+    level: (x: number, y: number, z: number) => number = (_x, y) => y,
   ) {
     this.halfWidth = halfWidth;
     const n = Math.max(1, Math.ceil((2 * halfWidth) / MAX_COLUMN));
@@ -104,7 +112,7 @@ export class RoadPath {
         this.columns.map((lat) => {
           const [x, z] = this.offset(k, lat);
           const g = ground(x, z);
-          return g + (Math.max(c[k][1] + tilt * lat, g) - g) * w + ROAD_LIFT;
+          return level(x, g + (Math.max(c[k][1] + tilt * lat, g) - g) * w + ROAD_LIFT, z);
         }),
       );
     }
@@ -187,7 +195,8 @@ function markings(m: RoadMeshes, path: RoadPath, e: RoadEdgeInfo): void {
 /**
  * Deck edges, barriers and pillars along an elevated road; `deck(k)` says which points are
  * deck (default all; a graded road has decks only where it is high). No barrier stands at an
- * `open` point of the edge: on the roadway of a road that joins it.
+ * `open` point of the edge (on the roadway of another road), and no pillar at a point that is
+ * `inWay` (in a road under the deck).
  */
 function structure(
   m: RoadMeshes,
@@ -195,6 +204,7 @@ function structure(
   ground: (x: number, z: number) => number,
   deck: (k: number) => boolean = () => true,
   open: (p: V3) => boolean = () => false,
+  inWay: (p: V3) => boolean = () => false,
 ): void {
   const half = path.halfWidth;
   for (const side of [1, -1]) {
@@ -236,7 +246,7 @@ function structure(
     const c = path.at(k, 0);
     const bottomY = c[1] - DECK_THICKNESS;
     const g = ground(c[0], c[2]);
-    if (bottomY - g < 2) continue;
+    if (bottomY - g < 2 || inWay(c)) continue;
     box(m.concrete, [c[0], (bottomY + g) / 2 - 0.5, c[2]], [PILLAR_HALF, (bottomY - g) / 2 + 0.5, PILLAR_HALF]);
   }
 }
@@ -264,6 +274,47 @@ function deckWeight(network: RoadNetwork, e: RoadEdgeInfo, x: number, z: number)
   return t * t * (3 - 2 * t);
 }
 
+/** 1 along the lifted stretches of a road on the ground, down to 0 `LIFT_BLEND` metres past them. */
+function liftWeight(e: RoadEdgeInfo, s: number): number {
+  const past = Math.min(...e.lifted!.map(([a, b]) => Math.max(a - s, s - b, 0)));
+  return Math.max(0, 1 - past / LIFT_BLEND);
+}
+
+/**
+ * How far a road is at its own heights (1) rather than on the ground (0); undefined for one that is
+ * on the ground all along. A graded road is at its own heights throughout: the ground was shaped to it.
+ */
+function ownHeights(network: RoadNetwork, e: RoadEdgeInfo): ((x: number, z: number) => number) | undefined {
+  if (e.graded) return () => 1;
+  if (isElevated(e)) return (x, z) => deckWeight(network, e, x, z);
+  if (e.lifted) return (x, z) => liftWeight(e, network.stationAt(e.id, x, z));
+  return undefined;
+}
+
+/**
+ * Where a road runs on others (a ramp along a freeway, two carriageways that merge): the height
+ * they share at a point of its surface at height `y`, the highest of them, or undefined where it is
+ * on its own. Without it, one sheet of asphalt would end in a step on the other.
+ */
+function others(
+  network: RoadNetwork,
+  e: RoadEdgeInfo,
+  ground: (x: number, z: number) => number,
+): (x: number, y: number, z: number) => number | undefined {
+  const near = network.around(e).map((o) => ({ o, deck: ownHeights(network, o) }));
+  return (x, y, z) => {
+    let top: number | undefined;
+    for (const { o, deck } of near) {
+      if (!network.onRoadway(o, x, z)) continue;
+      const g = ground(x, z);
+      const own = network.heightAt(o.id, x, z, g);
+      const at = g + (Math.max(own, g) - g) * (deck?.(x, z) ?? 0) + ROAD_LIFT;
+      if (Math.abs(at - y) < LEVEL) top = Math.max(top ?? y, at);
+    }
+    return top;
+  };
+}
+
 /** All road geometry of a tile. `heights` is the tile's full-resolution heightfield. */
 export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayLike<number>): RoadMeshes {
   const m: RoadMeshes = {
@@ -278,11 +329,12 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
     if (!e || e.tunnel || piece.points.length < 2) continue;
     const points = piece.points.map((p): V3 => [p[0], network.heightAt(e.id, p[0], p[2], p[1]), p[2]]);
     const elevated = isElevated(e);
-    // A graded road is at its own heights all along (the ground was shaped to it).
-    const deck = e.graded ? () => 1 : elevated ? (x: number, z: number) => deckWeight(network, e, x, z) : undefined;
+    const deck = ownHeights(network, e);
     const bank = e.bank ? (x: number, z: number) => network.bankAt(e.id, x, z) : undefined;
-    const path = new RoadPath(points, roadWidth(e) / 2, ground, deck, bank);
-    const open = (p: V3) => network.onJoining(e, p[0], p[1], p[2]);
+    const level = others(network, e, ground);
+    const path = new RoadPath(points, roadWidth(e) / 2, ground, deck, bank, (x, y, z) => level(x, y, z) ?? y);
+    const open = (p: V3) => level(p[0], p[1], p[2]) !== undefined;
+    const inWay = (p: V3) => network.around(e).some((o) => network.onRoadway(o, p[0], p[2]));
     const cols = path.columns;
     for (let c = 0; c + 1 < cols.length; c++) {
       const left: V3[] = [];
@@ -305,8 +357,16 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
           network.stationAt(e.id, c[0], c[2]),
         );
       };
-      structure(m, path, ground, isDeck, open);
-    } else if (elevated && !e.graded) structure(m, path, ground, undefined, open);
+      structure(m, path, ground, isDeck, open, inWay);
+    } else if (elevated && !e.graded) structure(m, path, ground, undefined, open, inWay);
+    else if (e.lifted) {
+      // A deck where it is well off the ground.
+      const isDeck = (k: number) => {
+        const c = path.at(k, 0);
+        return c[1] - ground(c[0], c[2]) > LIFTED_DECK;
+      };
+      structure(m, path, ground, isDeck, open, inWay);
+    }
   }
   return m;
 }
