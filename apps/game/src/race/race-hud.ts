@@ -172,6 +172,8 @@ export class RaceHudView implements RaceHudSink {
     this.wrong.textContent = 'WRONG WAY';
     this.lights = div('lights', this.root);
     this.result = div('result', this.root);
+    // Nothing shows until the first readout (the page is up well before the game has loaded).
+    this.root.style.display = this.idle.style.display = 'none';
   }
 
   show(r: RaceReadout): void {

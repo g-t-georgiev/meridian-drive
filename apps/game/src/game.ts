@@ -17,7 +17,7 @@ import {
 } from '@meridian/render';
 import { carAssets, CarModels } from './car-model.ts';
 import { ChaseCamera } from './chase-camera.ts';
-import { RescueSystem } from './rescue.ts';
+import { RescueSystem, SPOT_CLEAR } from './rescue.ts';
 import {
   AudioControlsService,
   AudioService,
@@ -201,6 +201,8 @@ export class Game implements RaceHost {
       .provide(RescueService, {
         roads: [...options.world.roads.all()],
         placeCar: (x, z, yaw) => this.placeCar(x, z, yaw),
+        occupied: (x, z) =>
+          this.traffic?.traffic.cars.some((c) => Math.hypot(c.at.x - x, c.at.z - z) < SPOT_CLEAR) ?? false,
       });
     if (options.renderer) this.services.provide(RendererService, options.renderer);
     if (options.hud)

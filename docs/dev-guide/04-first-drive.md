@@ -15,7 +15,7 @@
 **Added since:** a car that falls off the map is put back.
 
 - **Test:** in <https://g-t-georgiev.github.io/meridian-drive/?at=1400,927>, drive east along Hollywood Boulevard until the ground ends.
-- **Expected:** after a short fall you stand on the boulevard again, facing back into the city. The road network ends about 250 m before the map does there, so that is how far back you go. In a race you go back to your last gate, with "Off the map: back to the last gate" ([race.md](../race.md#falling-off-the-map)).
+- **Expected:** after a short fall you stand on the boulevard again, in the lane you drove and facing the way you were going, 20 m before the place you left the road. The road ends about 250 m before the map does there. AI cars don't drive off: they leave at the end of a road that leads nowhere. In a race you go back to your last gate, with "Off the map: back to the last gate" ([race.md](../race.md#falling-off-the-map)).
 
 **Limits:**
 

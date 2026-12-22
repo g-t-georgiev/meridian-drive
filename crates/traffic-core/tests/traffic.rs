@@ -331,3 +331,21 @@ fn cars_dropped_in_a_step_do_not_upset_spawning_in_it() {
     }
     assert!(t.cars.len() > 30);
 }
+
+#[test]
+fn a_physical_car_leaves_the_traffic_at_the_end_of_a_road_that_leads_nowhere() {
+    let g = crossroads();
+    let mut t = Traffic::new(g.clone(), TrafficOptions::new(1, 0));
+    let l = lane(&g, "w:f0");
+    let id = t.place(l, 170.0, 10.0, 1.0, 0);
+    let i = t.index_of(id).unwrap();
+    t.cars[i].physical = true;
+    // Its lane leads nowhere (a one-way road off the edge of the map).
+    t.graph.lanes[l].next.clear();
+    t.cars[i].path.truncate(1);
+    let end = t.graph.lanes[l].point_at(f64::INFINITY);
+    t.sync(id, end.x - end.dx * 5.0, end.z - end.dz * 5.0, 10.0);
+    assert!(t.index_of(id).is_some());
+    t.sync(id, end.x + end.dx, end.z + end.dz, 10.0);
+    assert!(t.index_of(id).is_none());
+}

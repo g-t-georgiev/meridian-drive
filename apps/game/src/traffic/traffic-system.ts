@@ -72,6 +72,8 @@ export const RIDE_HEIGHT = 0.57;
 /** A physical car this far from its lane for `WRECK_TIME` seconds is a wreck and is taken away. */
 const WRECK_DISTANCE = 4;
 const WRECK_TIME = 8;
+/** Or at once when it is this far below its lane, metres: it fell off the map. */
+const FALLEN_DISTANCE = 10;
 /** Paints, as many as `PAINTS` in the traffic model. */
 const PAINTS: [number, number, number][] = [
   [0.62, 0.63, 0.66],
@@ -173,7 +175,7 @@ export class TrafficDirector {
       const speed = world.get(e, CarTelemetry)?.state[10] ?? 0;
       traffic.sync(car, pose.x[i], pose.z[i], Math.max(0, speed));
       car.lost = car.offLane > WRECK_DISTANCE ? car.lost + dt : 0;
-      if (car.lost > WRECK_TIME) wrecks.push(car);
+      if (car.lost > WRECK_TIME || pose.y[i] < car.at.y - FALLEN_DISTANCE) wrecks.push(car);
     }
     for (const car of wrecks) traffic.remove(car);
     const obstacles: Obstacle[] = player ? [player] : [];
