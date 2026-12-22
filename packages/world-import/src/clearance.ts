@@ -8,6 +8,10 @@
  * thickness at each crossing, and eases back down at no more than the road class's
  * maximum grade. Its ends stay where they are so it still meets its approaches; a crossing
  * that can't be cleared that way is reported as a clash for the editor to fix.
+ *
+ * Before that, a bridge that leaves another elevated road (a ramp off a freeway deck) is brought
+ * up to it: the import puts a bridge's ends on the ground, and the road it leaves may have been
+ * edited to run higher.
  */
 import type { GraphFile } from './importer.ts';
 import { MAX_GRADE as CLASS_GRADE } from './overlay.ts';
@@ -57,6 +61,9 @@ export interface ClearanceClash {
   headroom: number;
 }
 
+/** Ends of elevated roads within this height of each other meet, metres. */
+const MEET = 0.5;
+
 export const isElevated = (e: Pick<RoadEdgeInfo, 'bridge' | 'layer'>): boolean => e.bridge || e.layer > 0;
 
 /** Total carriageway width, metres (a shoulder on motorways). */
@@ -70,6 +77,31 @@ function stations(points: V3[]): number[] {
   for (let k = 1; k < points.length; k++)
     out.push(out[k - 1] + Math.hypot(points[k][0] - points[k - 1][0], points[k][2] - points[k - 1][2]));
   return out;
+}
+
+/** Points put in along a ramp that runs on the deck it leaves, metres apart. */
+const JOIN_STEP = 4;
+
+/** A road's height at the end that is at `junction`. */
+const endHeight = (e: RoadEdgeInfo, junction: string): number =>
+  e.points[e.from === junction ? 0 : e.points.length - 1][1];
+
+function pointAlong(e: RoadEdgeInfo, s: number): V3 {
+  const k = Math.max(
+    1,
+    e.stations.findIndex((st) => st >= s),
+  );
+  const [a, b] = [e.points[k - 1], e.points[k]];
+  const t = (s - e.stations[k - 1]) / (e.stations[k] - e.stations[k - 1] || 1);
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+/** Puts a point into a road at station `s`, unless there is one within half a metre. */
+function insertAt(e: RoadEdgeInfo, s: number): void {
+  const k = e.stations.findIndex((st) => st >= s);
+  if (k <= 0 || Math.abs(e.stations[k] - s) < 0.5 || Math.abs(e.stations[k - 1] - s) < 0.5) return;
+  e.points.splice(k, 0, pointAlong(e, s));
+  e.stations.splice(k, 0, s);
 }
 
 /** Where segments p0-p1 and q0-q1 cross in XZ: the parameters along each, or null. */
@@ -95,12 +127,15 @@ function passesUnder(lower: RoadEdgeInfo, upper: RoadEdgeInfo): boolean {
 
 export class RoadNetwork {
   private readonly edges = new Map<string, RoadEdgeInfo>();
+  private readonly byJunction = new Map<string, RoadEdgeInfo[]>();
   readonly clashes: ClearanceClash[] = [];
 
   constructor(edges: Iterable<Omit<RoadEdgeInfo, 'stations'>>) {
     for (const e of edges) {
       const points = e.points.map((p): V3 => [p[0], p[1], p[2]]);
-      this.edges.set(e.id, { ...e, points, stations: stations(points) });
+      const info = { ...e, points, stations: stations(points) };
+      this.edges.set(e.id, info);
+      for (const j of new Set([e.from, e.to])) this.byJunction.set(j, [...(this.byJunction.get(j) ?? []), info]);
     }
   }
 
@@ -140,6 +175,98 @@ export class RoadNetwork {
     return this.edges.size;
   }
 
+  /** The other roads that share a junction with `e` (at one of its ends, or at both). */
+  joining(e: RoadEdgeInfo, end?: 'from' | 'to'): RoadEdgeInfo[] {
+    const ends = end ? [e[end]] : [e.from, e.to];
+    const all = ends.flatMap((j) => this.byJunction.get(j) ?? []);
+    return [...new Set(all)].filter((o) => o !== e);
+  }
+
+  /**
+   * Whether an elevated road goes on at its own height past this end, onto another deck or a
+   * graded road: its deck runs up to the junction instead of coming down to the ground.
+   */
+  carriesOn(e: RoadEdgeInfo, end: 'from' | 'to'): boolean {
+    const y = endHeight(e, e[end]);
+    return this.joining(e, end).some(
+      (o) => !o.tunnel && (isElevated(o) || o.graded) && Math.abs(endHeight(o, e[end]) - y) < MEET,
+    );
+  }
+
+  /**
+   * Whether (x, z) is on the roadway of a road that joins `e`, about level with height `y`
+   * (beside it, not past its end): where a ramp leaves a freeway, neither has a barrier.
+   */
+  onJoining(e: RoadEdgeInfo, x: number, y: number, z: number): boolean {
+    return this.joining(e).some((o) => {
+      if (o.tunnel) return false;
+      const hit = this.nearest(o, x, z);
+      if (!hit || (hit.k === 0 && hit.t === 0) || (hit.k === o.points.length - 2 && hit.t === 1)) return false;
+      const [a, b] = [o.points[hit.k], o.points[hit.k + 1]];
+      const at = [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * hit.t);
+      return Math.hypot(at[0] - x, at[2] - z) < roadWidth(o) / 2 && Math.abs(at[1] - y) < 1;
+    });
+  }
+
+  /** Brings each bridge that starts or ends below the deck it joins up to it (see the module comment). */
+  private joinDecks(): void {
+    for (const e of this.edges.values()) {
+      if (!isElevated(e) || e.graded || e.bank || e.tunnel) continue;
+      for (const end of ['from', 'to'] as const) {
+        const y = endHeight(e, e[end]);
+        const decks = this.joining(e, end).filter((o) => !o.tunnel && (isElevated(o) || o.graded));
+        const top = Math.max(...decks.map((o) => endHeight(o, e[end])));
+        if (!(top > y + MEET)) continue;
+        this.liftEnd(
+          e,
+          end,
+          decks.filter((o) => endHeight(o, e[end]) > top - MEET),
+          top,
+        );
+      }
+    }
+  }
+
+  /**
+   * Lifts one end of a bridge to `top`: level with the deck it leaves for as long as it runs
+   * on it, then an even grade to its other end. Left alone when that would be too steep.
+   */
+  private liftEnd(e: RoadEdgeInfo, end: 'from' | 'to', decks: RoadEdgeInfo[], top: number): void {
+    const total = e.stations[e.stations.length - 1];
+    /** Station of the point `d` metres from the lifted end. */
+    const from = (d: number) => (end === 'from' ? d : total - d);
+    const other = e.points[end === 'from' ? e.points.length - 1 : 0][1];
+    // How far it runs on one of the decks, and that deck's height there.
+    let split = 0;
+    let deck: RoadEdgeInfo | undefined;
+    for (const o of decks) {
+      const reach = (roadWidth(o) + roadWidth(e)) / 2;
+      let d = 0;
+      while (d + JOIN_STEP < total && this.isBeside(o, pointAlong(e, from(d + JOIN_STEP)), reach)) d += JOIN_STEP;
+      if (d > split) [split, deck] = [d, o];
+    }
+    const heightOn = (d: number): number => {
+      if (!deck || d === 0) return top;
+      const p = pointAlong(e, from(d));
+      return this.heightAt(deck.id, p[0], p[2], top);
+    };
+    const leave = heightOn(split);
+    if (Math.abs(leave - other) / (total - split) > (MAX_GRADE[e.roadClass] ?? DEFAULT_GRADE)) return;
+    for (let d = JOIN_STEP; d <= split; d += JOIN_STEP) insertAt(e, from(d));
+    e.points.forEach((p, k) => {
+      const d = end === 'from' ? e.stations[k] : total - e.stations[k];
+      p[1] = d <= split ? heightOn(d) : leave + ((other - leave) * (d - split)) / (total - split);
+    });
+  }
+
+  /** Whether a point is beside road `o` (not past its ends), within `reach` of its centreline. */
+  private isBeside(o: RoadEdgeInfo, p: V3, reach: number): boolean {
+    const hit = this.nearest(o, p[0], p[2]);
+    if (!hit || (hit.k === 0 && hit.t === 0) || (hit.k === o.points.length - 2 && hit.t === 1)) return false;
+    const [a, b] = [o.points[hit.k], o.points[hit.k + 1]];
+    return Math.hypot(a[0] + (b[0] - a[0]) * hit.t - p[0], a[2] + (b[2] - a[2]) * hit.t - p[2]) < reach;
+  }
+
   /**
    * Raises elevated decks over the roads they cross (see the module comment). Each
    * crossing is solved against the lower road's height there; repeated calls change
@@ -147,6 +274,7 @@ export class RoadNetwork {
    */
   solveClearance(): void {
     this.clashes.length = 0;
+    this.joinDecks();
     const all = [...this.edges.values()];
     const lowerCandidates = all.filter((e) => !e.tunnel);
     for (const upper of all.filter(isElevated)) {
@@ -177,14 +305,7 @@ export class RoadNetwork {
 
   private raise(e: RoadEdgeInfo, crossings: { s: number; need: number; lower: string; at: V3 }[]): void {
     // Put a point at each crossing so the deck is exactly right there.
-    for (const c of crossings) {
-      const k = e.stations.findIndex((st) => st >= c.s);
-      if (k <= 0 || Math.abs(e.stations[k] - c.s) < 0.5 || Math.abs(e.stations[k - 1] - c.s) < 0.5) continue;
-      const t = (c.s - e.stations[k - 1]) / (e.stations[k] - e.stations[k - 1]);
-      const [a, b] = [e.points[k - 1], e.points[k]];
-      e.points.splice(k, 0, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
-      e.stations.splice(k, 0, c.s);
-    }
+    for (const c of crossings) insertAt(e, c.s);
     const grade = MAX_GRADE[e.roadClass] ?? DEFAULT_GRADE;
     const last = e.points.length - 1;
     for (let k = 1; k < last; k++) {

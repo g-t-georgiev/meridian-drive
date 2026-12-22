@@ -186,13 +186,15 @@ function markings(m: RoadMeshes, path: RoadPath, e: RoadEdgeInfo): void {
 
 /**
  * Deck edges, barriers and pillars along an elevated road; `deck(k)` says which points are
- * deck (default all; a graded road has decks only where it is high).
+ * deck (default all; a graded road has decks only where it is high). No barrier stands at an
+ * `open` point of the edge: on the roadway of a road that joins it.
  */
 function structure(
   m: RoadMeshes,
   path: RoadPath,
   ground: (x: number, z: number) => number,
   deck: (k: number) => boolean = () => true,
+  open: (p: V3) => boolean = () => false,
 ): void {
   const half = path.halfWidth;
   for (const side of [1, -1]) {
@@ -208,7 +210,7 @@ function structure(
       barrierIn.push(path.at(k, side * (half - BARRIER_WIDTH), BARRIER_HEIGHT));
     }
     for (let k = 0; k + 1 < path.length; k++) {
-      if (!deck(k) || !deck(k + 1)) continue;
+      if (!deck(k) || !deck(k + 1) || open(top[k]) || open(top[k + 1])) continue;
       // Outer face (deck edge and barrier) faces away from the road.
       const [a, b] = side > 0 ? [k + 1, k] : [k, k + 1];
       m.concrete.quad(bottom[a], bottom[b], barrierOut[b], barrierOut[a]);
@@ -247,11 +249,18 @@ function box(mesh: MeshBuilder, c: V3, h: V3): void {
   mesh.quad(p(-1, -1, -1), p(-1, -1, 1), p(-1, 1, 1), p(-1, 1, -1)); // -x
 }
 
-/** 0 at an elevated edge's ends rising to 1 `DECK_BLEND` metres in (smoothstep). */
+/**
+ * 0 at an elevated edge's ends rising to 1 `DECK_BLEND` metres in (smoothstep); 1 up to an end
+ * where the road goes on at its height (onto another deck).
+ */
 function deckWeight(network: RoadNetwork, e: RoadEdgeInfo, x: number, z: number): number {
   const s = network.stationAt(e.id, x, z);
   const total = e.stations[e.stations.length - 1];
-  const t = Math.min(1, Math.max(0, Math.min(s, total - s) / DECK_BLEND));
+  const fromEnd = Math.min(
+    network.carriesOn(e, 'from') ? Infinity : s,
+    network.carriesOn(e, 'to') ? Infinity : total - s,
+  );
+  const t = Math.min(1, Math.max(0, fromEnd / DECK_BLEND));
   return t * t * (3 - 2 * t);
 }
 
@@ -273,6 +282,7 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
     const deck = e.graded ? () => 1 : elevated ? (x: number, z: number) => deckWeight(network, e, x, z) : undefined;
     const bank = e.bank ? (x: number, z: number) => network.bankAt(e.id, x, z) : undefined;
     const path = new RoadPath(points, roadWidth(e) / 2, ground, deck, bank);
+    const open = (p: V3) => network.onJoining(e, p[0], p[1], p[2]);
     const cols = path.columns;
     for (let c = 0; c + 1 < cols.length; c++) {
       const left: V3[] = [];
@@ -288,14 +298,15 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
       // Pad the spans a little so the barrier reaches the abutment.
       const pad = 1;
       const decks = e.decks;
-      structure(m, path, ground, (k) => {
+      const isDeck = (k: number) => {
         const c = path.at(k, 0);
         return onDeck(
           decks.map(([a, b]) => [a - pad, b + pad] as [number, number]),
           network.stationAt(e.id, c[0], c[2]),
         );
-      });
-    } else if (elevated && !e.graded) structure(m, path, ground);
+      };
+      structure(m, path, ground, isDeck, open);
+    } else if (elevated && !e.graded) structure(m, path, ground, undefined, open);
   }
   return m;
 }

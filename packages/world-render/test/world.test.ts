@@ -135,6 +135,84 @@ describe('road network clearance', () => {
     expect(net.heightAt('bridge', 200, 50, 0)).toBe(10);
   });
 
+  /** A freeway on two decks at 20 m along x, meeting at x = 100, and a ramp that leaves it there. */
+  const freeway = () => {
+    const bridge = { bridge: true, layer: 1, roadClass: 'motorway', lanesForward: 3, lanesBackward: 0 };
+    return [
+      edge(
+        'in',
+        [
+          [20, 20, 100],
+          [100, 20, 100],
+        ],
+        { ...bridge, to: 'j' },
+      ),
+      edge(
+        'on',
+        [
+          [100, 20, 100],
+          [250, 20, 100],
+        ],
+        { ...bridge, from: 'j' },
+      ),
+      // The import put both its ends on the ground, at 10 m.
+      edge(
+        'ramp',
+        [
+          [100, 10, 100],
+          [150, 10, 107],
+          [200, 10, 140],
+          [250, 10, 240],
+        ],
+        { ...bridge, lanesForward: 1, from: 'j' },
+      ),
+    ];
+  };
+
+  test('a ramp is brought up to the deck it leaves, and runs level with it until clear of it', () => {
+    const net = new RoadNetwork(freeway());
+    net.solveClearance();
+    const e = net.edge('ramp')!;
+    expect(e.points[0][1]).toBe(20);
+    expect(net.heightAt('ramp', 125, 103.5, 0)).toBeCloseTo(20, 3);
+    expect(e.points.at(-1)![1]).toBe(10);
+    for (let k = 1; k < e.points.length; k++) {
+      const grade = Math.abs(e.points[k][1] - e.points[k - 1][1]) / (e.stations[k] - e.stations[k - 1]);
+      expect(grade).toBeLessThan(0.08);
+    }
+    // Solving again changes nothing.
+    const before = structuredClone(e.points);
+    net.solveClearance();
+    expect(e.points).toEqual(before);
+  });
+
+  test('a deck that meets another deck stays up, with no barrier across the ramp', () => {
+    const net = new RoadNetwork(freeway());
+    net.solveClearance();
+    const tile = flatTile();
+    for (const e of net.all()) tile.roads.push({ edge: e.id, points: e.points });
+    const m = buildRoads(tile, net, tile.heights);
+    const p = m.asphalt.positions;
+    // At the junction every road is at deck height; the freeway's far end still comes down.
+    for (let i = 0; i < p.length; i += 3)
+      if (Math.abs(p[i] - 100) < 0.1) expect(p[i + 1]).toBeCloseTo(20 + ROAD_LIFT, 3);
+    // Nothing stands on the ramp's lane as it crosses the freeway's edge.
+    const c = m.concrete.positions;
+    for (let x = 105; x <= 190; x += 1) {
+      const e = net.edge('ramp')!;
+      const k = e.points.findIndex((q) => q[0] >= x);
+      const [a, b] = [e.points[k - 1], e.points[k]];
+      const t = (x - a[0]) / (b[0] - a[0]);
+      const [y, z] = [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+      for (let i = 0; i < c.length; i += 3) {
+        const on = Math.hypot(c[i] - x, c[i + 2] - z) < 1.2 && c[i + 1] > y + 0.3 && c[i + 1] < y + 2;
+        expect(on, `barrier at ${c[i]}, ${c[i + 2]}`).toBe(false);
+      }
+    }
+    // Both roads still have barriers elsewhere.
+    expect(m.concrete.empty).toBe(false);
+  });
+
   test('road width counts lanes and a motorway shoulder', () => {
     expect(roadWidth({ lanesForward: 2, lanesBackward: 1, laneWidth: 3.5, roadClass: 'primary' })).toBe(10.5);
     expect(roadWidth({ lanesForward: 3, lanesBackward: 0, laneWidth: 3.6, roadClass: 'motorway' })).toBeCloseTo(12.8);
