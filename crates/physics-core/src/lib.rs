@@ -337,6 +337,28 @@ impl Simulation {
         best
     }
 
+    /// The highest static surface at (x, z) no higher than `below`: the ground someone stands on
+    /// under a bridge, where `ground_height` gives the deck.
+    pub fn ground_height_below(&self, x: f32, z: f32, below: f32) -> Option<f32> {
+        let mut best: Option<f32> = None;
+        let ray = Ray::new(Vector::new(x, below, z), Vector::new(0.0, -1.0, 0.0));
+        for (_, c) in self.world.colliders.iter() {
+            if c.parent().is_some() || c.is_sensor() {
+                continue;
+            }
+            let aabb = c.compute_aabb();
+            if x < aabb.mins.x || x > aabb.maxs.x || z < aabb.mins.z || z > aabb.maxs.z || below < aabb.mins.y {
+                continue;
+            }
+            // From inside a solid shape there is no surface below to stand on.
+            match c.shape().cast_ray(c.position(), &ray, below - aabb.mins.y + 1.0, true) {
+                Some(toi) if toi > 0.0 => best = Some(best.map_or(below - toi, |b| b.max(below - toi))),
+                _ => {}
+            }
+        }
+        best
+    }
+
     /// Adds a car with its centre of mass at `position`, facing `yaw` radians from +Z.
     pub fn spawn_car(&mut self, spec: CarSpec, position: [f32; 3], yaw: f32) -> CarId {
         let c = &spec.chassis;
