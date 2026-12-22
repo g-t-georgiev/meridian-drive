@@ -11,7 +11,7 @@ import { carId, type Ghost } from './ghost.ts';
 import { bestKey, type GhostStore } from './ghost-store.ts';
 import { formatTime, type RaceEvent } from './race.ts';
 import { TRIGGERS, type Trigger } from '@meridian/audio';
-import { gatesGlb, GHOST_OPACITY, nextGateGlb } from './race-scene.ts';
+import { gatesGlb, GHOST_OPACITY, nextGateGlb, routeArrowsGlb } from './race-scene.ts';
 import { RaceRun } from './run.ts';
 import { courseTraffic, type RaceTraffic } from './race-traffic.ts';
 
@@ -71,6 +71,8 @@ export class RaceDirector {
   /** Draw items while a course is set up: its gates, the next-gate marker and the ghost. */
   gates?: DrawItem;
   marker?: DrawItem;
+  /** The arrows on the road along the course's route. */
+  arrows?: DrawItem;
   /** The marker model's width (it is scaled to each gate's). */
   markerWidth = 1;
   ghost?: DrawItem;
@@ -113,7 +115,7 @@ export class RaceDirector {
       this.result = undefined;
       const best = await this.best(course);
       if (generation !== this.generation) return;
-      if (course !== this.course) await this.setScene(course);
+      const shown = this.course;
       this.course = course;
       await this.setGhost(best);
       // A replay brings back the traffic its run was driven in, whatever the course says now.
@@ -121,7 +123,11 @@ export class RaceDirector {
       const [x, z] = course.start.at;
       await this.host.setupRace(coursePoints(course), x, z, course.start.yaw, traffic);
       if (generation !== this.generation) return;
-      this.run = new RaceRun(course, this.host.tickRate, this.car, best, replay, this.route(course), traffic);
+      const route = this.route(course);
+      // Once the course's ground is loaded: the gates and arrows stand on it.
+      if (course !== shown || !this.gates) await this.setScene(course, route);
+      if (generation !== this.generation) return;
+      this.run = new RaceRun(course, this.host.tickRate, this.car, best, replay, route, traffic);
       this.events.length = 0;
     } finally {
       this.starting = false;
@@ -161,8 +167,8 @@ export class RaceDirector {
     this.host.endRace();
     this.run = undefined;
     this.result = undefined;
-    for (const item of [this.gates, this.marker, this.ghost]) if (item) this.drop(item);
-    this.gates = this.marker = this.ghost = undefined;
+    for (const item of [this.gates, this.marker, this.ghost, this.arrows]) if (item) this.drop(item);
+    this.gates = this.marker = this.ghost = this.arrows = undefined;
     this.course = undefined;
   }
 
@@ -219,13 +225,14 @@ export class RaceDirector {
     return { model: await renderer.createModel(asset), matrices: worldMatrices(asset), inProbes: false };
   }
 
-  private async setScene(course: Course): Promise<void> {
-    for (const item of [this.gates, this.marker]) if (item) this.drop(item);
+  private async setScene(course: Course, route: RoutePath | undefined): Promise<void> {
+    for (const item of [this.gates, this.marker, this.arrows]) if (item) this.drop(item);
+    this.arrows = route && (await this.model(routeArrowsGlb(route, (x, z) => this.host.groundHeight(x, z))));
     this.gates = await this.model(gatesGlb(course, (x, z) => this.host.groundHeight(x, z)));
     const width = Math.max(...course.gates.map((g) => g.width));
     this.markerWidth = width;
     this.marker = await this.model(nextGateGlb(width));
-    for (const item of [this.gates, this.marker]) if (item) this.host.scene.add(item);
+    for (const item of [this.gates, this.marker, this.arrows]) if (item) this.host.scene.add(item);
   }
 
   private async setGhost(best: Ghost | undefined): Promise<void> {

@@ -73,6 +73,8 @@ export class RoutePath {
   readonly stations: number[] = [];
   /** Half the road's width at each point. */
   readonly halfWidths: number[] = [];
+  /** The road's own height at each point. */
+  readonly heights: number[] = [];
   /** Distance along the route where each road begins. */
   readonly joins: number[] = [];
   /** Road ids of the chain that the network doesn't have (edited away). */
@@ -90,14 +92,15 @@ export class RoutePath {
         return;
       }
       const half = roadWidth(e) / 2;
-      const pts = e.points.map((p): P2 => [p[0], p[2]]);
+      const pts = e.points.map((p) => [...p]);
       if (!dirs[i]) pts.reverse();
       this.joins.push(this.stations.length ? this.stations[this.stations.length - 1] : 0);
       for (const p of pts) {
         const last = this.points[this.points.length - 1];
-        const d = last ? Math.hypot(p[0] - last[0], p[1] - last[1]) : 0;
+        const d = last ? Math.hypot(p[0] - last[0], p[2] - last[1]) : 0;
         if (last && d < 0.01) continue;
-        this.points.push(p);
+        this.points.push([p[0], p[2]]);
+        this.heights.push(p[1]);
         this.stations.push(last ? this.stations[this.stations.length - 1] + d : 0);
         this.halfWidths.push(half);
       }
@@ -111,10 +114,14 @@ export class RoutePath {
     return this.points.length < 2;
   }
 
-  /** The nearest point of the route to (x, z). */
-  project(x: number, z: number): RouteProjection {
+  /**
+   * The nearest point of the route to (x, z). With `around`, only within `reach` metres along the
+   * route of station `s`: where two stretches run side by side or cross, the one being driven.
+   */
+  project(x: number, z: number, around?: { s: number; reach: number }): RouteProjection {
     let best: RouteProjection = { s: 0, distance: Infinity, halfWidth: 0, dir: [0, 1] };
     for (let k = 0; k + 1 < this.points.length; k++) {
+      if (around && !this.within(k, around.s, around.reach)) continue;
       const [a, b] = [this.points[k], this.points[k + 1]];
       const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
       const len2 = dx * dx + dz * dz;
@@ -131,6 +138,14 @@ export class RoutePath {
       }
     }
     return best;
+  }
+
+  /** Whether the stretch from point `k` to the next is within `reach` of station `s` (round the join of a circuit). */
+  private within(k: number, s: number, reach: number): boolean {
+    const [a, b] = [this.stations[k], this.stations[k + 1]];
+    return (this.closed ? [-this.length, 0, this.length] : [0]).some(
+      (turn) => b + turn >= s - reach && a + turn <= s + reach,
+    );
   }
 
   /** The point `s` metres along the route, its direction of travel and the road's half width. */

@@ -44,7 +44,8 @@
 - **Test:** <https://g-t-georgiev.github.io/meridian-drive/?race=mulholland-drive>.
 - **Expected:**
   - Gates of different looks along the road.
-  - Leaving the route corridor shows a warning.
+  - Green arrows on the road show the route, closer together in bends.
+  - Driving on the verge does nothing. More than 6 m off the road, the HUD counts down "BACK TO THE ROAD" and then puts the car back where it left the road, facing on.
   - Sector splits are shown as you pass.
 
 ## Draw-call budgets in Hollywood (#48)

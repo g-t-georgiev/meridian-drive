@@ -20,7 +20,7 @@
  * A course may give `countdown` seconds: the clock counts down from it instead of up, bonus
  * gates add to it, and the race is lost when it runs out. A course may also keep its `route`,
  * the road chain it follows (road graph edge ids in driving order): a car that leaves it for
- * `offRoute.seconds`, or by more than `offRoute.metres`, is put back at its last gate.
+ * `offRoute.seconds`, or by more than `offRoute.metres`, is put back on it where it left it.
  *
  * `traffic` puts AI traffic on the roads during the race (`off` by default). It is the same
  * on every attempt: it comes from `trafficSeed` (or one made from the course id), so a run
@@ -47,7 +47,7 @@ export interface Gate {
   side?: 'left' | 'right';
 }
 
-/** How far a car may stray from a course's route before it is put back at its last gate. */
+/** How far a car may stray from a course's route before it is put back on it where it left it. */
 export interface OffRoute {
   /** Off the road for this long, seconds. */
   seconds: number;
@@ -56,7 +56,7 @@ export interface OffRoute {
 }
 
 /** Off-route limits when a course gives none: 4 s off the road, or 30 m from it. */
-export const DEFAULT_OFF_ROUTE: OffRoute = { seconds: 4, metres: 30 };
+export const DEFAULT_OFF_ROUTE: OffRoute = { seconds: 10, metres: 60 };
 
 export type TrafficLevel = 'off' | 'light' | 'normal';
 export const TRAFFIC_LEVELS: readonly TrafficLevel[] = ['off', 'light', 'normal'];

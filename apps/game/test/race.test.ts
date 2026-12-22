@@ -186,39 +186,74 @@ describe('race rules', () => {
 
   /** A route along +z, 8 m wide, as the rules see it. */
   const route = {
-    project: (x: number) => ({ distance: Math.abs(x), halfWidth: 4, dir: [0, 1] as [number, number] }),
+    length: 1000,
+    closed: false,
+    project: (x: number, z: number) => ({
+      s: Math.max(0, z),
+      distance: Math.abs(x),
+      halfWidth: 4,
+      dir: [0, 1] as [number, number],
+    }),
+    at: (s: number) => ({ at: [0, s] as [number, number], dir: [0, 1] as [number, number] }),
   };
 
-  test('off the route too long, or too far, puts the car back at the last gate', () => {
+  test('off the route too long, or too far, puts the car back on it where it left it', () => {
     const race = new Race(kinds([], { offRoute: { seconds: 1, metres: 30 } }), 120, undefined, route);
     lights(race);
     race.step([0, 9], [0, 11]);
-    // 10 m out: off the road (beyond 4 + 2 m), not far enough to reset at once.
+    // On the verge (up to 4 + 6 m): nothing, for as long as it likes.
+    for (let t = 0; t < 600; t++) expect(race.step([9, 12], [9, 12])).toEqual([]);
+    // 12 m out: off the road, not far enough to reset at once.
     let events: RaceEvent[] = [];
-    for (let t = 0; t < 120; t++) events = race.step([10, 12], [10, 12]);
+    for (let t = 0; t < 120; t++) events = race.step([12, 12], [12, 12]);
     expect(events).toEqual([]);
-    events = race.step([10, 12], [10, 12]);
+    events = race.step([12, 12], [12, 12]);
     expect(events).toEqual([{ kind: 'reset', reset: { at: [0, 10], yaw: 0 } }]);
     expect(race.resets).toBe(1);
-    // Far out: at once.
-    expect(race.step([0, 12], [40, 12])[0].kind).toBe('reset');
+    // Far out: at once, and no further back than the gate it has passed.
+    race.step([0, 12], [0, 15]);
+    expect(race.step([0, 15], [40, 15])[0].reset).toEqual({ at: [0, 10], yaw: 0 });
     // Back beside a slalom pole, on its passing side.
     const slalom = new Race(kinds([{ kind: 'slalom', side: 'right', width: 6 }]), 120, undefined, route);
     lights(slalom);
     slalom.step([-3, 9], [-3, 11]);
-    expect(slalom.step([0, 12], [40, 12])[0].reset).toEqual({ at: [-3, 10], yaw: 0 });
+    expect(slalom.step([0, 12], [80, 12])[0].reset).toEqual({ at: [-3, 10], yaw: 0 });
     // Without a gate passed yet, back to the start.
     const fresh = new Race(kinds([]), 120, undefined, route);
     lights(fresh);
-    expect(fresh.step([0, 1], [50, 1])[0].reset).toEqual({ at: [0, 0], yaw: 0 });
+    expect(fresh.step([0, 1], [80, 1])[0].reset).toEqual({ at: [0, 0], yaw: 0 });
   });
 
-  test('driving against the route warns after a second', () => {
+  test('a reset never goes past the next gate, and the HUD counts down to it', () => {
+    const course = parseCourse({
+      ...straight(),
+      gates: [
+        { at: [0, 10], heading: 0, width: 10 },
+        { at: [0, 200], heading: 0, width: 10 },
+      ],
+      offRoute: { seconds: 5, metres: 30 },
+    });
+    const race = new Race(course, 120, undefined, route);
+    lights(race);
+    race.step([0, 9], [0, 11]);
+    for (let z = 11; z < 100; z++) race.step([0, z], [0, z + 1]);
+    expect(race.offRoute).toBeUndefined();
+    for (let t = 0; t < 240; t++) race.step([12, 100], [12, 100]);
+    expect(race.offRoute).toBe(3);
+    expect(race.resetPose()).toEqual({ at: [0, 90], yaw: 0 });
+    // Round the outside of gate 2 (missed): not credited beyond it.
+    race.step([0, 150], [0, 150]);
+    race.step([9, 199], [9, 201]);
+    race.step([0, 230], [0, 240]);
+    expect(race.resetPose()).toEqual({ at: [0, 140], yaw: 0 });
+  });
+
+  test('driving against the route warns after a second and a half', () => {
     const race = new Race(kinds([]), 120, undefined, route);
     lights(race);
     let z = 5;
     const kinds_: string[] = [];
-    for (let t = 0; t < 130; t++) {
+    for (let t = 0; t < 190; t++) {
       kinds_.push(...race.step([0, z], [0, z - 0.1]).map((e) => e.kind));
       z -= 0.1;
     }
