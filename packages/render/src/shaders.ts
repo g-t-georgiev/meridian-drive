@@ -32,8 +32,23 @@ struct Frame {
 @group(0) @binding(0) var<uniform> frame: Frame;
 `;
 
+/**
+ * `finite`: a radiance the HDR targets can hold. One NaN or infinity in them doesn't stay one
+ * pixel: TAA keeps it in the history, and bloom's half-size levels spread it over blocks of
+ * 64 pixels and more, all black. NaN is told by its bits, since a compiler may assume there is
+ * none and drop `c != c`. The cap leaves rgba16float (65504 at most) room for blended glass.
+ */
+export const FINITE_WGSL = /* wgsl */ `
+const MAX_RADIANCE = 16384.0;
+fn finite(c: vec3f) -> vec3f {
+  let nan = any((bitcast<vec3u>(c) & vec3u(0x7fffffffu)) > vec3u(0x7f800000u));
+  return clamp(select(c, vec3f(0.0), nan), vec3f(0.0), vec3f(MAX_RADIANCE));
+}
+`;
+
 export const PBR_WGSL = /* wgsl */ `
 ${frameUniforms}
+${FINITE_WGSL}
 @group(0) @binding(1) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(2) var shadowSmp: sampler_comparison;
 ${IBL_WGSL}
@@ -122,9 +137,12 @@ fn vs(
 
 const PI = 3.14159265;
 
-fn ggx(nh: f32, a: f32) -> f32 {
+// The dot product of two unit vectors can round to just over 1. Unclamped, that makes d zero on
+// a very smooth surface (an infinite highlight) and pow's base negative below (NaN on Direct3D).
+fn ggx(nhRaw: f32, a: f32) -> f32 {
+  let nh = min(nhRaw, 1.0);
   let a2 = a * a;
-  let d = nh * nh * (a2 - 1.0) + 1.0;
+  let d = max(nh * nh * (a2 - 1.0) + 1.0, 1e-7);
   return a2 / (PI * d * d);
 }
 
@@ -133,8 +151,13 @@ fn smithG(nv: f32, nl: f32, a: f32) -> f32 {
   return (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
 }
 
+// Schlick's (1 - cos)^5.
+fn schlick(cosine: f32) -> f32 {
+  return pow(clamp(1.0 - cosine, 0.0, 1.0), 5.0);
+}
+
 fn fresnel(f0: vec3f, vh: f32) -> vec3f {
-  return f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+  return f0 + (1.0 - f0) * schlick(vh);
 }
 
 // 3x3 taps of bilinear comparison: a 4x4-texel PCF footprint.
@@ -368,7 +391,7 @@ fn shade(in: VsOut, front: bool) -> vec4f {
   // Clearcoat: a second, smooth dielectric lobe on top (car paint lacquer).
   if (cc > 0.0) {
     let ncv = max(dot(nc, v), 1e-4);
-    let fcEnv = (0.04 + 0.96 * pow(1.0 - ncv, 5.0)) * cc;
+    let fcEnv = (0.04 + 0.96 * schlick(ncv)) * cc;
     let coatReflected = coat + envSpecular(env, in.worldPos, reflect(-v, nc), ca) * fcEnv;
     color = color * (1.0 - fcEnv) + coatReflected;
     reflected = reflected * (1.0 - fcEnv) + coatReflected;
@@ -383,10 +406,10 @@ fn shade(in: VsOut, front: bool) -> vec4f {
     // Premultiplied over the scene (blend: one, one-minus-src-alpha): the body colour covers
     // opacity of what's behind; reflections and glow are added at full strength.
     let opacity = 1.0 - draw.maps.z;
-    return vec4f((color - reflected - emitted) * opacity + reflected + emitted, opacity);
+    return vec4f(finite((color - reflected - emitted) * opacity + reflected + emitted), opacity);
   }
   // Linear HDR radiance; the tonemap pass applies exposure and encodes for the display.
-  return vec4f(color, 1.0);
+  return vec4f(finite(color), 1.0);
 }
 `;
 
@@ -512,6 +535,7 @@ fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
  */
 export const BLOOM_DOWN_WGSL = /* wgsl */ `
 ${frameUniforms}
+${FINITE_WGSL}
 @group(0) @binding(1) var linearSmp: sampler;
 @group(0) @binding(2) var src: texture_2d<f32>;
 override first: bool = false;
@@ -519,7 +543,8 @@ override threshold: f32 = 1.0;
 ${fullscreenTriangle}
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn box(a: vec3f, b: vec3f, c: vec3f, d: vec3f) -> vec4f {
-  let s = (a + b + c + d) * 0.25;
+  var s = (a + b + c + d) * 0.25;
+  if (first) { s = finite(s); }
   let w = select(1.0, 1.0 / (1.0 + luma(s)), first);
   return vec4f(s * w, w);
 }
@@ -590,10 +615,12 @@ fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
  * Temporal anti-aliasing: blends this frame (rendered with a sub-pixel jitter) with the
  * history, reprojected by the motion vectors and clipped to this frame's 3x3 neighbourhood
  * (in YCoCg, by mean and spread) so stale history doesn't ghost. Weighted by 1 / (1 + luma)
- * so bright pixels don't flicker.
+ * so bright pixels don't flicker. A bad value (`finite`) is dropped on the way in, from this
+ * frame and from the history, so it can't outlive its frame.
  */
 export const TAA_WGSL = /* wgsl */ `
 ${frameUniforms}
+${FINITE_WGSL}
 @group(0) @binding(1) var current: texture_2d<f32>;
 @group(0) @binding(2) var motionTex: texture_2d<f32>;
 @group(0) @binding(3) var history: texture_2d<f32>;
@@ -618,7 +645,7 @@ fn clipToBox(c: vec3f, lo: vec3f, hi: vec3f) -> vec3f {
 fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
   let size = vec2i(textureDimensions(current));
   let px = vec2i(p.xy);
-  let c = textureLoad(current, px, 0).rgb;
+  let c = finite(textureLoad(current, px, 0).rgb);
   if (frame.taa.z < 0.5) { return vec4f(c, 1.0); }
   var m1 = vec3f(0.0);
   var m2 = vec3f(0.0);
@@ -627,7 +654,7 @@ fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let q = clamp(px + vec2i(x, y), vec2i(0), size - 1);
-      let s = toYCoCg(textureLoad(current, q, 0).rgb);
+      let s = toYCoCg(finite(textureLoad(current, q, 0).rgb));
       m1 += s;
       m2 += s * s;
       let v = textureLoad(motionTex, q, 0).xy;
@@ -637,8 +664,9 @@ fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
   let mean = m1 / 9.0;
   let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3f(0.0)));
   let uv = p.xy / vec2f(size) - mv;
-  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return vec4f(c, 1.0); }
-  let h = textureSampleLevel(history, linearSmp, uv, 0.0).rgb;
+  // (Written so that a NaN motion vector counts as outside too.)
+  if (!(all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0)))) { return vec4f(c, 1.0); }
+  let h = finite(textureSampleLevel(history, linearSmp, uv, 0.0).rgb);
   let hc = fromYCoCg(clipToBox(toYCoCg(h), mean - 1.25 * sigma, mean + 1.25 * sigma));
   // Less history when the pixel moves fast (it's been resampled more).
   let speed = length(mv * vec2f(size));

@@ -51,7 +51,7 @@ fn hammersley(i: u32, n: u32) -> vec2f {
 fn sampleGgx(xi: vec2f, a: f32) -> vec3f {
   let phi = 2.0 * PI * xi.x;
   let cosT = sqrt((1.0 - xi.y) / (1.0 + (a * a - 1.0) * xi.y));
-  let sinT = sqrt(1.0 - cosT * cosT);
+  let sinT = sqrt(max(1.0 - cosT * cosT, 0.0));
   return vec3f(sinT * cos(phi), sinT * sin(phi), cosT);
 }
 `;
@@ -209,7 +209,7 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec2f {
     let k = a * 0.5;
     let g = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
     let gVis = g * max(vh, 0.0) / (max(h.z, 1e-4) * nv);
-    let fc = pow(1.0 - max(vh, 0.0), 5.0);
+    let fc = pow(clamp(1.0 - vh, 0.0, 1.0), 5.0);
     ab += vec2f((1.0 - fc) * gVis, fc * gVis);
   }
   return ab / f32(SAMPLES);

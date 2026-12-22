@@ -47,6 +47,9 @@ In Hollywood, with the streets and traffic, medium and high hold 57–58 fps at 
 
 - #81: the sky no longer copies its softbox array for every pixel, which was slow on the software GPU.
 - #86: offscreen, the game keeps at most two frames in flight. The smoke job dropped from timing out to 11.7 minutes.
+- Black areas while driving: an infinite or NaN pixel in the lighting (very smooth clearcoat where the surface, camera and sun line up) stayed in TAA's history, and bloom spread it over 64-pixel blocks. The lighting is now finite there, and TAA and bloom drop bad values.
+  - **Test:** drive Hollywood on medium or high for a few minutes, turning so the sun is behind the camera and on the car. `vp run --filter @meridian/sandbox smoke` checks both parts.
+  - **Expected:** no black blocks. The smoke test prints 0 non-finite samples and 0 black pixels after the NaN material.
 
 **Limits:**
 
