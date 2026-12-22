@@ -12,6 +12,11 @@
 | Speed, gear and rpm HUD; telemetry overlay           | #28 | <https://g-t-georgiev.github.io/meridian-drive/>, then press T | Speed, gear and rpm bottom right. T adds telemetry: wheel slip, tyre loads and temperatures, assists and surface.    |
 | Play-test preview on GitHub Pages                    | #29 | <https://g-t-georgiev.github.io/meridian-drive/>               | The preview is rebuilt on every merge into `dev` (Actions → "Play-test preview").                                    |
 
+**Added since:** a car that falls off the map is put back.
+
+- **Test:** in <https://g-t-georgiev.github.io/meridian-drive/?at=1400,927>, drive east along Hollywood Boulevard until the ground ends.
+- **Expected:** after a short fall you stand on the boulevard again, facing back into the city. The road network ends about 250 m before the map does there, so that is how far back you go. In a race you go back to your last gate, with "Off the map: back to the last gate" ([race.md](../race.md#falling-off-the-map)).
+
 **Limits:**
 
 - Single player only.

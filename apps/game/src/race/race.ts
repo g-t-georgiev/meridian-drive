@@ -42,6 +42,8 @@ export interface RaceEvent {
   kind: 'countdown' | 'go' | 'gate' | 'lap' | 'finish' | 'bonus' | 'timeout' | 'reset' | 'wrongWay';
   split?: Split;
   reset?: ResetPose;
+  /** The reset is for a car that fell off the world, not one off the route. */
+  fell?: boolean;
 }
 
 /** The route as the rules see it: where a point is against it. */
@@ -158,9 +160,10 @@ export class Race {
 
   /**
    * One simulation tick: the car moved from `from` to `to` (x, z). Returns what happened
-   * on this tick, in order.
+   * on this tick, in order. `fallen`: the car has fallen off the world (rescue.ts), so it goes
+   * back to its last gate, with or without a route.
    */
-  step(from: readonly number[], to: readonly number[]): RaceEvent[] {
+  step(from: readonly number[], to: readonly number[], fallen = false): RaceEvent[] {
     if (this.phase === 'finished') return [];
     this.ticks++;
     const events: RaceEvent[] = [];
@@ -178,7 +181,8 @@ export class Race {
       events.push({ kind: 'timeout' });
       return events;
     }
-    this.keepToRoute(from, to, events);
+    if (fallen) this.putBack(events, true);
+    else this.keepToRoute(from, to, events);
     return events;
   }
 
@@ -218,6 +222,14 @@ export class Race {
     return this.splits.length === this.sequence.length;
   }
 
+  /** The car goes back to its last gate. */
+  private putBack(events: RaceEvent[], fell?: boolean): void {
+    this.offTicks = this.wrongTicks = 0;
+    this.wrongWay = false;
+    this.resets++;
+    events.push({ kind: 'reset', reset: this.resetPose(), ...(fell && { fell }) });
+  }
+
   /** Off the route too long or too far: back to the last gate. Against it: a warning. */
   private keepToRoute(from: readonly number[], to: readonly number[], events: RaceEvent[]): void {
     const route = this.route;
@@ -227,10 +239,7 @@ export class Race {
     const beyond = p.distance - p.halfWidth;
     this.offTicks = beyond > OFF_ROAD_MARGIN ? this.offTicks + 1 : 0;
     if (beyond > limits.metres || this.offTicks > limits.seconds * this.tickRate) {
-      this.offTicks = this.wrongTicks = 0;
-      this.wrongWay = false;
-      this.resets++;
-      events.push({ kind: 'reset', reset: this.resetPose() });
+      this.putBack(events);
       return;
     }
     const [vx, vz] = [(to[0] - from[0]) * this.tickRate, (to[1] - from[1]) * this.tickRate];

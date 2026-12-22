@@ -68,7 +68,7 @@ export function raceReadout(
     };
   }
   const notices = director.events.flatMap((e) => {
-    if (e.kind === 'reset') return ['Off the route: back to the last gate'];
+    if (e.kind === 'reset') return [`${e.fell ? 'Off the map' : 'Off the route'}: back to the last gate`];
     if (e.kind === 'bonus' && e.split) {
       const bonus = course.gates[e.split.gate].bonus ?? 0;
       return [`+${bonus.toFixed(1)} s`];

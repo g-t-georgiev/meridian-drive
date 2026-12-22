@@ -63,6 +63,10 @@ The green marker shows the next gate to drive through. It skips sectors, hangs o
 
 With `countdown`, the clock starts at that many seconds at the green light and counts down (the HUD shows it in amber, red under 10 s). Bonus gates add their seconds, with a "+5.0 s" notice. When it reaches zero the race is over: "Out of time", and the run never becomes a personal best. Without `countdown`, a race is against the clock as before.
 
+### Falling off the map
+
+A car that falls off the edge of the map (or through the ground) goes back to its last gate, on any course, with "Off the map: back to the last gate". The clock keeps running, and a replay does it on the same tick. Outside a race, or after the finish, the car is put back on the nearest road, at least 20 m along it and facing away from the drop. It counts as fallen once it is 20 m below the nearest road, and below any ground there, and still falling at 12 m/s or more (`apps/game/src/rescue.ts`).
+
 ### The route
 
 `route` is the road chain the course follows: road graph edge ids (stable ids, as the editor and the world build use them), in driving order. Each road is driven the way it joins the next. In a race the car is checked against it every tick:
