@@ -150,8 +150,8 @@ export function nextGateGlb(width: number): Uint8Array {
 }
 
 /** Metres between the arrows on the road, on straights and in bends. */
-const ARROW_EVERY = 40;
-const ARROW_BEND = 12;
+const ARROW_EVERY = 25;
+const ARROW_BEND = 10;
 /** A bend for the arrows: the route turns this much over 20 m either side, radians. */
 const BEND = 0.35;
 /** Ground further than this from the road's own height is not the road (a deck over it), metres. */
@@ -176,12 +176,12 @@ export function routeArrowsGlb(route: RoutePath, ground: (x: number, z: number) 
       const g = ground(x, z);
       return [x, (Math.abs(g - own) < ARROW_NEAR ? g : own) + 0.07, z];
     };
-    // Two arms from the tip, back and out.
-    m.quad(p(1.5, 0), p(0, 1.4), p(-0.9, 1.4), p(0.6, 0));
-    m.quad(p(0.6, 0), p(-0.9, -1.4), p(0, -1.4), p(1.5, 0));
+    // Two arms from the tip, back and out; long, because the driver sees them almost edge on.
+    m.quad(p(3.5, 0), p(0, 1.8), p(-2.5, 1.8), p(1, 0));
+    m.quad(p(1, 0), p(-2.5, -1.8), p(0, -1.8), p(3.5, 0));
   }
   return writeGlb({ name: 'route', mesh: { name: 'route', primitives: m.empty ? [] : [m.primitive(0)] } }, [
-    material('route', [0.1, 0.4, 0.2], [0.25, 1.6, 0.7]),
+    material('route', [0.02, 0.35, 0.12], [0.02, 0.85, 0.25]),
   ]);
 }
 

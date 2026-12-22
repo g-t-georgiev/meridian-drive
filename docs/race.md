@@ -74,7 +74,7 @@ A car that falls off the edge of the map (or through the ground) goes back onto 
 - **Off the route.** The verge is free: up to 6 m beyond the road's edge nothing happens. Further out for `offRoute.seconds` (10 by default), or more than `offRoute.metres` from the road at once (60 by default), the car is put back on the road, standing and facing the way to go, 10 m before the last place it was on it (never further back than its last gate, nor past a gate it missed), with "Off the route: back on the road". After a second out there the HUD counts down: "BACK TO THE ROAD: 8".
 - **Where the car is.** It is looked for only near its last place along the route, so a road that crosses or runs beside another part of the route is not taken for it. The clock keeps running. The reset happens in the race system on the tick it is due, so a replay does it on the same tick and still matches.
 - **Wrong way.** Driving against the route faster than 3 m/s for a second and a half shows WRONG WAY until the car turns round.
-- **Arrows.** Glowing green arrows lie on the road along the whole route, every 40 m and every 12 m in bends, so at a junction they show which road to take.
+- **Arrows.** Glowing green arrows lie on the road along the whole route, every 25 m and every 10 m in bends, so at a junction they show which road to take.
 
 A course without a route has none of these. If the world's roads no longer have one of the route's ids (an edited road), the course still races, without them, and the console says which ids are missing.
 
