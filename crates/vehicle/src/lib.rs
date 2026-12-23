@@ -122,6 +122,18 @@ pub struct DrivetrainState {
 
 /// Low-speed floor for slip denominators: keeps the explicit integration stable at 360 Hz.
 const SLIP_SPEED_FLOOR: f32 = 3.0;
+/// Auto-hold (see `update_hold`): it comes on below the first speed and lets go above the
+/// second (something pushes the car), m/s.
+const HOLD_SPEED: f32 = 0.5;
+const HOLD_RELEASE_SPEED: f32 = 1.0;
+/// A pedal pressed less than this isn't pressed.
+const HOLD_PEDAL: f32 = 0.02;
+/// Seconds it takes to come on fully, and its share of the brakes' torque.
+const HOLD_TIME: f32 = 0.4;
+const HOLD_BRAKE: f32 = 0.3;
+/// Static grip of a held tyre: how much of its load it holds with per metre the contact patch
+/// has moved, 1/m (a car on a 10 % slope settles 8 mm down it).
+const HOLD_STIFFNESS: f32 = 12.0;
 /// Wheel-spin sub-iterations per substep (see `step`).
 const WHEEL_ITERATIONS: u32 = 8;
 const TAU: f32 = core::f32::consts::TAU;
@@ -141,6 +153,10 @@ pub struct Vehicle {
     driveline: Driveline,
     /// Load at which the tyre's friction coefficient is `tyre.mu` (load sensitivity).
     nominal_load: f32,
+    /// Auto-hold, 0 (off) .. 1 (standing on the brakes).
+    hold: f32,
+    /// Per wheel, how far its contact patch has moved since it was held (forward, side), metres.
+    held: [[f32; 2]; MAX_WHEELS],
 }
 
 impl Vehicle {
@@ -166,6 +182,8 @@ impl Vehicle {
             weather: Weather::default(),
             assists: Assists::new(spec_assists),
             forces,
+            hold: 0.0,
+            held: [[0.0; 2]; MAX_WHEELS],
         }
     }
 
@@ -188,6 +206,8 @@ impl Vehicle {
         self.drivetrain = DrivetrainState { gear: 1, rpm: 0.0, ..Default::default() };
         self.forces.clear();
         self.assists.reset();
+        self.hold = 0.0;
+        self.held = [[0.0; 2]; MAX_WHEELS];
     }
 
     /// New tyres at ambient temperature (a pit stop).
@@ -232,6 +252,7 @@ impl Vehicle {
         let reversing = self.drivetrain.gear < 0;
         let (throttle, brake) = if reversing { (input.brake, input.throttle) } else { (input.throttle, input.brake) };
         self.update_gearbox(dt, &input, speed);
+        self.update_hold(dt, &input, chassis);
         let assist =
             self.assists.update(dt, (throttle, brake), &self.spec, &self.wheels, chassis, self.drivetrain.gear);
         let throttle = assist.throttle;
@@ -262,6 +283,7 @@ impl Vehicle {
         for i in 0..n {
             let ws = &self.spec.wheels[i];
             let state = &mut self.wheels[i];
+            let hold_t = self.hold * HOLD_BRAKE * self.spec.brakes.max_torque * ws.brake_share;
             if ws.steer {
                 state.steer_angle += (target - state.steer_angle).clamp(-rate, rate);
             }
@@ -277,6 +299,7 @@ impl Vehicle {
                 state.compression = 0.0;
                 state.load = 0.0;
                 state.long_force = 0.0;
+                self.held[i] = [0.0; 2];
                 state.center = mount - up * ws.suspension.rest_length;
                 if let Some(th) = &self.spec.tyre.thermal {
                     th.step(&mut state.tyre, 0.0, 0.0, state.spin_rate * ws.radius, dt);
@@ -284,7 +307,8 @@ impl Vehicle {
                 // Free wheel: drive and brakes act on spin only.
                 let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share * assist.brake_scale[i]
                     + assist.extra_brake[i]
-                    + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 };
+                    + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 }
+                    + hold_t;
                 let drive_t = drive[i];
                 state.drive_torque = drive_t;
                 state.spin_rate += drive_t / ws.inertia * dt;
@@ -340,7 +364,8 @@ impl Vehicle {
             state.drive_torque = drive_t;
             let brake_t = brake * self.spec.brakes.max_torque * ws.brake_share * assist.brake_scale[i]
                 + assist.extra_brake[i]
-                + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 };
+                + if ws.handbrake { input.handbrake * self.spec.brakes.handbrake_torque } else { 0.0 }
+                + hold_t;
 
             // Wheel spin against the longitudinal tyre force. The tyre is far stiffer than
             // the wheel's inertia, so this runs in WHEEL_ITERATIONS smaller steps and the
@@ -364,6 +389,26 @@ impl Vehicle {
             let total = (fx * fx + fy_raw * fy_raw).sqrt();
             let fy = if total > peak && total > 0.0 { fy_raw * peak / total } else { fy_raw };
             state.spin_angle = wrap(state.spin_angle + state.spin_rate * dt);
+            // Held: the tyre also grips the spot it stands on, up to the same limit. Slip alone
+            // gives no force at rest, so on any slope the car would creep.
+            let (fx, fy) = if self.hold >= 1.0 && state.spin_rate == 0.0 {
+                let moved = &mut self.held[i];
+                *moved = [moved[0] + v_long * dt, moved[1] + v_lat * dt];
+                let k = HOLD_STIFFNESS * load;
+                let (hx, hy) = (fx - k * moved[0], fy - k * moved[1]);
+                let total = (hx * hx + hy * hy).sqrt();
+                if total > peak {
+                    // It slides: the spot it grips comes along.
+                    let s = peak / total;
+                    *moved = [moved[0] * s, moved[1] * s];
+                    (hx * s, hy * s)
+                } else {
+                    (hx, hy)
+                }
+            } else {
+                self.held[i] = [0.0; 2];
+                (fx, fy)
+            };
             // Heat and wear from the power the contact patch dissipates sliding.
             if tyre.thermal.is_some() || tyre.wear.is_some() {
                 let slide = (fx * (state.spin_rate * ws.radius - v_long)).abs() + (fy * v_lat).abs();
@@ -449,6 +494,19 @@ impl Vehicle {
         let braking = (1.0 - throttle) * e.engine_brake * above_idle * if engine_spin > 0.0 { 1.0 } else { -1.0 };
         let engine = drive - braking;
         engine * ratio * self.spec.gearbox.efficiency
+    }
+
+    /// Auto-hold: a car with an automatic gearbox that has all but stopped, with neither pedal
+    /// pressed, stands on its brakes until one is. Otherwise it would roll off down slopes too
+    /// slight to see.
+    fn update_hold(&mut self, dt: f32, input: &DriverInput, chassis: &ChassisState) {
+        let limit = if self.hold > 0.0 { HOLD_RELEASE_SPEED } else { HOLD_SPEED };
+        let pedals = input.throttle > HOLD_PEDAL || input.brake > HOLD_PEDAL;
+        self.hold = if !self.spec.gearbox.automatic || pedals || chassis.linvel.length() > limit {
+            0.0
+        } else {
+            (self.hold + dt / HOLD_TIME).min(1.0)
+        };
     }
 
     fn update_gearbox(&mut self, dt: f32, input: &DriverInput, speed: f32) {

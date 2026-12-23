@@ -597,6 +597,58 @@ mod tests {
         assert!(sim.vehicle(car).unwrap().wheels.iter().all(|w| w.in_contact));
     }
 
+    /// A car facing down (or, with a negative `pitch`, up) a slope, radians.
+    fn on_slope(pitch: f32) -> (Simulation, CarId) {
+        let mut sim = Simulation::new();
+        sim.add_box([0.0, -1.0, 0.0], [50.0, 1.0, 200.0], 0.0, pitch, Surface::Asphalt);
+        let car = sim.spawn_car(CarSpec::from_json(SAMPLE_CAR).unwrap(), [0.0, 0.65, 0.0], 0.0);
+        (sim, car)
+    }
+
+    fn run(sim: &mut Simulation, seconds: u32) {
+        for _ in 0..TICK_RATE * seconds {
+            sim.step();
+        }
+    }
+
+    #[test]
+    fn stands_still_with_no_pedal_pressed_even_on_a_slope() {
+        for pitch in [0.0, 0.012, -0.012, 0.1, -0.1] {
+            let (mut sim, car) = on_slope(pitch);
+            run(&mut sim, 3);
+            let from = sim.chassis(car).unwrap().position;
+            run(&mut sim, 30);
+            let moved = (sim.chassis(car).unwrap().position - from).length();
+            assert!(moved < 0.01, "pitch {pitch}: moved {moved} m in 30 s");
+        }
+    }
+
+    #[test]
+    fn stands_still_until_a_pedal_is_pressed_then_drives_off_at_once() {
+        let speed_after = |rest: u32| {
+            let (mut sim, car) = sim_with_car();
+            sim.set_input(car, DriverInput { handbrake: 1.0, throttle: 0.05, ..Default::default() });
+            run(&mut sim, 1);
+            sim.set_input(car, DriverInput::default());
+            run(&mut sim, rest);
+            sim.set_input(car, DriverInput { throttle: 0.6, ..Default::default() });
+            run(&mut sim, 1);
+            sim.vehicle(car).unwrap().drivetrain.speed
+        };
+        let (held, free) = (speed_after(3), speed_after(0));
+        assert!(held > 2.0 && (held - free).abs() < 0.2, "{held} m/s from the hold, {free} m/s without");
+    }
+
+    #[test]
+    fn coasting_is_not_held() {
+        let (mut sim, car) = sim_with_car();
+        run(&mut sim, 1);
+        sim.set_car_speed(car, 5.0);
+        run(&mut sim, 2);
+        let v = sim.vehicle(car).unwrap().drivetrain.speed;
+        assert!(v > 3.0, "rolls on at {v} m/s");
+    }
+
     #[test]
     fn full_throttle_reaches_100_kmh_in_a_plausible_time() {
         let (mut sim, car) = sim_with_car();

@@ -22,6 +22,11 @@
 - **Test:** in <https://g-t-georgiev.github.io/meridian-drive/?at=188,-816>, stop under the bridge and turn around. Then back the car against a wall.
 - **Expected:** the camera stays under the bridge with the car. When a wall, pillar or hillside is between them, it moves in front of it at once and eases back out as you drive away. Right against a wall it rises and looks over the roof. Other cars don't move it.
 
+**Added since:** the car stands still when you let go of everything (auto-hold).
+
+- **Test:** in <https://g-t-georgiev.github.io/meridian-drive/>, press nothing for half a minute. The start is on a slight downhill slope. Then drive off, let go at speed, and stop on a hill.
+- **Expected:** the car stays where it is and reads 0 km/h, on hills too. It drives off at once when you accelerate, and still rolls on when you let go at speed ([vehicle](../../crates/vehicle/README.md#standing-still)).
+
 **Limits:**
 
 - Single player only.
