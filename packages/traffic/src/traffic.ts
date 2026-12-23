@@ -104,7 +104,7 @@ export class TrafficCar {
   /** Seconds it has stood still, and waited at a junction. */
   still = 0;
   waited = 0;
-  /** Where it is (its centre, moved over by its dodge) and its direction of travel. */
+  /** Where it is (its centre) and the direction it points in. */
   readonly at: LanePoint = { x: 0, y: 0, z: 0, dx: 0, dz: 1, grade: 0 };
   /** The game's own: seconds a physical car has been far from its lane. */
   lost = 0;
@@ -255,6 +255,17 @@ export class Traffic {
     if (f.length) car.read(f, 0);
   }
 
+  /**
+   * Takes a physical car (synced) back from the physics where it is: its centre and the
+   * direction (dx, dz) it points in. The model moves it on from there, easing it back to the
+   * middle of its lane.
+   */
+  release(car: TrafficCar, x: number, z: number, dx: number, dz: number): void {
+    this.core.release(car.id, x, z, dx, dz);
+    const f = this.core.car(car.id);
+    if (f.length) car.read(f, 0);
+  }
+
   /** The point `ahead` metres along a car's lanes from its centre (clamped to its plan). */
   pointAhead(car: TrafficCar, ahead: number, out: LanePoint = { x: 0, y: 0, z: 0, dx: 0, dz: 1, grade: 0 }): LanePoint {
     const f = this.core.point_ahead(car.id, ahead);
@@ -262,7 +273,7 @@ export class Traffic {
     return out;
   }
 
-  /** A car's centre (on its lane, moved over by its `dodge`), with the direction of travel. */
+  /** A car's centre, with the direction it points in. */
   position(car: TrafficCar, out?: LanePoint): LanePoint {
     if (!out) return car.at;
     Object.assign(out, car.at);

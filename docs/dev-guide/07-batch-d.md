@@ -47,7 +47,7 @@
 
 ## Traffic model in Rust (#58)
 
-- **What:** `crates/traffic-core`, run in WASM. It's bit-exact across browsers, and a CI scenario checks the hash (`80:168fb314`).
+- **What:** `crates/traffic-core`, run in WASM. It's bit-exact across browsers, and a CI scenario checks that the hash is the same natively and in WASM.
 - **Expected:** the same traffic behaviour as before #58.
 
 ## Pedestrian AI, layers L1–L6 (#59, #61–#65)

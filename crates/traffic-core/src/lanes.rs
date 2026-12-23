@@ -342,7 +342,10 @@ impl LaneGraph {
         let ea = la.point_at(la.length);
         let eb = lb.point_at(0.0);
         let chord = libm::hypot(p3[0] - p0[0], p3[2] - p0[2]);
-        let handle = (chord / 3.0).max(3.0);
+        // A U-turn swings out however close its two lanes are; anything else keeps to its chord,
+        // or a short one would loop.
+        let back = ea.dx * eb.dx + ea.dz * eb.dz < -0.5;
+        let handle = if back { (chord / 3.0).max(3.0) } else { chord / 3.0 };
         let p1 = [p0[0] + ea.dx * handle, p0[1], p0[2] + ea.dz * handle];
         let p2 = [p3[0] - eb.dx * handle, p3[1], p3[2] - eb.dz * handle];
         let pts: Vec<V3> = (0..=CONNECTOR_STEPS)
@@ -447,10 +450,11 @@ fn slice(points: &[V3], st: &[f64], s0: f64, s1: f64) -> Vec<V3> {
     out
 }
 
-/// A polyline moved `lateral` metres to the left of travel (negative: right).
+/// A polyline moved `lateral` metres to the left of travel (negative: right). On the inside of
+/// a corner tighter than that it would fold back on itself: the points that do are left out.
 fn offset(points: &[V3], lateral: f64) -> Vec<V3> {
     let n = points.len();
-    (0..n)
+    let moved: Vec<V3> = (0..n)
         .map(|k| {
             let (a, b, p) = (points[k.saturating_sub(1)], points[(k + 1).min(n - 1)], points[k]);
             let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
@@ -461,7 +465,24 @@ fn offset(points: &[V3], lateral: f64) -> Vec<V3> {
             // Left of travel along (dx, dz) is (dz, -dx) with x east and z south.
             [p[0] + (dz / len) * lateral, p[1], p[2] - (dx / len) * lateral]
         })
-        .collect()
+        .collect();
+    let mut out: Vec<V3> = vec![moved[0]];
+    for k in 1..n {
+        let (a, b, q) = (points[k - 1], points[k], moved[k]);
+        let onwards = |from: V3| (q[0] - from[0]) * (b[0] - a[0]) + (q[2] - from[2]) * (b[2] - a[2]) > 0.0;
+        if k + 1 < n {
+            if onwards(out[out.len() - 1]) {
+                out.push(q);
+            }
+            continue;
+        }
+        // Both ends stay: the lane is joined to others there.
+        while out.len() > 1 && !onwards(out[out.len() - 1]) {
+            out.pop();
+        }
+        out.push(q);
+    }
+    out
 }
 
 /// The most each point may be driven at: `limit`, and less on a bend.

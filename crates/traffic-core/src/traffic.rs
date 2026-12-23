@@ -18,6 +18,9 @@
 //! - **Two levels of detail.** A car is kinematic (moved along its lane here) or physical
 //!   (driven in the physics by the game, near the player: `sync` brings its position and
 //!   speed back, and `a` is the acceleration to drive it with).
+//! - **Turning.** A kinematic car's front axle is on its lane and its rear axle is pulled along
+//!   behind (`trail`), as on a real car: it turns only by driving, around its rear axle, and
+//!   never sideways or on the spot where its lane has a corner.
 //!
 //! The same seed and the same focus, obstacles and keep-clear zone at each step give the same
 //! traffic, bit for bit, natively and in WebAssembly: all its maths is IEEE arithmetic and
@@ -81,10 +84,14 @@ const DODGE_RATE: f64 = 1.2;
 /// It reacts to an obstacle within this distance closing in faster than `THREAT_SPEED` m/s.
 const THREAT_DISTANCE: f64 = 45.0;
 const THREAT_SPEED: f64 = 4.0;
+/// And no faster than this fraction of its speed: a car can't move sideways standing still.
+const DODGE_SLOPE: f64 = 0.35;
 /// At most one horn per car this often, seconds.
 pub const HONK_EVERY: f64 = 3.0;
 /// A traffic car's length, metres.
 pub const CAR_LENGTH: f64 = 4.6;
+/// Front to rear axle of a traffic car, metres; its centre is halfway.
+pub const WHEELBASE: f64 = 2.7;
 
 #[derive(Clone, Debug)]
 pub struct TrafficCar {
@@ -113,6 +120,8 @@ pub struct TrafficCar {
     pub granted: Option<usize>,
     /// How far it has moved over in its lane, metres (positive is left).
     pub dodge: f64,
+    /// A kinematic car: where its rear axle is (x, z). Its front axle is on its lane.
+    pub rear: (f64, f64),
     /// Seconds since it last sounded its horn.
     pub since_honk: f64,
 }
@@ -134,6 +143,7 @@ impl TrafficCar {
             off_lane: 0.0,
             granted: None,
             dodge: 0.0,
+            rear: (0.0, 0.0),
             since_honk: f64::INFINITY,
         }
     }
@@ -218,7 +228,9 @@ impl Traffic {
             }
             car.v = (car.v + car.a * dt).max(0.0);
             car.s += car.v * dt;
-            if !self.advance(i) {
+            if self.advance(i) {
+                self.trail(i);
+            } else {
                 gone.push(self.cars[i].id);
             }
         }
@@ -298,13 +310,74 @@ impl Traffic {
         LanePoint::default()
     }
 
-    /// A car's centre (on its lane, moved over by its `dodge`), with the direction of travel.
+    /// A car's centre, with the direction it points in. A kinematic car's is halfway between
+    /// its axles; a physical car's is the point of its lane it is at, moved over by its `dodge`.
     pub fn position_of(&self, car: &TrafficCar) -> LanePoint {
-        let mut p = self.graph.lanes[car.lane()].point_at(car.s);
-        // Left of the direction of travel is (dz, -dx).
-        p.x += p.dz * car.dodge;
-        p.z -= p.dx * car.dodge;
-        p
+        let p = self.graph.lanes[car.lane()].point_at(car.s);
+        if car.physical {
+            return moved_over(p, car.dodge);
+        }
+        let front = self.front_of(car);
+        let (dx, dz) = direction(car.rear, (front.x, front.z)).unwrap_or((p.dx, p.dz));
+        LanePoint {
+            x: front.x - dx * WHEELBASE / 2.0,
+            y: p.y,
+            z: front.z - dz * WHEELBASE / 2.0,
+            dx,
+            dz,
+            grade: (front.y - p.y) / (WHEELBASE / 2.0),
+        }
+    }
+
+    /// Where a car's front axle goes: on its lane, moved over by its `dodge`.
+    fn front_of(&self, car: &TrafficCar) -> LanePoint {
+        moved_over(self.point_ahead(car, WHEELBASE / 2.0), car.dodge)
+    }
+
+    /// Pulls a kinematic car's rear axle along behind its front one, towards it and never
+    /// sideways, so that the car turns only as fast as it drives.
+    fn trail(&mut self, i: usize) {
+        let front = self.front_of(&self.cars[i]);
+        let car = &mut self.cars[i];
+        if let Some((dx, dz)) = direction(car.rear, (front.x, front.z)) {
+            car.rear = (front.x - dx * WHEELBASE, front.z - dz * WHEELBASE);
+        }
+    }
+
+    /// Points a kinematic car in the direction (dx, dz), with its front axle where it is.
+    fn point_along(&mut self, i: usize, dx: f64, dz: f64) {
+        let front = self.front_of(&self.cars[i]);
+        self.cars[i].rear = (front.x - dx * WHEELBASE, front.z - dz * WHEELBASE);
+    }
+
+    /// Lines a kinematic car up with its lane.
+    fn align(&mut self, i: usize) {
+        let car = &self.cars[i];
+        let p = self.graph.lanes[car.lane()].point_at(car.s);
+        self.point_along(i, p.dx, p.dz);
+    }
+
+    /// Has a car driven in the physics, or moved along its lane again (lined up with it; see
+    /// `release` to go on from where the physics left it).
+    pub fn set_physical(&mut self, id: u32, physical: bool) {
+        let Some(i) = self.index_of(id) else { return };
+        let was = std::mem::replace(&mut self.cars[i].physical, physical);
+        if was && !physical {
+            self.align(i);
+        }
+    }
+
+    /// Takes a car back from the physics, `sync`ed, where it is: its centre (x, z) and the
+    /// direction it points in (any length). It eases back to the middle of its lane from there.
+    pub fn release(&mut self, id: u32, x: f64, z: f64, dx: f64, dz: f64) {
+        let Some(i) = self.index_of(id) else { return };
+        let on_lane = self.point_ahead(&self.cars[i], WHEELBASE / 2.0);
+        let (dx, dz) = direction((0.0, 0.0), (dx, dz)).unwrap_or((on_lane.dx, on_lane.dz));
+        let (rx, rz) = (x + dx * WHEELBASE / 2.0 - on_lane.x, z + dz * WHEELBASE / 2.0 - on_lane.z);
+        let car = &mut self.cars[i];
+        car.physical = false;
+        car.dodge = rx * on_lane.dz - rz * on_lane.dx;
+        self.point_along(i, dx, dz);
     }
 
     /// Puts a car on `lane` at station `s` going `v` m/s (tests, scripted scenes); its id.
@@ -314,6 +387,7 @@ impl Traffic {
         self.cars.push(TrafficCar::new(id, lane, s, v, pace, paint));
         let i = self.cars.len() - 1;
         self.plan(i);
+        self.align(i);
         id
     }
 
@@ -348,6 +422,10 @@ impl Traffic {
             mix(milli(c.s));
             mix(milli(c.v));
             mix(milli(c.dodge));
+            if !c.physical {
+                mix(milli(c.rear.0));
+                mix(milli(c.rear.1));
+            }
         }
         format!("{}:{h:08x}", self.cars.len())
     }
@@ -495,7 +573,7 @@ impl Traffic {
 
     /// Moves cars over, away from an obstacle closing in fast from behind or head-on, and back
     /// when it has gone; sounds the horn when one does. Every car eases towards where it wants
-    /// to be at `DODGE_RATE`.
+    /// to be at `DODGE_RATE`, slower when it drives slowly.
     fn react(&mut self, dt: f64, obstacles: &[Obstacle]) {
         self.honks.clear();
         for car in &mut self.cars {
@@ -528,7 +606,7 @@ impl Traffic {
                     want = if left.abs() > 0.5 { -left.signum() * DODGE } else { -DODGE };
                 }
             }
-            let step = DODGE_RATE * dt;
+            let step = DODGE_RATE.min(car.v * DODGE_SLOPE) * dt;
             car.dodge += (want - car.dodge).clamp(-step, step);
             if threat && car.since_honk >= HONK_EVERY {
                 car.since_honk = 0.0;
@@ -664,10 +742,25 @@ impl Traffic {
             self.cars.push(TrafficCar::new(id, lane, s, v, pace, paint));
             let i = self.cars.len() - 1;
             self.plan(i);
+            self.align(i);
             let cars = &self.cars;
             let list = self.occupancy.entry(lane).or_default();
             list.push(i);
             list.sort_by(|&a, &b| cars[a].s.total_cmp(&cars[b].s).then(cars[a].id.cmp(&cars[b].id)));
         }
     }
+}
+
+/// `p` moved `dodge` metres to the left of its direction of travel, which is (dz, -dx).
+fn moved_over(mut p: LanePoint, dodge: f64) -> LanePoint {
+    p.x += p.dz * dodge;
+    p.z -= p.dx * dodge;
+    p
+}
+
+/// The unit direction from `a` to `b`, or none when they are the same point.
+fn direction(a: (f64, f64), b: (f64, f64)) -> Option<(f64, f64)> {
+    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
+    let len = libm::hypot(dx, dz);
+    (len > 1e-6).then(|| (dx / len, dz / len))
 }

@@ -261,8 +261,9 @@ fn moves_over_and_honks_for_a_car_closing_in_fast_from_behind_then_moves_back() 
     assert_eq!(honks, 1);
     let on_lane = g.lanes[l].point_at(c.s);
     let moved = t.position_of(c);
-    // East is +x; its right is +z (south).
-    assert!(close(moved.z - on_lane.z, -c.dodge, 1e-5));
+    // East is +x; its right is +z (south). Its centre follows its front axle over.
+    let over = moved.z - on_lane.z;
+    assert!(over > 0.8 && over <= -c.dodge + 1e-5, "{over} of {}", -c.dodge);
     for _ in 0..120 * 3 {
         t.step(1.0 / 120.0, None, &[]);
     }
@@ -348,4 +349,95 @@ fn a_physical_car_leaves_the_traffic_at_the_end_of_a_road_that_leads_nowhere() {
     assert!(t.index_of(id).is_some());
     t.sync(id, end.x + end.dx, end.z + end.dz, 10.0);
     assert!(t.index_of(id).is_none());
+}
+
+/// A road with a right-angle corner half way, as a map draws it: no curve.
+fn cornered() -> LaneGraph {
+    let pts = [[-100.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 100.0]];
+    LaneGraph::new(vec![road("bend", "A", "B", &pts, "residential")])
+}
+
+/// The heading a car is drawn at, radians.
+fn heading(t: &Traffic, id: u32) -> f64 {
+    let p = t.position_of(car(t, id));
+    p.dx.atan2(p.dz)
+}
+
+fn turned(from: f64, to: f64) -> f64 {
+    (to - from).sin().atan2((to - from).cos()).abs()
+}
+
+#[test]
+fn turns_by_driving_round_a_corner_never_on_the_spot_or_sideways() {
+    use traffic_core::traffic::WHEELBASE;
+    let g = cornered();
+    let mut t = Traffic::new(g.clone(), TrafficOptions::new(1, 0));
+    let id = t.place(lane(&g, "bend:f0"), 60.0, 8.0, 1.0, 0);
+    let start = heading(&t, id);
+    let (mut last, mut rear) = (start, car(&t, id).rear);
+    for _ in 0..120 * 8 {
+        t.step(1.0 / 120.0, None, &[]);
+        let (now, c) = (heading(&t, id), car(&t, id));
+        // At most the full lock of a car: its distance driven over its wheelbase.
+        assert!(turned(last, now) <= c.v / 120.0 / WHEELBASE * 1.05 + 1e-9, "{} at {} m/s", turned(last, now), c.v);
+        // The rear axle rolls the way the car points: it doesn't slide sideways.
+        let (rx, rz) = (c.rear.0 - rear.0, c.rear.1 - rear.1);
+        let p = t.position_of(c);
+        assert!((rx * p.dz - rz * p.dx).abs() < 1e-3);
+        (last, rear) = (now, c.rear);
+    }
+    assert!(close(turned(start, last), PI / 2.0, 0.05), "it took the corner");
+}
+
+#[test]
+fn a_standing_car_does_not_move_or_turn_for_a_car_closing_in() {
+    let g = crossroads();
+    let mut t = Traffic::new(g.clone(), TrafficOptions::new(1, 0));
+    let l = lane(&g, "w:f0");
+    let id = t.place(l, 100.0, 0.0, 1.0, 0);
+    let ahead = g.lanes[l].point_at(107.0);
+    let behind = g.lanes[l].point_at(75.0);
+    let stopped = Obstacle { x: ahead.x, z: ahead.z, heading: PI / 2.0, speed: 0.0, length: 4.4, person: false };
+    let fast = Obstacle { x: behind.x, z: behind.z, speed: 20.0, ..stopped };
+    let before = t.position_of(car(&t, id));
+    for _ in 0..120 {
+        t.step(1.0 / 120.0, None, &[stopped, fast]);
+    }
+    let after = t.position_of(car(&t, id));
+    assert!(close(after.z, before.z, 0.05) && close(after.dx, 1.0, 1e-3));
+}
+
+#[test]
+fn goes_on_from_where_the_physics_left_it_and_eases_back_to_its_lane() {
+    let g = crossroads();
+    let mut t = Traffic::new(g.clone(), TrafficOptions::new(1, 0));
+    let l = lane(&g, "w:f0");
+    let id = t.place(l, 60.0, 10.0, 1.0, 0);
+    t.set_physical(id, true);
+    let on = g.lanes[l].point_at(62.0);
+    let (x, z) = (on.x, on.z + 0.5);
+    t.sync(id, x, z, 10.0);
+    // Pointing 0.1 rad to the left of the lane (east is +x, its left -z).
+    t.release(id, x, z, 0.1f64.cos(), -(0.1f64.sin()));
+    let p = t.position_of(car(&t, id));
+    assert!(close(p.x, x, 0.02) && close(p.z, z, 0.02) && close(p.dz, -(0.1f64.sin()), 1e-6));
+    for _ in 0..120 * 4 {
+        t.step(1.0 / 120.0, None, &[]);
+    }
+    let p = t.position_of(car(&t, id));
+    assert!(close(p.z, on.z, 0.01) && close(p.dx, 1.0, 1e-3));
+}
+
+#[test]
+fn a_lane_inside_a_tight_corner_does_not_fold_back() {
+    // Two corners closer together than the lane is wide of the centreline.
+    let pts = [[-60.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.6, 0.0, 0.6], [0.6, 0.0, 60.0]];
+    let g = LaneGraph::new(vec![road("tight", "A", "B", &pts, "residential")]);
+    for l in g.lanes.iter().filter(|l| l.kind == LaneKind::Road) {
+        for w in l.points.windows(3) {
+            let (u, v) = ([w[1][0] - w[0][0], w[1][2] - w[0][2]], [w[2][0] - w[1][0], w[2][2] - w[1][2]]);
+            let angle = (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).abs();
+            assert!(angle < 1.7, "{} turns {angle} rad at one point", l.id);
+        }
+    }
 }
