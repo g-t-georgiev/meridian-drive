@@ -441,3 +441,35 @@ fn a_lane_inside_a_tight_corner_does_not_fold_back() {
         }
     }
 }
+
+#[test]
+fn drives_straight_past_a_jog_where_a_road_splits() {
+    // A two-way road going west splits: its westbound half starts with a short slanting piece.
+    let mut half = road("half", "J", "W", &[[0.0, 0.0, 0.0], [-6.0, 0.0, -5.0], [-120.0, 0.0, -5.0]], "primary");
+    (half.lanes_forward, half.lanes_backward) = (3, 0);
+    let mut whole = road("whole", "J", "E", &[[0.0, 0.0, 0.0], [150.0, 0.0, 0.0]], "primary");
+    (whole.lanes_forward, whole.lanes_backward) = (2, 2);
+    let g = LaneGraph::new(vec![half, whole]);
+    let mut t = Traffic::new(g.clone(), TrafficOptions::new(1, 0));
+    let id = t.place(lane(&g, "whole:b0"), 60.0, 12.0, 1.0, 0);
+    let start = heading(&t, id);
+    let (mut most, mut slowest) = (0.0f64, f64::INFINITY);
+    for _ in 0..120 * 12 {
+        t.step(1.0 / 120.0, None, &[]);
+        most = most.max(turned(start, heading(&t, id)));
+        slowest = slowest.min(car(&t, id).v);
+    }
+    assert!(t.position_of(car(&t, id)).x < -30.0);
+    assert!(most < 0.35, "swerves {most} rad");
+    assert!(slowest > 7.0, "slows to {slowest} m/s");
+}
+
+#[test]
+fn a_real_corner_near_a_junction_keeps_its_lane() {
+    // Turns to run beside no other road there: not a jog.
+    let bend = road("bend", "J", "A", &[[0.0, 0.0, 0.0], [0.0, 0.0, 12.0], [80.0, 0.0, 12.0]], "residential");
+    let on = road("on", "J", "B", &[[0.0, 0.0, 0.0], [0.0, 0.0, -80.0]], "residential");
+    let g = LaneGraph::new(vec![bend, on]);
+    let start = g.lanes[lane(&g, "bend:f0")].point_at(0.0);
+    assert!(close(start.z, 8.0, 1e-9) && start.dz > 0.9);
+}

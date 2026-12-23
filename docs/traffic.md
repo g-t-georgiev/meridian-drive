@@ -20,7 +20,8 @@ It is in Rust for determinism across browsers. Its maths is IEEE arithmetic and 
 `crates/traffic-core/src/lanes.rs` builds the lanes from the road graph:
 
 - **Road lanes.** Every motorway to residential road gets one lane per lane it has, each way. Forward lanes run from the road's start to its end, backward lanes the other way, both on the right of the divider. Service roads and tracks stay empty. A lane stops 8 m short of each junction (at most a third of the road), so a turn through the junction has room.
-- **Connectors.** Through each junction, every lane coming in joins every other road going out, by a smooth curve. Lanes and curves never fold back on themselves, however tight the corner. It joins the lane at the same position from the divider, or the outermost one there is. A dead end gets a U-turn.
+- **Jogs.** Where a road splits in two, the map often draws a short slanting piece from one centreline to the other. A lane starts after such a piece (within 20 m of the junction, no further sideways than half the road) when the road then lines up with another one there, so traffic drives straight past it.
+- **Connectors.** Through each junction, every lane coming in joins every other road going out, by a smooth curve. Lanes and curves never fold back on themselves, however tight the corner. It joins the lane at the same position from the divider, or the outermost one there is. Straight on, where the numbers of lanes differ, it joins the lane that lies straight ahead. A dead end gets a U-turn.
 - **Conflicts.** Two connectors of a junction conflict when they come from different lanes and either cross or end in the same lane.
 - **Speeds.** Each point of a lane has the most it may be driven at: the road's speed limit (by class where OSM has none), and on a bend whatever keeps the sideways acceleration within 2.5 m/s².
 
