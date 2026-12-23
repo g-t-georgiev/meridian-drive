@@ -6,7 +6,9 @@
  *   to one) is lowered under it: next to each other, two roads' earthworks can leave one's bank
  *   across the other's lanes;
  * - a building whose footprint stands in a street is drawn in until it is clear of the
- *   roadway, or left out when it can't be (map data isn't that exact).
+ *   roadway, or left out when it can't be (map data isn't that exact);
+ * - a building the map lists as lower than a person gets one storey: such heights are survey
+ *   mistakes, and draw as a bare slab.
  */
 import {
   HEIGHT_RES,
@@ -31,6 +33,11 @@ const ALONG = 3;
 const INTO = 0.1;
 /** Roads that may run through a building (a garage's way in, a yard). */
 const THROUGH = new Set(['service', 'track']);
+
+/** A mapped building lower than this has a wrong height, metres ... */
+const TOO_LOW = 2;
+/** ... and gets this one. */
+const ONE_STOREY = 3;
 
 type Outline = [number, number][];
 
@@ -168,12 +175,13 @@ export function clearAsphalt(tile: TileData, asphalt: Pick<MeshBuilder, 'positio
 
 function fitBuildings(tile: TileData, network: RoadNetwork): TileData['buildings'] {
   if (!tile.buildings.length) return tile.buildings;
+  const buildings = tile.buildings.map((b) => (isTooLow(b) ? { ...b, height: ONE_STOREY } : b));
   // The tile's own buildings reach past its sides: the roads near any of them.
   const all = tile.buildings.flatMap((b) => b.outline);
   const roads = [...network.all()].filter(
     (e) => !e.tunnel && !isElevated(e) && !THROUGH.has(e.roadClass) && boxesMeet(all, e, roadWidth(e) / 2),
   );
-  return tile.buildings.flatMap((b) => {
+  return buildings.flatMap((b) => {
     const near = roads.filter((e) => boxesMeet(b.outline, e, roadWidth(e) / 2));
     if (!near.some((e) => standsIn(b.outline, e))) return [b];
     const [cx, cz] = [0, 1].map((i) => b.outline.reduce((n, p) => n + p[i], 0) / b.outline.length);
@@ -184,6 +192,9 @@ function fitBuildings(tile: TileData, network: RoadNetwork): TileData['buildings
     return [];
   });
 }
+
+/** Buildings added in the editor (`x:`) are as low as their author made them. */
+const isTooLow = (b: TileData['buildings'][number]) => b.height > 0 && b.height < TOO_LOW && !b.id.startsWith('x:');
 
 function boxesMeet(outline: Outline, e: RoadEdgeInfo, half: number): boolean {
   for (const [i, k] of [
