@@ -1,7 +1,8 @@
 /**
  * The HUD in the DOM: speed, gear and an rpm bar with its redline and shift light at the
  * bottom right, assist lights beside them, and the telemetry overlay (one row per wheel)
- * at the top right. Elements are built once; each frame only changes text and styles.
+ * at the right, under the EVENTS button. Elements are built once; each frame only changes text and styles.
+ * The `--hud-*` colours, shared by every HUD view, are in index.html.
  */
 import type { HudReadout } from './readout.ts';
 
@@ -11,32 +12,33 @@ export interface HudSink {
 }
 
 const CSS = `
-.hud { position: fixed; right: 18px; bottom: 26px; pointer-events: none; font-variant-numeric: tabular-nums;
-  text-align: right; text-shadow: 0 1px 3px #000a; }
+.hud { position: fixed; right: 18px; bottom: 32px; pointer-events: none; padding: 10px 14px;
+  background: var(--hud-panel); color: var(--hud-text); border-radius: 10px; font-variant-numeric: tabular-nums;
+  text-align: right; }
 .hud .speed { font: 600 52px/1 system-ui, sans-serif; }
-.hud .unit { font-size: 13px; opacity: .7; margin-left: 4px; }
+.hud .unit { font-size: 13px; color: var(--hud-muted); margin-left: 4px; }
 .hud .gear { display: inline-block; min-width: 1.2em; margin-left: 14px; font: 700 40px/1 system-ui, sans-serif;
   text-align: center; }
-.hud .rpm { position: relative; width: 240px; height: 8px; margin: 8px 0 0 auto; background: #ffffff22; border-radius: 4px;
+.hud .rpm { position: relative; width: 240px; height: 8px; margin: 8px 0 0 auto; background: #ffffff33; border-radius: 4px;
   overflow: hidden; }
 .hud .rpm i { position: absolute; inset: 0 auto 0 0; background: #e8edf2; border-radius: 4px; }
-.hud .rpm b { position: absolute; top: 0; bottom: 0; right: 0; background: #d33a2c66; }
+.hud .rpm b { position: absolute; top: 0; bottom: 0; right: 0; background: #ff5b4599; }
 .hud.shift .rpm i { background: #ff5b45; }
 .hud .pedals { display: flex; gap: 4px; justify-content: flex-end; margin-top: 6px; }
-.hud .pedals span { width: 117px; height: 3px; background: #ffffff1a; position: relative; }
+.hud .pedals span { width: 117px; height: 4px; background: #ffffff33; position: relative; }
 .hud .pedals i { position: absolute; inset: 0 auto 0 0; }
 .hud .assists { margin-top: 8px; display: flex; gap: 6px; justify-content: flex-end; font: 600 11px/1 system-ui; }
-.hud .assists span { padding: 3px 6px; border-radius: 3px; border: 1px solid #ffffff40; opacity: .55; }
-.hud .assists span.on { opacity: 1; }
+.hud .assists span { padding: 3px 6px; border-radius: 3px; border: 1px solid #ffffff40; color: var(--hud-muted); }
+.hud .assists span.on { color: var(--hud-text); border-color: #ffffff99; }
 .hud .assists span.act { background: #f0b429; color: #111; border-color: #f0b429; }
-.telemetry { position: fixed; right: 12px; top: 10px; pointer-events: none; background: #0b0d10cc; padding: 8px 10px;
+.telemetry { position: fixed; right: 12px; top: 128px; pointer-events: none; background: var(--hud-panel); color: var(--hud-text); padding: 8px 10px;
   border-radius: 6px; font: 12px/1.5 ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .telemetry table { border-collapse: collapse; }
 .telemetry th, .telemetry td { padding: 0 6px; text-align: right; }
-.telemetry th { font-weight: 600; opacity: .7; }
+.telemetry th { font-weight: 600; color: var(--hud-muted); }
 .telemetry tr.slide td { color: #f0b429; }
 .telemetry tr.air td { opacity: .45; }
-.telemetry .hint { opacity: .6; margin-top: 4px; }
+.telemetry .hint { color: var(--hud-muted); margin-top: 4px; }
 `;
 
 const COLUMNS = ['', 'slip', 'angle', 'load kN', 'temp °C', 'wear', 'surface'] as const;

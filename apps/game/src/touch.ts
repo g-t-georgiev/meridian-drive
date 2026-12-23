@@ -78,9 +78,9 @@ const BUTTONS: { code: string; label: string; cls: string }[] = [
 const CSS = `
 .touch { position: fixed; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none;
   font: 700 14px/1 system-ui, sans-serif; color: #fff; }
-.touch button { position: absolute; pointer-events: auto; touch-action: none; border: 2px solid #ffffff55;
-  background: #0b0d1055; color: inherit; font: inherit; border-radius: 16px; }
-.touch button.on { background: #ffffff40; border-color: #fff; }
+.touch button { position: absolute; pointer-events: auto; touch-action: none; border: 2px solid #ffffff99;
+  background: #0b0d1099; color: inherit; font: inherit; border-radius: 16px; }
+.touch button.on { background: #5b6672cc; border-color: #fff; }
 .touch .steer { bottom: 24px; width: 88px; height: 88px; font-size: 28px; }
 .touch .left { left: 20px; }
 .touch .right { left: 124px; }
@@ -88,9 +88,9 @@ const CSS = `
 .touch .throttle { right: 20px; }
 .touch .brake { right: 128px; height: 92px; }
 .touch .hand { right: 128px; bottom: 132px; width: 92px; height: 48px; font-size: 12px; }
-.touch .small { top: 60px; width: 64px; height: 40px; font-size: 12px; border-radius: 10px; }
-.touch .t-race { right: 16px; }
-.touch .t-data { right: 88px; }
+.touch .small { top: 12px; width: 64px; height: 40px; font-size: 12px; border-radius: 10px; }
+.touch .t-race { right: 12px; }
+.touch .t-data { right: 84px; }
 @media (max-width: 480px) {
   .touch .steer { width: 64px; height: 64px; bottom: 20px; }
   .touch .left { left: 12px; }
@@ -100,8 +100,26 @@ const CSS = `
   .touch .brake { right: 92px; height: 72px; }
   .touch .hand { right: 92px; bottom: 100px; width: 72px; }
 }
-/* The speed readout moves up, clear of the pedals. */
-body.touch-on .hud { bottom: 200px; }
+/* The rest of the HUD makes room: EVENTS joins the button row, and the speed readout is a
+   small one under it (upright phones: above the pedals, with the button row below the race time and splits), without the pedal bars and assists. */
+body.touch-on .events-button { top: 12px; right: 156px; height: 40px; border-radius: 10px; }
+body.touch-on .events-list { top: 60px; }
+body.touch-on .hud { top: 60px; bottom: auto; right: 12px; padding: 8px 12px; }
+body.touch-on .hud .speed { font-size: 36px; }
+body.touch-on .hud .gear { font-size: 28px; }
+body.touch-on .hud .rpm { width: 160px; }
+body.touch-on .hud .pedals, body.touch-on .hud .assists { display: none; }
+body.touch-on .telemetry { left: 12px; right: auto; }
+body.touch-on .events-near { width: max-content; max-width: 360px; box-sizing: border-box; }
+@media (max-width: 480px) {
+  .touch .small { top: 190px; }
+  body.touch-on #status { display: none; }
+  body.touch-on .events-button { top: 190px; }
+  body.touch-on .race .result { margin-top: 146px; }
+  body.touch-on .events-list, body.touch-on .telemetry { top: 238px; }
+  body.touch-on .hud { top: auto; bottom: 164px; }
+  body.touch-on .events-near { bottom: 260px; max-width: 92vw; }
+}
 `;
 
 export class TouchControlsView {

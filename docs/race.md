@@ -10,7 +10,7 @@ A race is a timed run through a course's gates, against your personal best. Your
 | C   | Switch to the next course of this world                         |
 | Esc | Leave the race (the car stays where it is, free roam continues) |
 
-When a race starts, the car is put on the start line and held on its brakes for a 3-second countdown. Then drive through the gates in order. The next gate has a green banner under its arch, and the finish has a chequered one. At each gate the HUD shows your split against your best: green when you're ahead, red when you're behind. At the finish it shows your time and whether it's a new personal best.
+When a race starts, the car is put on the start line and held on its brakes for a 3-second countdown. Then drive through the gates in order. The next gate has a green banner under its arch, and the finish has a chequered one. At each gate the HUD shows your split against your best: green when you're ahead, red when you're behind. At the finish a card shows your time, whether it's a new personal best and, for an event, the medal and the next one's time.
 
 `?race=<id>` starts that course as the game opens. `?course=<course JSON>` adds a course (in place of a saved one with the same id) and starts it; the editor's **Race here** uses it, so a course can be raced before it is saved.
 

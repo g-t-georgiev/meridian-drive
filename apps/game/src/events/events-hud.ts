@@ -1,6 +1,6 @@
 /**
  * The events' screens: the events list (L, or the EVENTS button), a prompt near a start
- * marker, and the medal with the race result. `eventsReadout` turns the director's state
+ * marker, and the medal, inside the race's result card. `eventsReadout` turns the director's state
  * into plain values; `EventsHudView` draws them in the DOM.
  */
 import { MEDAL_NAMES, type EventType, type Medal } from '@meridian/world-import/browser';
@@ -79,11 +79,8 @@ export function eventsReadout(
       medal: a.medal,
       newMedal: a.newMedal,
       line:
-        a.time === undefined
-          ? 'Out of time: no medal'
-          : a.medal
-            ? `${MEDAL_NAMES[a.medal]} medal`
-            : 'Finished: no medal',
+        // The result above it already says whether time ran out.
+        a.medal ? `${MEDAL_NAMES[a.medal]} medal` : 'No medal',
       next: next ? `${MEDAL_NAMES[next[0]]}: ${formatTime(next[1])}` : undefined,
     };
   }
@@ -113,25 +110,24 @@ function starSpans(doc: Document, m: Medal, cls = 'stars'): HTMLSpanElement {
 
 const CSS = `
 .events-button { position: fixed; right: 12px; top: 92px; font: 600 12px system-ui, sans-serif; padding: 6px 10px;
-  border-radius: 6px; border: 1px solid #fff4; background: #0b0d10aa; color: #fff; cursor: pointer; }
+  border-radius: 6px; border: 1px solid #fff6; background: var(--hud-panel); color: var(--hud-text); cursor: pointer; }
 .events-list { position: fixed; right: 12px; top: 124px; width: min(360px, 90vw); max-height: 70vh; overflow: auto;
-  background: #0b0d10e6; color: #fff; border-radius: 8px; padding: 10px; font: 13px system-ui, sans-serif; }
+  background: #0b0d10f0; color: var(--hud-text); border-radius: 8px; padding: 10px; font: 13px system-ui, sans-serif; }
 .events-list h3 { margin: 0 0 6px; font-size: 14px; }
-.events-list .summary { opacity: .7; font-size: 12px; margin-bottom: 8px; }
+.events-list .summary { color: var(--hud-muted); font-size: 12px; margin-bottom: 8px; }
 .events-list .row { padding: 8px; border-radius: 6px; cursor: pointer; }
 .events-list .row:hover { background: #ffffff14; }
 .events-list .row .title { display: flex; justify-content: space-between; font-weight: 600; }
-.events-list .row .stars { color: #fbbf24; letter-spacing: 1px; }
-.events-list .row .sub { opacity: .75; font-size: 12px; }
+.events-list .row .stars { color: var(--hud-gold); letter-spacing: 1px; }
+.events-list .row .sub { color: var(--hud-muted); font-size: 12px; }
 .events-near { position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); pointer-events: none;
-  background: #0b0d10cc; color: #fff; padding: 8px 14px; border-radius: 8px; font: 14px system-ui, sans-serif;
+  background: var(--hud-panel); color: var(--hud-text); padding: 8px 14px; border-radius: 8px; font: 14px system-ui, sans-serif;
   text-align: center; }
-.events-near .stars { color: #fbbf24; }
-.events-award { position: fixed; left: 50%; top: calc(12px + 10vh + 150px); transform: translateX(-50%);
-  pointer-events: none; text-align: center; color: #fff; text-shadow: 0 1px 3px #000a; font: 600 18px system-ui, sans-serif; }
-.events-award .stars { display: inline-block; color: #fbbf24; font-size: 30px; letter-spacing: 2px; }
-.events-award .next { font: 13px system-ui, sans-serif; opacity: .8; }
-.events-award .new { color: #4ade80; }
+.events-near .stars { color: var(--hud-gold); }
+.events-award { margin-top: 8px; font: 600 18px system-ui, sans-serif; }
+.events-award .stars { display: inline-block; color: var(--hud-gold); font-size: 30px; letter-spacing: 2px; }
+.events-award .next { font: 13px system-ui, sans-serif; color: var(--hud-muted); }
+.events-award .new { color: var(--hud-good); }
 .events-list .stars .off, .events-near .stars .off, .events-award .stars .off { color: #ffffff40; }
 `;
 
@@ -147,7 +143,8 @@ export class EventsHudView implements EventsHudSink {
   private shownNear = '';
   private shownAward = '';
 
-  constructor(doc: Document) {
+  /** `awardParent` is where the medal goes: the race result's card. */
+  constructor(doc: Document, awardParent: HTMLElement) {
     this.doc = doc;
     const style = doc.createElement('style');
     style.textContent = CSS;
@@ -161,9 +158,13 @@ export class EventsHudView implements EventsHudSink {
     this.list.style.display = 'none';
     this.near = doc.createElement('div');
     this.near.className = 'events-near';
+    // Hidden until there is something to say: show() only touches what changed.
+    this.near.style.display = 'none';
     this.award = doc.createElement('div');
     this.award.className = 'events-award';
-    doc.body.append(this.button, this.list, this.near, this.award);
+    this.award.style.display = 'none';
+    awardParent.append(this.award);
+    doc.body.append(this.button, this.list, this.near);
     doc.addEventListener('keydown', (e) => {
       if (e.code === 'KeyL' && !e.repeat) this.toggle();
     });

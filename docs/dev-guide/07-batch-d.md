@@ -22,7 +22,8 @@
 - **Test:** <https://g-t-georgiev.github.io/meridian-drive/>, press L for the events list. Or drive slowly into a glowing start marker.
 - **Expected:**
   - The list shows each event's type, best time, description and medal times.
-  - An event starts on the marker.
+  - An event starts on the marker. Its message, "drive into the marker to start", shows only near one.
+  - At the finish, one card shows the time, the stars, the medal and the next medal's time, with no text on top of other text.
   - At the finish, your time is scored gold, silver or bronze (★★☆). Medals and best times are kept in IndexedDB.
 - **Hollywood events:**
   - Boulevard time attack;
