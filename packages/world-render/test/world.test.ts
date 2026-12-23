@@ -520,6 +520,22 @@ describe('road meshes', () => {
     expect(underpass(200).net.edge('tunnel')!.tunnel).toBe(true);
   });
 
+  test('a building the map lists as lower than a person gets one storey, unless the editor added it', () => {
+    const outline: [number, number][] = [
+      [20, 20],
+      [40, 20],
+      [40, 40],
+      [20, 40],
+    ];
+    const tile = flatTile();
+    tile.buildings = [
+      { id: 'w1', outline, height: 0.7, base: 10, kind: 'yes' },
+      { id: 'w2', outline, height: 2.6, base: 10, kind: 'yes' },
+      { id: 'x:1', outline, height: 0.7, base: 10, kind: 'yes' },
+    ];
+    expect(fitTile(tile, new RoadNetwork([])).buildings.map((b) => b.height)).toEqual([3, 2.6, 0.7]);
+  });
+
   test('ground that sticks up through the asphalt is lowered, except on the border of the tile', () => {
     const tile = flatTile();
     const asphalt = new MeshBuilder();

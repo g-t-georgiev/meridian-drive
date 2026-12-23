@@ -40,11 +40,11 @@
 
 ## Streets under the freeway
 
-- **What:** short tunnels under other roads are open streets, building roofs are solid, and the ground no longer sticks up through the asphalt ([hybrid-maps.md](../hybrid-maps.md#where-roads-meet)).
-- **Test:** <https://g-t-georgiev.github.io/meridian-drive/?at=470,-25> (Odin Street), then `?at=954,380` (Holly Drive) and `?at=1040,425` (Ivar Avenue). For the roofs, `?at=43,-337`, the low white building by the Hollywood Bowl car parks.
+- **What:** short tunnels under other roads are open streets, building roofs are solid, buildings the map lists under 2 m are one storey high, and the ground no longer sticks up through the asphalt ([hybrid-maps.md](../hybrid-maps.md#where-roads-meet)).
+- **Test:** <https://g-t-georgiev.github.io/meridian-drive/?at=470,-25> (Odin Street), then `?at=954,380` (Holly Drive) and `?at=1040,425` (Ivar Avenue). For the roofs, `?at=43,-337`, the public toilets by the Hollywood Bowl car parks.
 - **Expected:**
   - The street runs on under the freeway and its ramps, and traffic drives through both ways.
-  - The car stands on the white roof instead of sinking in.
+  - The toilets are a 3 m high building, not a flat slab, and the car stands on the roof instead of sinking in.
 
 ## Back onto the road
 
