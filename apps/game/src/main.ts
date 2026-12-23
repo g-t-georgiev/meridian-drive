@@ -149,11 +149,12 @@ async function main(): Promise<void> {
   const hud = { view: new HudView(document), input };
   const audio = startAudio(input);
   const { courses, inline } = loadCourses();
+  const raceHud = new RaceHudView(document);
   const race = {
     world: area,
     courses,
     store: defaultGhostStore(),
-    hud: new RaceHudView(document),
+    hud: raceHud,
     input,
   };
   // The hero car by default; `?car=sample` drives the physics' sample coupe instead.
@@ -203,7 +204,7 @@ async function main(): Promise<void> {
     maxStepsPerFrame: params.has('offscreen') ? 30 : undefined,
     traffic,
     pedestrians,
-    events: { events: loadEvents(), store: defaultProgressStore(), hud: new EventsHudView(document) },
+    events: { events: loadEvents(), store: defaultProgressStore(), hud: new EventsHudView(document, raceHud.award) },
   });
   window.__game = game;
   if (pedLab || params.has('peddebug')) game.scheduler.add(new PedDebugSystem(new PedDebugView(document)));
@@ -285,8 +286,8 @@ async function main(): Promise<void> {
     const t = game.terrain.stats;
     status.textContent =
       `${world.name} · ${fps.toFixed(0)} fps · ${quality.tier} quality · ${w}×${h}\n` +
-      `terrain ${t.full} full + ${t.loaded - t.full} coarse tiles${t.pending ? ` · ${t.pending} loading` : ''}\n` +
-      (touch ? '' : 'W A S D / arrows drive · Space handbrake · T telemetry · 1 2 3 assists · M sound · R race');
+      `terrain ${t.full} full + ${t.loaded - t.full} coarse tiles${t.pending ? ` · ${t.pending} loading` : ''}` +
+      (touch ? '' : '\nW A S D / arrows drive · Space handbrake · T telemetry · 1 2 3 assists · M sound · R race');
   };
   requestAnimationFrame(frame);
 }

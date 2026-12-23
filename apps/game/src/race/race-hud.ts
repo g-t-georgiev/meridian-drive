@@ -2,7 +2,8 @@
  * The race HUD: the countdown, the running time, gate and lap counters and, at each gate,
  * the split against the personal best (green ahead, red behind); the result at the finish.
  * `raceReadout` turns the director's state into plain values; `RaceHudView` draws them in
- * the DOM (top centre), changing only text and classes each frame.
+ * the DOM (top centre), changing only text and classes each frame. Its result card has a
+ * place for an event's medal (`award`), so the two read as one card.
  */
 import type { RaceDirector } from './director.ts';
 import { formatDelta, formatTime, type RaceEvent } from './race.ts';
@@ -111,30 +112,36 @@ export function raceReadout(
 }
 
 const CSS = `
+/* Text sits on dark panels: the sky and the streets behind it can be any brightness. */
 .race { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); pointer-events: none; text-align: center;
-  font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000a; }
-.race .name { font-size: 12px; opacity: .75; }
+  width: max-content; max-width: 96vw;
+  color: var(--hud-text); font-variant-numeric: tabular-nums; }
+.race > div { width: fit-content; margin-inline: auto; border-radius: 8px; background: var(--hud-panel); }
+.race .head { padding: 6px 16px 8px; }
+.race .name { font-size: 12px; color: var(--hud-muted); }
 .race .time { font: 600 30px/1.1 system-ui, sans-serif; }
-.race .meta { font-size: 13px; opacity: .85; }
+.race .meta { font-size: 13px; }
 .race .meta span + span { margin-left: 12px; }
-.race .split { font: 600 18px/1.3 system-ui, sans-serif; opacity: 0; transition: opacity .3s; }
+.race .split, .race .notice { padding: 1px 10px; margin-top: 4px; }
+.race .split { font: 600 18px/1.3 system-ui, sans-serif; min-height: 1.3em; opacity: 0; transition: opacity .3s; }
 .race .split.show { opacity: 1; }
-.race .split.ahead { color: #4ade80; }
-.race .split.behind { color: #f87171; }
-.race .lights { font: 800 96px/1 system-ui, sans-serif; margin-top: 18vh; }
-.race .lights.go { color: #4ade80; }
-.race .result { margin-top: 10vh; background: #0b0d10cc; padding: 14px 22px; border-radius: 8px; display: inline-block; }
+.race .split.ahead { color: var(--hud-good); }
+.race .split.behind { color: var(--hud-bad); }
+.race .lights { font: 800 96px/1 system-ui, sans-serif; margin-top: 16vh; padding: 6px 28px 12px; }
+.race .lights.go { color: var(--hud-good); }
+.race .result { margin-top: 6vh; padding: 14px 22px; }
 .race .result .big { font: 700 34px/1.2 system-ui, sans-serif; }
-.race .result .pb { color: #4ade80; font-weight: 600; }
-.race .hint { font-size: 11px; opacity: .6; margin-top: 4px; }
-.race .clock { font: 700 22px/1.2 system-ui, sans-serif; color: #fbbf24; }
-.race .clock.low { color: #f87171; }
-.race .notice { font: 600 18px/1.3 system-ui, sans-serif; color: #fbbf24; opacity: 0; transition: opacity .3s; }
+.race .result .pb { color: var(--hud-good); font-weight: 600; }
+.race .result .again { color: var(--hud-muted); margin-top: 8px; }
+.race .hint { font-size: 12px; color: var(--hud-muted); margin-top: 4px; }
+.race .clock { font: 700 22px/1.2 system-ui, sans-serif; color: var(--hud-gold); }
+.race .clock.low { color: var(--hud-bad); }
+.race .notice { font: 600 18px/1.3 system-ui, sans-serif; min-height: 1.3em; color: var(--hud-gold); opacity: 0; transition: opacity .3s; }
 .race .notice.show { opacity: 1; }
-.race .wrong { font: 800 34px/1.2 system-ui, sans-serif; color: #f87171; margin-top: 8vh; }
-.race .result .out { color: #f87171; font-weight: 600; }
-.race-hint { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); font-size: 12px; opacity: .7;
-  pointer-events: none; text-shadow: 0 1px 3px #000a; }
+.race .wrong { font: 800 34px/1.2 system-ui, sans-serif; color: var(--hud-bad); margin-top: 6vh; padding: 4px 18px; }
+.race .result .out { color: var(--hud-bad); font-weight: 600; }
+.race-hint { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); font-size: 13px;
+  pointer-events: none; padding: 4px 10px; border-radius: 8px; background: var(--hud-panel); color: var(--hud-text); }
 `;
 
 export class RaceHudView implements RaceHudSink {
@@ -146,6 +153,9 @@ export class RaceHudView implements RaceHudSink {
   private readonly split: HTMLDivElement;
   private readonly lights: HTMLDivElement;
   private readonly result: HTMLDivElement;
+  private readonly resultLines: HTMLDivElement;
+  /** In the result card, under the time: where an event's medal goes. */
+  readonly award: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly clock: HTMLDivElement;
   private readonly notice: HTMLDivElement;
@@ -167,16 +177,20 @@ export class RaceHudView implements RaceHudSink {
     };
     this.idle = div('race-hint', doc.body);
     this.root = div('race', doc.body);
-    this.name = div('name', this.root);
-    this.time = div('time', this.root);
-    this.clock = div('clock', this.root);
-    this.meta = div('meta', this.root);
+    const head = div('head', this.root);
+    this.name = div('name', head);
+    this.time = div('time', head);
+    this.clock = div('clock', head);
+    this.meta = div('meta', head);
+    this.hint = div('hint', head);
     this.split = div('split', this.root);
     this.notice = div('notice', this.root);
-    this.hint = div('hint', this.root);
     this.wrong = div('wrong', this.root);
     this.lights = div('lights', this.root);
     this.result = div('result', this.root);
+    this.resultLines = div('lines', this.result);
+    this.award = div('award', this.result);
+    div('again', this.result).textContent = 'R to race again';
     // Nothing shows until the first readout (the page is up well before the game has loaded).
     this.root.style.display = this.idle.style.display = 'none';
   }
@@ -220,12 +234,13 @@ export class RaceHudView implements RaceHudSink {
     this.lights.className = `lights${r.lights === 'GO' ? ' go' : ''}`;
     this.lights.style.display = r.lights ? '' : 'none';
     this.result.style.display = r.result ? '' : 'none';
+    // The result says it all, and on a phone it needs the room.
+    this.split.style.display = this.notice.style.display = this.hint.style.display = r.result ? 'none' : '';
     if (r.result) {
       const lines: [string, string][] = r.result.timedOut
         ? [
             ['big', 'Out of time'],
             ['out', `${r.result.time} driven`],
-            ['', 'R to race again'],
           ]
         : [
             ['big', r.result.time],
@@ -237,9 +252,8 @@ export class RaceHudView implements RaceHudSink {
                   : 'Personal best set'
                 : `Best ${r.result.best} (${r.result.delta})`,
             ],
-            ['', 'R to race again'],
           ];
-      this.result.replaceChildren(
+      this.resultLines.replaceChildren(
         ...lines.map(([cls, text]) => {
           const d = document.createElement('div');
           d.className = cls;

@@ -6,6 +6,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Meridian Drive</title>
     <style>
+      /* The HUD's colours. Text always sits on a panel: the world behind can be any brightness. */
+      :root {
+        --hud-panel: #0b0d10d9;
+        --hud-text: #f2f5f8;
+        --hud-muted: #c3cad2;
+        --hud-good: #4ade80;
+        --hud-bad: #ff8f8f;
+        --hud-gold: #fbbf24;
+      }
       html,
       body {
         margin: 0;
@@ -28,15 +37,28 @@
         left: 12px;
         top: 10px;
         pointer-events: none;
-        opacity: 0.85;
-        white-space: pre;
+        white-space: pre-wrap;
+        /* Clear of the race time, top centre. */
+        max-width: calc(50vw - 140px);
+        box-sizing: border-box;
+        padding: 6px 10px;
+        border-radius: 8px;
+        background: var(--hud-panel);
+        color: var(--hud-text);
       }
       #credit {
         position: fixed;
         right: 10px;
         bottom: 6px;
         font-size: 11px;
-        opacity: 0.7;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: var(--hud-panel);
+        color: var(--hud-muted);
+      }
+      #status:empty,
+      #credit:empty {
+        display: none;
       }
       #credit a {
         color: inherit;

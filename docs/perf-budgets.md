@@ -85,9 +85,9 @@ On the low tier (or with `?touch`), on-screen buttons appear:
 
 - bottom left: steer ◀ ▶;
 - bottom right: brake and go, with the handbrake above them;
-- top right: race and data (telemetry).
+- top right: events, data (telemetry) and race, with a small speed readout under them.
 
-They press the same keys the keyboard does, so the driver controls' ramps, the HUD and the race keys work unchanged. Several fingers work at once, and sliding a finger from ◀ to ▶ follows it. On screens narrower than 480 px, the buttons shrink, and the speed readout moves up, clear of the pedals.
+They press the same keys the keyboard does, so the driver controls' ramps, the HUD and the race keys work unchanged. Several fingers work at once, and sliding a finger from ◀ to ▶ follows it. On screens narrower than 480 px, the buttons shrink, the top row sits below the race time, and the speed readout moves down, just above the pedals. The status line is hidden there.
 
 ## First download: 50 MB
 

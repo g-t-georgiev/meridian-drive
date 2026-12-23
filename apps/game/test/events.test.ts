@@ -4,7 +4,7 @@ import { medalFor, parseEvent, type EventDef } from '@meridian/world-import/brow
 import { parseCourse, type Course } from '../src/race/course.ts';
 import type { RaceDirector, RaceResult } from '../src/race/director.ts';
 import { EventDirector, ENTER_RADIUS } from '../src/events/director.ts';
-import { eventsReadout } from '../src/events/events-hud.ts';
+import { eventsReadout, EventsHudView } from '../src/events/events-hud.ts';
 import { award, MemoryProgressStore, progressKey } from '../src/events/progress.ts';
 import testCourse from '../../../content/races/test/hill-sprint.json' with { type: 'json' };
 import testEvent from '../../../content/events/test/hill-sprint.json' with { type: 'json' };
@@ -161,4 +161,36 @@ describe('events', () => {
     }
     expect(n).toBeGreaterThanOrEqual(5);
   });
+});
+
+/** Just enough of a DOM for the view: elements with a class, a style and children. */
+class FakeElement {
+  className = '';
+  textContent = '';
+  style: Record<string, string> = {};
+  children: unknown[] = [];
+  append(...c: unknown[]): void {
+    this.children.push(...c);
+  }
+  replaceChildren(...c: unknown[]): void {
+    this.children = c;
+  }
+  setAttribute(): void {}
+  addEventListener(): void {}
+}
+
+test('the marker prompt is hidden until there is one, and the medal goes in the given card', () => {
+  const body = new FakeElement();
+  const card = new FakeElement();
+  const doc = { body, head: new FakeElement(), createElement: () => new FakeElement(), addEventListener() {} };
+  const view = new EventsHudView(doc as unknown as Document, card as unknown as HTMLElement);
+  const near = body.children.find((c) => (c as FakeElement).className === 'events-near') as FakeElement;
+  const [award] = card.children as FakeElement[];
+  const empty = { rows: [], summary: '' };
+  view.show(empty);
+  expect([near.style.display, award.style.display]).toEqual(['none', 'none']);
+  view.show({ ...empty, near: { name: 'Sprint', type: 'Street race', medal: 0 } });
+  expect(near.style.display).toBe('');
+  view.show({ ...empty, award: { medal: 1, line: 'Bronze medal', newMedal: true } });
+  expect([near.style.display, award.style.display]).toEqual(['none', '']);
 });
