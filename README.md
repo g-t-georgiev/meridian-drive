@@ -77,7 +77,8 @@ rejects subjects that are not Conventional Commits.
 
 Feature branches (`type/short-desc`, e.g. `feat/world-import`) open pull requests into `dev`
 (squash merge); `dev` is released to `main` with a merge commit. Commits and PR titles follow
-Conventional Commits; reviews use Conventional Comments.
+Conventional Commits; reviews use Conventional Comments. Rules for coding agents, and the skills they use,
+are in [AGENTS.md](AGENTS.md).
 
 Every feature PR updates the [developer test guide](docs/dev-guide/README.md):
 
