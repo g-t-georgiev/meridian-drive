@@ -15,6 +15,9 @@ export default defineConfig({
       '**/test-output/**',
       'bun.lock',
       'content/worlds/*/edits.json',
+      // Agent skills are kept exactly as supplied; the repo's own rules are in AGENTS.md.
+      '.claude/skills/**',
+      '.agent/skills/**',
     ],
   },
   lint: {
