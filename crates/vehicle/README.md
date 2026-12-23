@@ -20,6 +20,10 @@ With all assists off, results are bit-identical to the model without them; the r
 - TCS: less wheelspin and a quicker 0–50 km/h.
 - ESC: less yaw-rate overshoot and body slip in a 90 km/h step steer.
 
+## Standing still
+
+A tyre's force comes from slip, so at rest it is zero, and so are engine braking and rolling resistance. Without help a car rolls off down any slope, however slight. **Auto-hold** (`Vehicle::update_hold`) stops that on cars with an automatic gearbox: below 0.5 m/s with neither the throttle nor the brake pressed, the brakes come on over 0.4 s, and each held tyre also grips the spot it stands on (`HOLD_STIFFNESS`), up to its normal grip. Either pedal releases it at once, and so does something pushing the car past 1 m/s. A car coasting faster than 0.5 m/s rolls on as before. `physics-core` tests it on flat ground and on slopes up to 10 %.
+
 ## Differentials
 
 `differential.rs` splits the gearbox's output torque over the driven wheels. The car spec's optional `differentials` block sets `front`, `rear` and `centre` (for cars driving both axles), each with a `type`:
