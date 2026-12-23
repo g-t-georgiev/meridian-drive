@@ -11,6 +11,8 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
   - **Its own walk** (L6). Someone on a phone walks at 0.8 of their pace with their head down. An amble sways more; a brisk walk bobs more and leans into it.
   - **Standing about** (L6). Waiting to cross, watching or filming, they shift their weight and now and then glance aside (not while waiting on a phone).
 - **Crossing.** A pedestrian waits at the kerb until the signal shows walk (if there is one) and no vehicle within 45 m would reach the crossing within 5 s. While it is on a crossing, it is an obstacle for traffic, which stops for it (but doesn't swerve or honk at it).
+- **Buildings.** Nobody goes into one (`buildings.ts`: the footprints of the loaded tiles). A step off the sidewalk stops at a wall or slides along it, someone running from a car turns along the wall, and a walker whose sidewalk runs into a building turns back.
+- **Standing cars.** A walker goes round a car slower than 1.5 m/s that is in its way, on the side with less to go, then back onto its path.
 - **Reacting to cars.** In the game they perceive cars and evade them (below). Without the perception (the crowd model alone, in tests), a simpler rule applies: a vehicle coming at it within 14 m, faster than 3 m/s, makes it step back from the road (up to 2.5 m), and over 10 m/s it runs. The fright lasts 1.5 s, then it walks back onto its path.
 - **Perception** (L1 of [the plan](#reacting-to-cars-the-plan), built). Every pedestrian within 60 m of a moving or honking car works out each step what it has noticed of the cars, and the threat each poses. It runs in the Rust core (`crates/traffic-core/src/perception.rs`, in the physics WASM module), so it is the same in every browser.
   - **Traits**, seeded by the pedestrian's id: a reaction time of 0.2 to 1.2 s (slower when less agile), attentiveness, a phone (one in five: a 35° half-cone instead of 100°, a shorter reach, and a third less hearing), agility by age, and a temperament.
@@ -81,8 +83,9 @@ Pedestrians walk the sidewalks around you in free roam (`?peds=off` turns them o
   - **The plan for sources.** Next, CC0 clips (once the list is approved). Later, our own recordings. Either goes in as `file` sources with their licence (and a credit in `DATA_SOURCES.md`), with no code change:
     - in a kind's `lines`, played at each voice's pitch;
     - or in `byVoice`, one voice's own recorded lines, played as recorded.
-- **Spawning.** Pedestrians appear on sidewalks around you (out of sight once started) and are dropped when far away.
+- **Spawning.** Pedestrians appear on sidewalks around you (beyond the draw distance once started) and are dropped when far away.
 - **Level of detail.** Beyond 80 m they are stepped every 4th tick, with that tick's time. Only those within the tier's draw distance are drawn.
+- **Footing.** Each stands on the highest surface no more than 0.6 m above where it stood, so it stays on the ground under a bridge. Its height changes at 2.5 m/s at most.
 - **Drawing.** One low-poly figure (legs, torso and arms, head and hands), repainted per look (six), so all of them draw as 3 instanced batches. A bob and a sway as they walk.
 
 ## Backlog
@@ -177,6 +180,7 @@ This is the plan Georgi agreed for how pedestrians and cars meet. It is built in
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | `packages/traffic/src/sidewalks.ts`                                                          | Sidewalk graph: sidewalks, corners, crossings      |
 | `packages/traffic/src/crowd.ts`                                                              | Pedestrians: walking, crossing, reacting           |
+| `packages/traffic/src/buildings.ts`                                                          | Building footprints they stay out of               |
 | `crates/traffic-core/src/perception.rs`                                                      | Perception: traits, noticing, threat (L1)          |
 | `crates/traffic-core/src/evasion.rs`                                                         | Evasion: choosing a move and its way (L2)          |
 | `crates/traffic-core/src/contact.rs`                                                         | Contact: knocks, throws and getting up (L3)        |

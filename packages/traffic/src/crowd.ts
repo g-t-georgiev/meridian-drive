@@ -32,6 +32,12 @@
  *   stopped by the one it knocked down, the rest help it up, come at the car (banging on it:
  *   `bangs`), watch, film or walk off.
  *
+ * - **Walls.** Nobody goes into one of the `buildings`: a step off the path stops at a wall
+ *   or slides along it (one running turns along it), and a walker whose sidewalk runs into a
+ *   building turns back.
+ * - **Standing cars.** A walker goes round a car standing in its way (stopped on a crossing, or
+ *   on the sidewalk), on the side with less to go.
+ *
  * Deterministic for a seed and the same focus and vehicles each step.
  */
 import type {
@@ -48,6 +54,7 @@ import type {
   Threat,
 } from './perception.ts';
 import { Rng } from './rng.ts';
+import { Buildings, WALL_GAP, type Outline, type Slide } from './buildings.ts';
 import type { SidewalkGraph, WalkPoint } from './sidewalks.ts';
 import type { Obstacle } from './traffic.ts';
 
@@ -91,6 +98,15 @@ const RUN = 4.5;
 /** How long a fright lasts, seconds. */
 const FRIGHT = 1.5;
 const FAR_EVERY = 4;
+/** A vehicle slower than this stands: pedestrians go round it, m/s. */
+const STANDING_SPEED = 1.5;
+/** They start round it this far before it, metres. */
+const ROUND_AHEAD = 1.5;
+/** Half a usual car's length and width, metres. */
+const HALF_LENGTH = 2.3;
+const HALF_WIDTH = 0.95;
+/** A walker looks this far ahead for a building on its path, metres. */
+const WALL_AHEAD = 0.5;
 const SPAWN_EVERY = 15;
 
 export type PedState =
@@ -269,6 +285,8 @@ export class Pedestrian {
   awayZ = 0;
   /** The link it walked before (not straight back onto it). */
   came = -1;
+  /** Going round a standing car: the side it takes, +1 for (-dz, dx) of its way, -1 the other. */
+  round?: 1 | -1;
   /** Walking phase (radians), for the walk animation. */
   stride = 0;
   /** The vehicles it has noticed, the most threatening first (empty when not perceiving). */
@@ -317,6 +335,11 @@ export class Crowd {
   private readonly point: WalkPoint = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
   /** Layer 1: what pedestrians notice of vehicles (none: they don't perceive). */
   perception?: Perception;
+  /** The buildings they stay out of. */
+  buildings = new Buildings();
+  /** This step's standing vehicles, and their outlines. */
+  private readonly standing: Vehicle[] = [];
+  private standingOutlines: Outline[] = [];
   private readonly perceiving: PerceivingPed[] = [];
   private readonly perceived: PerceivedCar[] = [];
   /** The knocks of the last step. */
@@ -350,11 +373,15 @@ export class Crowd {
     this.hits.length = 0;
     this.bangs.length = 0;
     this.shouts.length = 0;
+    this.standing.length = 0;
+    for (const v of vehicles) if (Math.abs(v.speed) < STANDING_SPEED) this.standing.push(v);
+    this.standingOutlines = this.standing.map(outlineOf);
     const gone: Pedestrian[] = [];
     for (const ped of this.peds) {
       const p = this.position(ped);
       const d = focus ? Math.hypot(p.x - focus.x, p.z - focus.z) : 0;
-      if (focus && d > this.radius + 40) {
+      // Too far, or inside a building (one that loaded around it).
+      if ((focus && d > this.radius + 40) || this.buildings.inside(p.x, p.z)) {
         gone.push(ped);
         continue;
       }
@@ -497,16 +524,15 @@ export class Crowd {
       const speed = ped.state === 'running' ? RUN : STEP_RATE;
       const room = Math.max(0, STEP_BACK - Math.hypot(ped.ox, ped.oz));
       const moveBy = Math.min(room, speed * dt);
-      ped.ox += ped.awayX * moveBy;
-      ped.oz += ped.awayZ * moveBy;
+      this.shift(ped, ped.awayX * moveBy, ped.awayZ * moveBy);
       if (link.kind === 'crossing') ped.s = clamp(ped.s + ped.dir * RUN * dt, 0, link.length);
       ped.stride += speed * dt * 2.6;
       return;
     }
+    if (ped.state !== 'waiting' && this.goRound(ped, dt)) return;
     // Back onto its path.
     const back = Math.max(0, 1 - (1.5 * dt) / Math.max(0.2, Math.hypot(ped.ox, ped.oz)));
-    ped.ox *= back;
-    ped.oz *= back;
+    if (ped.ox || ped.oz) this.shift(ped, ped.ox * (back - 1), ped.oz * (back - 1));
     if (ped.state === 'waiting') {
       if (this.clear_(ped.link, vehicles)) ped.state = 'walking';
       else {
@@ -523,6 +549,11 @@ export class Crowd {
       const l = this.graph.links[ped.link];
       const end = ped.dir > 0 ? l.length : 0;
       const room = Math.abs(end - ped.s);
+      if (this.walled(ped, ped.dir)) {
+        // Its sidewalk runs into a building: back the other way, if there is one.
+        if (!this.walled(ped, -ped.dir)) ped.dir = ped.dir > 0 ? -1 : 1;
+        return;
+      }
       if (left < room) {
         ped.s += ped.dir * left;
         return;
@@ -531,6 +562,81 @@ export class Crowd {
       left -= room;
       if (!this.next(ped, vehicles)) return;
     }
+  }
+
+  /** Moves it off its path by (dx, dz), as far as walls let it; what it did when one was in the way. */
+  private shift(ped: Pedestrian, dx: number, dz: number): Slide | undefined {
+    const p = this.position(ped, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+    const slid = this.buildings.slide(p.x, p.z, dx, dz, this.standingOutlines);
+    ped.ox += slid.dx;
+    ped.oz += slid.dz;
+    return slid.wall && slid;
+  }
+
+  /** An evasion's move by `by` metres; one running turns along a wall it meets. */
+  private dodge(ped: Pedestrian, e: NonNullable<Pedestrian['evasion']>, by: number): void {
+    const slid = this.shift(ped, e.dirX * by, e.dirZ * by);
+    if (!slid?.wall || e.move !== 'run') return;
+    [e.dirX, e.dirZ] = slid.wall;
+    [ped.awayX, ped.awayZ] = slid.wall;
+  }
+
+  /**
+   * Round a standing car on its way: aside first, to the side with less to go, then on past it,
+   * keeping its offset until the car is behind it. False when no car is in its way.
+   */
+  private goRound(ped: Pedestrian, dt: number): boolean {
+    if (!this.standing.length) {
+      ped.round = undefined;
+      return false;
+    }
+    const p = this.position(ped, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+    for (const v of this.standing) {
+      const [rx, rz] = [v.x - p.x, v.z - p.z];
+      if (Math.abs(rx) > 8 || Math.abs(rz) > 8) continue;
+      // The car's reach along its way and across it.
+      const [hl, hw] = [v.halfLength ?? HALF_LENGTH, v.halfWidth ?? HALF_WIDTH];
+      const [fx, fz] = [Math.sin(v.heading), Math.cos(v.heading)];
+      const [cos, sin] = [Math.abs(fx * p.dx + fz * p.dz), Math.abs(fx * p.dz - fz * p.dx)];
+      const reach = cos * hl + sin * hw + WALL_GAP;
+      const width = sin * hl + cos * hw + WALL_GAP + 0.05;
+      const ahead = rx * p.dx + rz * p.dz;
+      if (ahead < -reach || ahead > reach + ROUND_AHEAD) continue;
+      // Across: how far the car's middle is to the (-dz, dx) side of it, and of its path.
+      const across = -rx * p.dz + rz * p.dx;
+      const onPath = across - ped.ox * p.dz + ped.oz * p.dx;
+      if (Math.abs(across) >= width && Math.abs(onPath) >= width) continue;
+      const pace = ped.pace * dt;
+      if (Math.abs(across) < width) {
+        const side = ped.round ?? (across > 0 ? -1 : 1);
+        ped.round = side;
+        // Aside to clear it, and on as far as its bumper.
+        const by = Math.min(pace, Math.max(0, across * side + width));
+        if (this.shift(ped, -p.dz * side * by, p.dx * side * by)?.wall) ped.round = side > 0 ? -1 : 1;
+        ped.stride += pace * 2.6;
+        if (ahead > reach + 0.1) this.advance(ped, pace * 0.5);
+        return true;
+      }
+      // Beside it: straight on past it.
+      ped.stride += pace * 2.6;
+      this.advance(ped, pace);
+      return true;
+    }
+    ped.round = undefined;
+    return false;
+  }
+
+  /** On along its link by `by` metres, no further than its end. */
+  private advance(ped: Pedestrian, by: number): void {
+    const l = this.graph.links[ped.link];
+    if (!this.walled(ped, ped.dir)) ped.s = clamp(ped.s + ped.dir * by, 0, l.length);
+  }
+
+  /** Whether a building stands on its link just ahead of it, going `way` (+1 or -1). */
+  private walled(ped: Pedestrian, way: number): boolean {
+    const l = this.graph.links[ped.link];
+    const p = l.pointAt(clamp(ped.s + way * WALL_AHEAD, 0, l.length), { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+    return this.buildings.inside(p.x + ped.ox, p.z + ped.oz);
   }
 
   /** At the end of its link: picks the next one (waiting before a crossing). False when it stops here. */
@@ -595,12 +701,11 @@ export class Crowd {
       const [nx, nz] = [ped.ox + e.dirX * by, ped.oz + e.dirZ * by];
       const room = Math.max(0, EVADE_OFFSET - off);
       if (Math.hypot(nx, nz) <= EVADE_OFFSET || Math.hypot(nx, nz) < off) {
-        [ped.ox, ped.oz] = [nx, nz];
+        this.dodge(ped, e, by);
         by = 0;
       } else {
         const step = Math.min(by, room);
-        ped.ox += e.dirX * step;
-        ped.oz += e.dirZ * step;
+        this.dodge(ped, e, step);
         by -= step;
       }
       // The rest along its path, the way nearer its direction.
@@ -608,7 +713,7 @@ export class Crowd {
         const l = this.graph.links[ped.link];
         const w = l.pointAt(ped.s, this.point);
         const way = w.dx * e.dirX + w.dz * e.dirZ >= 0 ? 1 : -1;
-        ped.s = clamp(ped.s + way * by, 0, l.length);
+        if (!this.walled(ped, way)) ped.s = clamp(ped.s + way * by, 0, l.length);
       }
       ped.stride += e.speed * dt * 2.6;
       const f = e.distance > 0 ? e.moved / e.distance : 1;
@@ -770,8 +875,7 @@ export class Crowd {
       const [dx, dz] = [target[0] - p.x, target[1] - p.z];
       const d = Math.hypot(dx, dz);
       const by = Math.min(d, b.speed * dt);
-      ped.ox += (dx / (d || 1)) * by;
-      ped.oz += (dz / (d || 1)) * by;
+      this.shift(ped, (dx / (d || 1)) * by, (dz / (d || 1)) * by);
       [ped.awayX, ped.awayZ] = [dx / (d || 1), dz / (d || 1)];
       ped.stride += by * 2.6;
       ped.state = b.role === 'help' ? 'walking' : 'confronting';
@@ -895,8 +999,9 @@ export class Crowd {
   private knocked(ped: Pedestrian, k: Knocked, dt: number, vehicles: readonly Vehicle[]): void {
     k.t += dt;
     if (k.phase === 'thrown') {
-      ped.ox += k.vx * dt;
-      ped.oz += k.vz * dt;
+      // Against a wall it keeps only its speed along it.
+      const slid = this.shift(ped, k.vx * dt, k.vz * dt);
+      if (slid && dt > 0) [k.vx, k.vz] = [slid.dx / dt, slid.dz / dt];
       const airborne = k.y > 0 || k.vy > 0;
       if (airborne) {
         k.vy -= GRAVITY * dt;
@@ -1061,7 +1166,7 @@ export class Crowd {
       const s = this.rng.range(0, l.length);
       const p = l.pointAt(s, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
       const d = Math.hypot(p.x - focus.x, p.z - focus.z);
-      if (d > this.radius || d < (first ? 10 : this.spawnMin)) continue;
+      if (d > this.radius || d < (first ? 10 : this.spawnMin) || this.buildings.inside(p.x, p.z)) continue;
       const dir: 1 | -1 = this.rng.next() < 0.5 ? 1 : -1;
       const pace = this.rng.range(1.1, 1.6);
       const look = this.rng.int(LOOKS);
@@ -1070,6 +1175,18 @@ export class Crowd {
       this.peds.push(ped);
     }
   }
+}
+
+/** A vehicle's outline from above. */
+function outlineOf(v: Vehicle): Outline {
+  const [hl, hw] = [v.halfLength ?? HALF_LENGTH, v.halfWidth ?? HALF_WIDTH];
+  const [fx, fz] = [Math.sin(v.heading), Math.cos(v.heading)];
+  return [
+    [1, 1],
+    [1, -1],
+    [-1, -1],
+    [-1, 1],
+  ].map(([l, w]) => [v.x + fx * hl * l + fz * hw * w, v.z + fz * hl * l - fx * hw * w]);
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));

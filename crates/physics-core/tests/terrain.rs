@@ -211,6 +211,26 @@ fn tile_meshes_sit_on_the_terrain_and_unload_with_their_tile() {
 }
 
 #[test]
+fn the_ground_under_a_deck_is_found_below_it() {
+    let mut sim = Simulation::new();
+    let mut src = Analytic { height: slope, fetched: 0 };
+    sim.stream_terrain(&TerrainRings { near: 0, far: 0 }, &[[10.0, 10.0]], &mut src);
+    // A deck 6 m above the slope.
+    let mut vertices = Vec::new();
+    for z in [0.0f32, 256.0] {
+        for x in [7.0f32, 13.0] {
+            vertices.extend_from_slice(&[x, slope(x, z) + 6.0, z]);
+        }
+    }
+    sim.add_tile_mesh(TileKey::new(0, 0), &vertices, &[0, 2, 1, 1, 2, 3], Surface::Concrete).unwrap();
+    let ground = slope(10.0, 100.0);
+    assert!((sim.ground_height(10.0, 100.0).unwrap().0 - (ground + 6.0)).abs() < 1e-2);
+    assert!((sim.ground_height_below(10.0, 100.0, ground + 1.0).unwrap() - ground).abs() < 1e-2);
+    assert!((sim.ground_height_below(10.0, 100.0, ground + 7.0).unwrap() - (ground + 6.0)).abs() < 1e-2);
+    assert!(sim.ground_height_below(10.0, 100.0, ground - 1.0).is_none());
+}
+
+#[test]
 fn wheels_take_the_land_cover_surface_of_the_cell_under_them() {
     let flat = |_: f32, _: f32| 0.0;
     let mut sim = Simulation::new();
