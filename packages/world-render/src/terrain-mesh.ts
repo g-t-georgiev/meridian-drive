@@ -1,6 +1,7 @@
 /** A tile's ground as a mesh, at full or coarse resolution. */
 import { writeGlb, type Material, type WriterPrimitive } from '@meridian/render';
 import { HEIGHT_RES, TILE_SIZE } from '@meridian/world-import/browser';
+import type { MeshBuilder, V3 } from './mesh-builder.ts';
 
 /** Coarse tiles keep every 4th sample (17 x 17), matching physics-core's `COARSE_STEP`. */
 export const COARSE_STEP = 4;
@@ -71,13 +72,53 @@ export function terrainPrimitive(heights: Float32Array, res: number, material = 
   return { positions, normals, uvs, indices, material };
 }
 
-/** A tile's ground as a glTF: the mesh at world placement, coloured by its colour map (PNG). */
-export function terrainGlb(tx: number, tz: number, heights: Float32Array, res: number, png: Uint8Array): Uint8Array {
+/** The ground's primitive with the roads' verges added: one mesh, coloured by the same colour map. */
+function withVerges(ground: WriterPrimitive, verges: MeshBuilder, origin: V3): WriterPrimitive {
+  if (verges.empty) return ground;
+  const v = verges.primitive(0, origin);
+  const uvs = Float32Array.from({ length: verges.vertexCount * 2 }, (_, i) => {
+    return v.positions[(i >> 1) * 3 + (i % 2) * 2] / TILE_SIZE;
+  });
+  const join = (a: ArrayLike<number>, b: ArrayLike<number>): Float32Array => {
+    const out = new Float32Array(a.length + b.length);
+    out.set(a);
+    out.set(b, a.length);
+    return out;
+  };
+  const base = ground.positions.length / 3;
+  const indices = new Uint32Array(ground.indices.length + v.indices.length);
+  indices.set(ground.indices);
+  indices.set(
+    v.indices.map((i) => i + base),
+    ground.indices.length,
+  );
+  return {
+    positions: join(ground.positions, v.positions),
+    normals: join(ground.normals, v.normals),
+    uvs: join(ground.uvs!, uvs),
+    indices,
+    material: ground.material,
+  };
+}
+
+/**
+ * A tile's ground as a glTF: the mesh at world placement, coloured by its colour map (PNG), with
+ * its roads' verges.
+ */
+export function terrainGlb(
+  tx: number,
+  tz: number,
+  heights: Float32Array,
+  res: number,
+  png: Uint8Array,
+  verges: MeshBuilder,
+): Uint8Array {
+  const origin: V3 = [tx * TILE_SIZE, 0, tz * TILE_SIZE];
   return writeGlb(
     {
       name: `terrain_${tx}_${tz}`,
-      translation: [tx * TILE_SIZE, 0, tz * TILE_SIZE],
-      mesh: { name: 'terrain', primitives: [terrainPrimitive(heights, res)] },
+      translation: origin,
+      mesh: { name: 'terrain', primitives: [withVerges(terrainPrimitive(heights, res), verges, origin)] },
     },
     [GROUND_MATERIAL],
     [{ image: png, mimeType: 'image/png', sampler: CLAMPED_LINEAR }],

@@ -228,7 +228,7 @@ export class TerrainStreamer {
         this.physics.set_terrain_surfaces(tx, tz, SURFACE_RES, content.surfaces);
         if (content.glb) contentItem = await this.model(content.glb);
       }
-      const item = await this.mesh(tx, tz, heights, res, content.groundPng);
+      const item = await this.mesh(tx, tz, heights, res, content);
       if (this.disposed) {
         item.model.destroy();
         if (contentItem !== old?.contentItem) contentItem?.model.destroy();
@@ -241,8 +241,8 @@ export class TerrainStreamer {
     return applied;
   }
 
-  private mesh(tx: number, tz: number, heights: Float32Array, res: number, png: Uint8Array): Promise<DrawItem> {
-    return this.model(terrainGlb(tx, tz, heights, res, png));
+  private mesh(tx: number, tz: number, heights: Float32Array, res: number, content: TileContent): Promise<DrawItem> {
+    return this.model(terrainGlb(tx, tz, heights, res, content.groundPng, content.verges));
   }
 
   private async model(glb: Uint8Array): Promise<DrawItem> {

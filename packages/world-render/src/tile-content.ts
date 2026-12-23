@@ -9,12 +9,13 @@ import { buildBuildings, BUILDING_MATERIAL_COUNT } from './buildings.ts';
 import type { RoadNetwork } from '@meridian/world-import/browser';
 import { clearAsphalt } from './fit-tile.ts';
 import { buildRoads } from './roads.ts';
+import { buildVerges } from './verges.ts';
 import { terrainColours, terrainSurfaces, TEXTURE_SIZE } from './terrain-texture.ts';
 import { TILE_SIZE } from '@meridian/world-import/browser';
-import type { V3 } from './mesh-builder.ts';
+import type { MeshBuilder, V3 } from './mesh-builder.ts';
 
 /** Surface ids (vehicle::Surface). */
-export const SURFACE = { asphalt: 0, concrete: 1, grass: 5 } as const;
+export const SURFACE = { asphalt: 0, concrete: 1, dirt: 4, grass: 5 } as const;
 
 /** A plain, untextured material. */
 export const plainMaterial = (name: string, rgb: V3, roughness: number, emissive: V3 = [0, 0, 0]): Material => ({
@@ -44,6 +45,8 @@ let asphaltCache: ReturnType<typeof asphaltPngs> | undefined;
 export interface TileContent {
   /** The ground to draw and drive on: the tile's, kept under its roads' asphalt (`clearAsphalt`). */
   heights: number[];
+  /** The slopes from the roads' edges down to that ground, drawn with it (`terrainGlb`). */
+  verges: MeshBuilder;
   /** The roads and buildings glTF, or undefined when the tile has neither. */
   glb?: Uint8Array;
   /** Static colliders (world-space vertices, triangle indices, surface id). */
@@ -58,6 +61,8 @@ export function buildTileContent(tile: TileData, network: RoadNetwork): TileCont
   const heights = tile.heights;
   const roads = buildRoads(tile, network, heights);
   const buildings = buildBuildings(tile);
+  const under = clearAsphalt(tile, roads.asphalt);
+  const verges = buildVerges(tile, network, roads.sides, under);
   const origin: V3 = [tile.tx * TILE_SIZE, 0, tile.tz * TILE_SIZE];
 
   const prims: WriterPrimitive[] = [];
@@ -71,6 +76,7 @@ export function buildTileContent(tile: TileData, network: RoadNetwork): TileCont
 
   const colliders: TileContent['colliders'] = [];
   if (!roads.asphalt.empty) colliders.push({ ...roads.asphalt.collider(), surface: SURFACE.asphalt });
+  if (!verges.empty) colliders.push({ ...verges.collider(), surface: SURFACE.dirt });
   if (!roads.concrete.empty) colliders.push({ ...roads.concrete.collider(), surface: SURFACE.concrete });
   if (!buildings.solid.empty) colliders.push({ ...buildings.solid.collider(), surface: SURFACE.concrete });
 
@@ -103,7 +109,8 @@ export function buildTileContent(tile: TileData, network: RoadNetwork): TileCont
     );
   }
   return {
-    heights: clearAsphalt(tile, roads.asphalt),
+    heights: under,
+    verges,
     glb,
     colliders,
     groundPng: encodePng(TEXTURE_SIZE, TEXTURE_SIZE, terrainColours(tile, heights)),

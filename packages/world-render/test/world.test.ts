@@ -535,6 +535,60 @@ describe('road meshes', () => {
     expect(buildTileContent(tile, new RoadNetwork([])).heights).toEqual(tile.heights);
   });
 
+  /** A road along x = 128 on its own heights at 10.3 m (`ROAD_LIFT` on top), over the given ground. */
+  const raisedRoad = (ground: (x: number) => number, extra: Edge[] = []) => {
+    const pts: [number, number, number][] = [
+      [128, 10.3, 0],
+      [128, 10.3, 256],
+    ];
+    const tile = {
+      ...flatTile(),
+      heights: Array.from({ length: HEIGHT_RES * HEIGHT_RES }, (_, k) => ground((k % HEIGHT_RES) * 4)),
+      roads: [{ edge: 'r', points: pts }],
+    };
+    return buildTileContent(tile, new RoadNetwork([edge('r', pts, { graded: true }), ...extra]));
+  };
+  const verts = (m: MeshBuilder) =>
+    Array.from({ length: m.vertexCount }, (_, i) => m.positions.slice(3 * i, 3 * i + 3) as [number, number, number]);
+
+  test('a road edge above the ground gets a gentle verge down to it, solid for the cars', () => {
+    const { verges, colliders } = raisedRoad(() => 10);
+    const all = verts(verges);
+    // On both sides, from the asphalt's edge out to just under the ground.
+    for (const side of [-1, 1]) {
+      const mine = all.filter(([x]) => Math.sign(x - 128) === side);
+      const top = mine.filter(([x]) => Math.abs(Math.abs(x - 128) - 3.5) < 1e-6);
+      const foot = mine.filter((v) => !top.includes(v));
+      expect(top.length).toBeGreaterThan(50);
+      for (const [, y] of top) expect(y).toBeCloseTo(10.3 + ROAD_LIFT);
+      for (const [x, y] of foot) {
+        expect(y).toBeLessThan(10);
+        expect((10.36 - y) / (Math.abs(x - 128) - 3.5)).toBeLessThan(0.15);
+      }
+    }
+    for (let i = 1; i < verges.normals.length; i += 3) expect(verges.normals[i]).toBeGreaterThan(0.9);
+    expect(colliders.some((c) => c.surface === 4 && c.indices.length === verges.indices.length)).toBe(true);
+  });
+
+  test('the ditch between a road and a bank beside it is filled level', () => {
+    // The ground is 0.3 m under the road, and rises 1 in 2 from 5 m past its right-hand side.
+    const { verges } = raisedRoad((x) => 10 + Math.max(0, x - 132) / 2);
+    const foot = verts(verges).filter(([x]) => x > 131.6);
+    expect(foot.length).toBeGreaterThan(50);
+    for (const [, y] of foot) expect(y).toBeGreaterThan(10.36 - 0.1);
+  });
+
+  test('no verge where the road meets the ground, on a high bank, or over another road', () => {
+    expect(raisedRoad(() => 10.3).verges.empty).toBe(true);
+    expect(raisedRoad(() => 6).verges.empty).toBe(true);
+    const beside = edge('b', [
+      [136, 10, 0],
+      [136, 10, 256],
+    ]);
+    const xs = verts(raisedRoad(() => 10, [beside]).verges).map(([x]) => x);
+    expect(Math.max(...xs)).toBeLessThan(128);
+  });
+
   test('elevated roads get decks, barriers and pillars; tunnels are skipped', () => {
     const tile = flatTile();
     tile.roads.push({

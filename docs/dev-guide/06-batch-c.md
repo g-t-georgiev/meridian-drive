@@ -46,6 +46,12 @@
   - The street runs on under the freeway and its ramps, and traffic drives through both ways.
   - The car stands on the white roof instead of sinking in.
 
+## Back onto the road
+
+- **What:** the ground beside a road slopes up to its edge, where it used to stop at a step of about 0.3 m that a car could not climb ([hybrid-maps.md](../hybrid-maps.md#where-roads-meet)).
+- **Test:** <https://g-t-georgiev.github.io/meridian-drive/?at=200,-500>. Go left off the road and down the bank to the freeway, stop beside it, then drive on.
+- **Expected:** the car drives up onto the freeway. A car can still hang with its belly on the crest of a steep bank.
+
 ## Race routes (#47)
 
 - **What:** gate kinds (checkpoint, sector, bonus, slalom, pair), a countdown, a route corridor with an off-route warning, and auto gates along a route ([race.md](../race.md)).
