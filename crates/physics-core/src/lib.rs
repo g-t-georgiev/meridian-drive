@@ -8,6 +8,7 @@ pub mod terrain;
 
 use std::collections::BTreeMap;
 
+use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::parry::utils::Array2;
 use rapier3d::prelude::*;
 pub use terrain::{HEIGHT_RES, Lod, StreamReport, TILE_SIZE, TerrainRings, TileHeights, TileKey, TileSource};
@@ -359,6 +360,26 @@ impl Simulation {
         best
     }
 
+    /// How far a ball of `radius` gets from `from` towards `to` before static geometry (terrain,
+    /// roads, decks, pillars, building walls) stops it: 1 for all the way, 0 when it starts
+    /// against something. Cars and other bodies don't count. The chase camera keeps its view of
+    /// the car with it. It reads the broad phase, so it sees geometry added before the last
+    /// `step`, and it changes nothing in the simulation.
+    pub fn clear_fraction(&self, from: [f32; 3], to: [f32; 3], radius: f32) -> f32 {
+        let start = Vector::new(from[0], from[1], from[2]);
+        let path = Vector::new(to[0], to[1], to[2]) - start;
+        if path.length_squared() < 1e-8 {
+            return 1.0;
+        }
+        // The path is the ball's velocity, so the time of impact is the fraction travelled.
+        let options = ShapeCastOptions { max_time_of_impact: 1.0, ..Default::default() };
+        let pose = Pose::from_parts(start, Rotation::IDENTITY);
+        let filter = QueryFilter::only_fixed().exclude_sensors();
+        self.world
+            .cast_shape(&pose, path, &Ball::new(radius), options, filter)
+            .map_or(1.0, |(_, hit)| hit.time_of_impact.clamp(0.0, 1.0))
+    }
+
     /// Adds a car with its centre of mass at `position`, facing `yaw` radians from +Z.
     pub fn spawn_car(&mut self, spec: CarSpec, position: [f32; 3], yaw: f32) -> CarId {
         let c = &spec.chassis;
@@ -651,6 +672,24 @@ mod tests {
         let f = s.rotation.rotate(vehicle::Vec3::new(0.0, 0.0, 1.0));
         assert!(f.x > 0.95, "facing {f:?}");
         assert!(sim.vehicle(car).unwrap().drivetrain.speed.abs() < 0.2);
+    }
+
+    #[test]
+    fn a_ball_is_stopped_by_walls_and_decks_but_not_by_cars() {
+        let (mut sim, _) = sim_with_car();
+        // A wall across +X at 10 m, and a deck 5 m up over -X.
+        sim.add_box([10.5, 2.0, 0.0], [0.5, 2.0, 5.0], 0.0, 0.0, Surface::Concrete);
+        sim.add_box([-10.0, 5.5, 0.0], [5.0, 0.5, 5.0], 0.0, 0.0, Surface::Concrete);
+        sim.step();
+        let hash = sim.state_hash();
+        let to_wall = sim.clear_fraction([0.0, 2.5, 0.0], [20.0, 2.5, 0.0], 0.3);
+        assert!((to_wall * 20.0 - 9.7).abs() < 0.02, "stopped at {} m", to_wall * 20.0);
+        let up = sim.clear_fraction([-10.0, 2.0, 0.0], [-10.0, 8.0, 0.0], 0.3);
+        assert!((2.0 + up * 6.0 - 4.7).abs() < 0.02, "stopped at {} m", 2.0 + up * 6.0);
+        assert_eq!(sim.clear_fraction([-3.0, 2.0, 0.0], [-20.0, 2.0, 0.0], 0.3), 1.0, "under the deck is clear");
+        // Straight through the car.
+        assert_eq!(sim.clear_fraction([0.0, 0.8, -6.0], [0.0, 0.8, 6.0], 0.3), 1.0);
+        assert_eq!(sim.state_hash(), hash);
     }
 
     #[test]

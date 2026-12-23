@@ -22,7 +22,7 @@ Controls: W A S D or the arrow keys, Space for the handbrake. Hold brake when st
 | `PhysicsSystem`     | `src/systems.ts`                        | Fixed tick, Simulation phase: steps the WASM physics, then copies each car's pose (keeping the previous one) and `car_state`.                          |
 | `TerrainSystem`     | `src/systems.ts`, `src/terrain.ts`      | Every 15 ticks: plans tiles around the cars (full within 1 tile, coarse out to 3), fetches them and loads each into physics and the renderer together. |
 | `CarRenderSystem`   | `src/systems.ts`                        | Each frame: draws the car between the last two ticks (interpolated) and turns, steers and compresses its wheels.                                       |
-| `ChaseCameraSystem` | `src/systems.ts`, `src/chase-camera.ts` | Each frame: follows the car with a heading lag and speed pull-back, kept above the ground.                                                             |
+| `ChaseCameraSystem` | `src/systems.ts`, `src/chase-camera.ts` | Each frame: follows the car with a heading lag and speed pull-back, kept above the ground and in front of anything solid between it and the car.       |
 | World sources       | `src/world-source.ts`                   | `HttpWorld` (importer files) or `SyntheticWorld` (generated). The spawn is the middle of the main road nearest the origin.                             |
 
 The terrain is drawn with the same triangles as the physics heightfield, so the wheels sit on what you see. Off-road ground is grass to the physics.

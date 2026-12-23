@@ -138,6 +138,66 @@ describe('camera', () => {
     expect(cam.position[0]).toBeCloseTo(10);
     expect(cam.position[1]).toBeCloseTo(100.6); // lifted over the hill behind
   });
+
+  /** A camera in a world with a wall across z = `z` (everything beyond it is solid). */
+  const walled = (z: number) => {
+    const cam = new ChaseCamera();
+    cam.clear = (from, to, r) =>
+      to[2] - r >= z ? 1 : Math.max(0, Math.min(1, (from[2] - r - z) / Math.max(1e-6, from[2] - to[2])));
+    return cam;
+  };
+  const step = (cam: ChaseCamera, z = 0, frames = 1) => {
+    for (let i = 0; i < frames; i++) cam.follow([0, 0, z], 0, 0, 1 / 60, 16 / 9);
+    return cam.position;
+  };
+
+  test('a bridge overhead does not lift the camera onto its deck', () => {
+    const cam = new ChaseCamera();
+    // The road at 0 m with a deck 6 m over it.
+    cam.ground = (_x, _z, below) => (below >= 6 ? 6 : 0);
+    expect(step(cam)[1]).toBeCloseTo(cam.height);
+  });
+
+  test('a ledge behind the car lifts the camera smoothly', () => {
+    const cam = new ChaseCamera();
+    step(cam);
+    cam.ground = () => 3;
+    const before = cam.position[1];
+    expect(step(cam)[1] - before).toBeLessThan(0.2);
+    expect(step(cam, 0, 120)[1]).toBeCloseTo(3.6);
+  });
+
+  test("the camera stays on the car's side of a wall, from the first frame", () => {
+    const cam = walled(-4.5);
+    const p = step(cam);
+    expect(p[2]).toBeGreaterThanOrEqual(-4.5 + cam.radius - 1e-6);
+    expect(p[2]).toBeLessThan(-3); // no closer than it has to be
+  });
+
+  test('it eases back out when the car drives away from the wall', () => {
+    const cam = walled(-3);
+    step(cam);
+    let last = 0 - cam.position[2];
+    let most = 0;
+    for (let i = 0; i < 180; i++) {
+      const gap = 20 - step(cam, 20)[2];
+      most = Math.max(most, gap - last);
+      expect(gap).toBeGreaterThanOrEqual(last - 1e-6);
+      last = gap;
+    }
+    expect(last).toBeCloseTo(cam.distance, 1);
+    expect(most).toBeLessThan(0.25); // no jump in any one frame
+  });
+
+  test('with its back to a wall it rises over the roof, unless there is no headroom', () => {
+    const cam = walled(-1.5);
+    expect(step(cam)[1]).toBeGreaterThan(cam.pivotHeight + 0.8);
+    const low = walled(-1.5);
+    const back = low.clear;
+    low.clear = (from, to, r) => (to[1] > from[1] && to[2] === from[2] ? 0 : back(from, to, r));
+    expect(step(low)[1]).toBeLessThan(low.pivotHeight + 0.4);
+    for (const v of [...cam.view, ...low.view]) expect(Number.isFinite(v)).toBe(true);
+  });
 });
 
 test("the editor's drive-here start lands on the nearest road, facing along it", () => {
