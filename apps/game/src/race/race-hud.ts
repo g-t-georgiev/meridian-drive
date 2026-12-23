@@ -23,7 +23,9 @@ export interface RaceReadout {
   clock?: string;
   /** Driving against the route. */
   wrongWay?: boolean;
-  /** This frame's one-off notices: time added at a bonus gate, a reset to the last gate. */
+  /** Off the route: whole seconds until the car is put back. */
+  offRoute?: number;
+  /** This frame's one-off notices: time added at a bonus gate, a reset. */
   notices: string[];
   result?: { time: string; best?: string; improved: boolean; delta?: string; timedOut?: boolean };
   /** Keys, and the courses there are. */
@@ -68,7 +70,10 @@ export function raceReadout(
     };
   }
   const notices = director.events.flatMap((e) => {
-    if (e.kind === 'reset') return [`${e.fell ? 'Off the map' : 'Off the route'}: back to the last gate`];
+    if (e.kind === 'reset')
+      return [
+        `${e.fell ? 'Off the map' : 'Off the route'}: back ${run.race.route ? 'on the road' : 'to the last gate'}`,
+      ];
     if (e.kind === 'bonus' && e.split) {
       const bonus = course.gates[e.split.gate].bonus ?? 0;
       return [`+${bonus.toFixed(1)} s`];
@@ -92,6 +97,7 @@ export function raceReadout(
     splits,
     clock: race.clockTicks !== undefined ? formatTime(race.clockTicks / race.tickRate) : undefined,
     wrongWay: race.wrongWay || undefined,
+    offRoute: race.offRoute,
     notices,
     result: r && {
       time: formatTime(r.time),
@@ -169,7 +175,6 @@ export class RaceHudView implements RaceHudSink {
     this.notice = div('notice', this.root);
     this.hint = div('hint', this.root);
     this.wrong = div('wrong', this.root);
-    this.wrong.textContent = 'WRONG WAY';
     this.lights = div('lights', this.root);
     this.result = div('result', this.root);
     // Nothing shows until the first readout (the page is up well before the game has loaded).
@@ -202,7 +207,10 @@ export class RaceHudView implements RaceHudSink {
       this.clock.textContent = `⏱ ${r.clock}`;
       this.clock.classList.toggle('low', parseFloat(r.clock) < 10 && !r.clock.includes(':'));
     }
-    this.wrong.style.display = r.wrongWay ? '' : 'none';
+    // Off the road matters more than which way: it ends in a reset.
+    const warning = r.offRoute !== undefined ? `BACK TO THE ROAD: ${r.offRoute}` : r.wrongWay ? 'WRONG WAY' : '';
+    this.wrong.textContent = warning;
+    this.wrong.style.display = warning ? '' : 'none';
     if (r.notices.length) {
       this.notice.textContent = r.notices[r.notices.length - 1];
       this.notice.classList.add('show');

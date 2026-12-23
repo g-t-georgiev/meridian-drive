@@ -1,11 +1,12 @@
 /**
  * What a race adds to the 3D scene: every gate as its kind looks (an arch, the start/finish
- * banner chequered; a slalom pole; a cone pair), a glowing banner that moves to the next gate, and the
+ * banner chequered; a slalom pole; a cone pair), a glowing banner that moves to the next gate, arrows
+ * on the road along the route, and the
  * ghost car, drawn see-through (screen-door opacity, `Material.opacity`).
  */
 import { writeGlb, type Material } from '@meridian/render';
 import { MeshBuilder, type V3 } from '@meridian/world-render';
-import { gateKind, type Course, type Gate } from './course.ts';
+import { gateKind, type Course, type Gate, type RoutePath } from './course.ts';
 
 const POST = 0.25;
 const HEIGHT = 5.2;
@@ -145,6 +146,42 @@ export function nextGateGlb(width: number): Uint8Array {
   box(m, [0, HEIGHT - BANNER - 0.35, 0], [1, 0, 0], [width / 2, 0.2, 0.06]);
   return writeGlb({ name: 'next-gate', mesh: { name: 'next-gate', primitives: [m.primitive(0)] } }, [
     material('next', [0.1, 0.4, 0.2], [0.4, 3.2, 1.2]),
+  ]);
+}
+
+/** Metres between the arrows on the road, on straights and in bends. */
+const ARROW_EVERY = 25;
+const ARROW_BEND = 10;
+/** A bend for the arrows: the route turns this much over 20 m either side, radians. */
+const BEND = 0.35;
+/** Ground further than this from the road's own height is not the road (a deck over it), metres. */
+const ARROW_NEAR = 3;
+
+/** Glowing chevrons lying on the road along a route, pointing the way to go, closer together in bends. */
+export function routeArrowsGlb(route: RoutePath, ground: (x: number, z: number) => number): Uint8Array {
+  const m = new MeshBuilder();
+  const heightAt = (s: number) => {
+    let k = 0;
+    while (k < route.stations.length - 2 && route.stations[k + 1] < s) k++;
+    const span = route.stations[k + 1] - route.stations[k] || 1;
+    const t = Math.max(0, Math.min(1, (s - route.stations[k]) / span));
+    return route.heights[k] + (route.heights[k + 1] - route.heights[k]) * t;
+  };
+  for (let s = 20; s < route.length - 5; s += route.turnAt(s) > BEND ? ARROW_BEND : ARROW_EVERY) {
+    const { at, dir } = route.at(s);
+    const own = heightAt(s);
+    // A point `f` metres on and `l` metres to the left, just above the road.
+    const p = (f: number, l: number): V3 => {
+      const [x, z] = [at[0] + dir[0] * f + dir[1] * l, at[1] + dir[1] * f - dir[0] * l];
+      const g = ground(x, z);
+      return [x, (Math.abs(g - own) < ARROW_NEAR ? g : own) + 0.07, z];
+    };
+    // Two arms from the tip, back and out; long, because the driver sees them almost edge on.
+    m.quad(p(3.5, 0), p(0, 1.8), p(-2.5, 1.8), p(1, 0));
+    m.quad(p(1, 0), p(-2.5, -1.8), p(0, -1.8), p(3.5, 0));
+  }
+  return writeGlb({ name: 'route', mesh: { name: 'route', primitives: m.empty ? [] : [m.primitive(0)] } }, [
+    material('route', [0.02, 0.35, 0.12], [0.02, 0.85, 0.25]),
   ]);
 }
 

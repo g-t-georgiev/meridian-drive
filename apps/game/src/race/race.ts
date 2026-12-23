@@ -6,8 +6,8 @@
  * - Sector gates are never required: passing a later gate first skips them (no split).
  * - A countdown course runs its clock down from `countdown` seconds; bonus gates add to it
  *   and the race is lost when it runs out.
- * - With a route, a car off the road too long (or too far) is put back at its last gate, and
- *   one driving against the route is warned.
+ * - With a route, a car off the road too long (or too far) is put back on it where it left it,
+ *   facing the way to go, and one driving against the route is warned.
  */
 import { DEFAULT_OFF_ROUTE, crossesGate, gateKind, gateSequence, type Course, type Gate } from './course.ts';
 
@@ -48,16 +48,30 @@ export interface RaceEvent {
 
 /** The route as the rules see it: where a point is against it. */
 export interface RaceRoute {
-  project(x: number, z: number): { distance: number; halfWidth: number; dir: [number, number] };
+  readonly length: number;
+  /** Whether it ends where it starts (a circuit). */
+  readonly closed: boolean;
+  project(
+    x: number,
+    z: number,
+    around?: { s: number; reach: number },
+  ): { s: number; distance: number; halfWidth: number; dir: [number, number] };
+  at(s: number): { at: [number, number]; dir: [number, number] };
 }
 
 /** Start lights before the green light: 3 seconds. */
 export const COUNTDOWN_SECONDS = 3;
-/** A car this far beyond the road's edge is off the route, metres. */
-export const OFF_ROAD_MARGIN = 2;
+/** A car this far beyond the road's edge is off the route, metres: the verge beside it is not. */
+export const OFF_ROAD_MARGIN = 6;
+/** The car is looked for on the route this far either side of where it was, metres. */
+const ROUTE_REACH = 150;
+/** A reset puts the car this far before the last place it was on the road, metres. */
+const RESET_BACK = 10;
+/** Off the route this long (s) before the HUD counts down to the reset. */
+const OFF_NOTICE = 1;
 /** Driving against the route this fast (m/s) for this long (s) warns. */
 const WRONG_WAY_SPEED = 3;
-const WRONG_WAY_TIME = 1;
+const WRONG_WAY_TIME = 1.5;
 
 export class Race {
   readonly course: Course;
@@ -84,6 +98,9 @@ export class Race {
   private offTicks = 0;
   private wrongTicks = 0;
   private endTicks?: number;
+  /** Where the car is along the route, and where it was last on the road, metres. */
+  private along = 0;
+  private lastOn = 0;
 
   constructor(course: Course, tickRate: number, best?: number[], route?: RaceRoute) {
     this.course = course;
@@ -92,6 +109,14 @@ export class Race {
     this.sequence = gateSequence(course);
     this.best = best;
     this.route = route;
+    if (route) this.along = this.lastOn = route.project(course.start.at[0], course.start.at[1]).s;
+  }
+
+  /** Whole seconds until a car off the route is put back; undefined on it (or only just off). */
+  get offRoute(): number | undefined {
+    if (this.offTicks <= OFF_NOTICE * this.tickRate) return undefined;
+    const { seconds } = this.course.offRoute ?? DEFAULT_OFF_ROUTE;
+    return Math.max(0, Math.ceil(seconds - this.offTicks / this.tickRate));
   }
 
   get phase(): RacePhase {
@@ -145,8 +170,45 @@ export class Race {
     return this.splits.map((s) => (s.skipped ? -1 : s.ticks));
   }
 
-  /** Where a reset puts the car: the last gate passed, or the start line. */
+  /**
+   * Where a reset puts the car: on the route a little before the last place it was on the road,
+   * facing the way to go, but never back past its last gate. Without a route, at that gate.
+   */
   resetPose(): ResetPose {
+    const route = this.route;
+    if (route) {
+      const gate = this.gateStation(this.lastGate);
+      const past = this.ahead(gate, this.lastOn) - RESET_BACK;
+      if (past > 1) {
+        const s = gate + past;
+        const { at, dir } = route.at(route.closed ? s % route.length : s);
+        return { at: [at[0], at[1]], yaw: Math.atan2(dir[0], dir[1]) };
+      }
+    }
+    return this.gatePose();
+  }
+
+  /** The last gate passed (not skipped), if any. */
+  private get lastGate(): Gate | undefined {
+    for (let k = this.splits.length - 1; k >= 0; k--)
+      if (!this.splits[k].skipped) return this.course.gates[this.splits[k].gate];
+    return undefined;
+  }
+
+  /** A gate's place along the route (the start line's without one). */
+  private gateStation(gate: Gate | undefined): number {
+    const [x, z] = gate ? gate.at : this.course.start.at;
+    return this.route!.project(x, z).s;
+  }
+
+  /** How far station `b` is ahead of `a` along the route (round again on a circuit). */
+  private ahead(a: number, b: number): number {
+    const { closed, length } = this.route!;
+    return closed ? (((b - a) % length) + length) % length : b - a;
+  }
+
+  /** The last gate passed, or the start line. */
+  private gatePose(): ResetPose {
     for (let k = this.splits.length - 1; k >= 0; k--) {
       const sp = this.splits[k];
       if (sp.skipped) continue;
@@ -208,6 +270,7 @@ export class Race {
     const best = this.best?.[split.seq];
     if (best !== undefined && best >= 0) split.delta = ticks - best;
     this.splits.push(split);
+    if (this.route) this.along = this.lastOn = this.gateStation(s.gate);
     events.push({ kind: 'gate', split });
     const gate: Gate = s.gate;
     if (gateKind(gate) === 'bonus' && this.course.countdown !== undefined && gate.bonus) {
@@ -222,21 +285,36 @@ export class Race {
     return this.splits.length === this.sequence.length;
   }
 
-  /** The car goes back to its last gate. */
+  /** The car goes back onto the route (its last gate without one). */
   private putBack(events: RaceEvent[], fell?: boolean): void {
     this.offTicks = this.wrongTicks = 0;
     this.wrongWay = false;
     this.resets++;
-    events.push({ kind: 'reset', reset: this.resetPose(), ...(fell && { fell }) });
+    const reset = this.resetPose();
+    if (this.route) this.along = this.lastOn = this.route.project(reset.at[0], reset.at[1]).s;
+    events.push({ kind: 'reset', reset, ...(fell && { fell }) });
   }
 
-  /** Off the route too long or too far: back to the last gate. Against it: a warning. */
+  /** The last place on the road moves up with the car, up to the next gate it needs. */
+  private keepPlace(s: number): void {
+    const gate = this.gateStation(this.lastGate);
+    const next = this.sequence.slice(this.splits.length).find((g) => gateKind(g.gate) !== 'sector');
+    // A lap's worth on a circuit with one gate.
+    const room = (next && this.ahead(gate, this.gateStation(next.gate))) || this.route!.length;
+    if (this.ahead(gate, s) <= room) this.lastOn = s;
+  }
+
+  /** Off the route too long or too far: back onto it. Against it: a warning. */
   private keepToRoute(from: readonly number[], to: readonly number[], events: RaceEvent[]): void {
     const route = this.route;
     if (!route) return;
     const limits = this.course.offRoute ?? DEFAULT_OFF_ROUTE;
-    const p = route.project(to[0], to[1]);
+    const p = route.project(to[0], to[1], { s: this.along, reach: ROUTE_REACH });
     const beyond = p.distance - p.halfWidth;
+    if (beyond <= 0) {
+      this.along = p.s;
+      this.keepPlace(p.s);
+    }
     this.offTicks = beyond > OFF_ROAD_MARGIN ? this.offTicks + 1 : 0;
     if (beyond > limits.metres || this.offTicks > limits.seconds * this.tickRate) {
       this.putBack(events);

@@ -167,7 +167,7 @@ describe.skipIf(!hasWasm)('race replay (WASM)', () => {
     expect(again.ticks).toBe(ghost.ticks);
   }, 180_000);
 
-  test('leaving the route puts the car back at its last gate, and the run still replays', async () => {
+  test('leaving the route puts the car back on it, and the run still replays', async () => {
     const physics = await loadPhysics({ wasm: readFileSync(wasmUrl) });
     const course = parseCourse({ ...testCourse, offRoute: { seconds: 1, metres: 10 } });
     expect(course.route).toEqual(['synthetic:0']);

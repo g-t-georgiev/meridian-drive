@@ -65,16 +65,18 @@ With `countdown`, the clock starts at that many seconds at the green light and c
 
 ### Falling off the map
 
-A car that falls off the edge of the map (or through the ground) goes back to its last gate, on any course, with "Off the map: back to the last gate". The clock keeps running, and a replay does it on the same tick. Outside a race, or after the finish, the car goes back to where it came from: a spot on the road it drove, 20 m before it left it, in the same lane and facing the way it was going (on the nearest road if it never was on one, never against the traffic of a one-way road). It counts as fallen once it is 20 m below the nearest road, and below any ground there, and still falling at 12 m/s or more (`apps/game/src/rescue.ts`).
+A car that falls off the edge of the map (or through the ground) goes back onto the route like one that left it ("Off the map: back on the road"), or to its last gate on a course without a route. The clock keeps running, and a replay does it on the same tick. Outside a race, or after the finish, the car goes back to where it came from: a spot on the road it drove, 20 m before it left it, in the same lane and facing the way it was going (on the nearest road if it never was on one, never against the traffic of a one-way road). It counts as fallen once it is 20 m below the nearest road, and below any ground there, and still falling at 12 m/s or more (`apps/game/src/rescue.ts`).
 
 ### The route
 
 `route` is the road chain the course follows: road graph edge ids (stable ids, as the editor and the world build use them), in driving order. Each road is driven the way it joins the next. In a race the car is checked against it every tick:
 
-- **Off the route.** More than 2 m beyond the road's edge for `offRoute.seconds` (4 by default), or more than `offRoute.metres` from it at once (30 by default): the car is put back at its last gate (the start line before the first), standing, facing on, with "Off the route: back to the last gate". The clock keeps running. The reset happens in the race system on the tick it is due, so a replay does it on the same tick and still matches.
-- **Wrong way.** Driving against the route faster than 3 m/s for a second shows WRONG WAY until the car turns round.
+- **Off the route.** The verge is free: up to 6 m beyond the road's edge nothing happens. Further out for `offRoute.seconds` (10 by default), or more than `offRoute.metres` from the road at once (60 by default), the car is put back on the road, standing and facing the way to go, 10 m before the last place it was on it (never further back than its last gate, nor past a gate it missed), with "Off the route: back on the road". After a second out there the HUD counts down: "BACK TO THE ROAD: 8".
+- **Where the car is.** It is looked for only near its last place along the route, so a road that crosses or runs beside another part of the route is not taken for it. The clock keeps running. The reset happens in the race system on the tick it is due, so a replay does it on the same tick and still matches.
+- **Wrong way.** Driving against the route faster than 3 m/s for a second and a half shows WRONG WAY until the car turns round.
+- **Arrows.** Glowing green arrows lie on the road along the whole route, every 25 m and every 10 m in bends, so at a junction they show which road to take.
 
-A course without a route has neither. If the world's roads no longer have one of the route's ids (an edited road), the course still races, without them, and the console says which ids are missing.
+A course without a route has none of these. If the world's roads no longer have one of the route's ids (an edited road), the course still races, without them, and the console says which ids are missing.
 
 The Hollywood courses follow Mulholland Drive and Hollywood Boulevard, with gates every 300 m, laid out from the road graph. Courses are made and changed in the world editor ([editor.md](editor.md#race-courses)): gates line up with the road they stand on, each gate's kind is picked there, the **Route** tool picks the roads (the shortest way between clicks) and **Auto gates** lays gates out along them. **Save course** writes the file in this layout.
 
