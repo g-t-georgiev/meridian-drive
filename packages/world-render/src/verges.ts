@@ -50,51 +50,42 @@ export function buildVerges(
   const ground = (x: number, z: number) => tileHeightAt(heights, tile.tx, tile.tz, x, z);
   for (const { road, side, points } of sides) {
     const near = network.around(road);
-    let edge: V3[] = [];
-    let foot: V3[] = [];
-    /** Whether any point of the run has a step worth a verge. */
-    let steps = false;
-    const flush = () => {
-      if (steps && edge.length > 1) mesh.strip(side > 0 ? foot : edge, side > 0 ? edge : foot, 1, 1);
-      [edge, foot, steps] = [[], [], false];
-    };
-    for (const p of points) {
-      const f = p && footOf(p.at, p.out, ground, (x, z) => near.some((o) => network.onRoadway(o, x, z)));
-      if (!f) {
-        flush();
-        continue;
-      }
-      edge.push(p.at);
-      foot.push(f.at);
-      if (f.step >= MIN_STEP) steps = true;
-      else if (edge.length > 1) {
-        // Down to no step: this run ends here, and the next may start here.
-        flush();
-        edge.push(p.at);
-        foot.push(f.at);
-      }
+    const onRoad = (x: number, z: number) => near.some((o) => network.onRoadway(o, x, z));
+    const steps = points.map((p) => (p ? p.at[1] - ground(p.at[0] + p.out[0] * 0.1, p.at[2] + p.out[1] * 0.1) : 0));
+    const high = (k: number) => steps[k] >= MIN_STEP;
+    // Most of a road needs none: the feet are only looked for at the steps, and beside them.
+    const feet = points.map((p, k) =>
+      p && steps[k] <= MAX_STEP && (high(k) || high(k - 1) || high(k + 1))
+        ? footOf(p.at, p.out, ground, onRoad)
+        : undefined,
+    );
+    for (let k = 0; k + 1 < points.length; k++) {
+      const [p, q, f, g] = [points[k], points[k + 1], feet[k], feet[k + 1]];
+      if (!p || !q || !f || !g || !(high(k) || high(k + 1))) continue;
+      if (side > 0) mesh.strip([f, g], [p.at, q.at], 1, 1);
+      else mesh.strip([p.at, q.at], [f, g], 1, 1);
     }
-    flush();
   }
   return mesh;
 }
 
-/** Where a verge from the road's edge meets the ground, and the step it bridges; undefined where there can be none. */
+/** Where a verge from the road's edge meets the ground, a little into it; undefined where there can be none. */
 function footOf(
   [x, y, z]: V3,
   [ox, oz]: [number, number],
   ground: (x: number, z: number) => number,
   onRoad: (x: number, z: number) => boolean,
-): { at: V3; step: number } | undefined {
-  const step = y - ground(x + ox * 0.1, z + oz * 0.1);
-  if (step > MAX_STEP) return undefined;
-  for (const slope of SLOPES)
-    for (let w = TRY_EVERY; w <= MAX_WIDTH; w += TRY_EVERY) {
-      const [fx, fz] = [x + ox * w, z + oz * w];
-      // Another road's surface starts before the ground is reached.
-      if (onRoad(fx, fz)) return undefined;
-      const g = ground(fx, fz);
-      if (g >= y - slope * w) return { at: [fx, Math.min(g, y) - FOOT, fz], step };
-    }
+): V3 | undefined {
+  const heights: number[] = [];
+  for (let w = TRY_EVERY; w <= MAX_WIDTH; w += TRY_EVERY) heights.push(ground(x + ox * w, z + oz * w));
+  for (const slope of SLOPES) {
+    const at = heights.findIndex((g, i) => g >= y - slope * (i + 1) * TRY_EVERY);
+    if (at < 0) continue;
+    // Another road's surface may start before the ground is reached.
+    for (let i = at; i >= 0; i--)
+      if (onRoad(x + ox * (i + 1) * TRY_EVERY, z + oz * (i + 1) * TRY_EVERY)) return undefined;
+    const w = (at + 1) * TRY_EVERY;
+    return [x + ox * w, Math.min(heights[at], y) - FOOT, z + oz * w];
+  }
   return undefined;
 }
