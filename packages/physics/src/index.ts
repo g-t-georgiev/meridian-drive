@@ -60,6 +60,8 @@ export interface Physics {
   terrain_plan(xz: Float32Array, near: number, far: number): Int32Array;
   /** Static ground height under (x, z), NaN where there is none. */
   ground_height(x: number, z: number): number;
+  /** The highest static surface under (x, z) no higher than `below` (under a bridge, the ground), NaN where there is none. */
+  ground_height_below(x: number, z: number, below: number): number;
   spawn_car(specJson: string, x: number, y: number, z: number, yaw: number): number;
   remove_car(car: number): void;
   /** Sets the car moving at `speed` m/s along its heading, its wheels rolling with it (no skid). */

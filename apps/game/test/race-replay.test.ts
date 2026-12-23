@@ -211,12 +211,12 @@ describe.skipIf(!hasWasm)('race replay (WASM)', () => {
     expect(again.hash).toBe(ghost.hash);
   }, 120_000);
 
-  test('outside a race, a car that falls off the map is put back on the road, facing in', async () => {
+  test('outside a race, a car that falls off the map goes back to where it left the road, facing on', async () => {
     const physics = await loadPhysics({ wasm: readFileSync(wasmUrl) });
     const { game } = await newGame(physics, new RoadDriver());
     const edge = 6 * 256;
     // Rolling off the end of the road at speed.
-    game.placeCar(0, edge - 30, 0);
+    game.placeCar(0, edge - 60, 0);
     for (let i = 0; i < 20; i++) {
       game.frame(4 / 120, 16 / 9);
       await new Promise((r) => setTimeout(r, 0));
@@ -232,11 +232,11 @@ describe.skipIf(!hasWasm)('race replay (WASM)', () => {
     }
     expect(back).toBe(true);
     const [x, y, z] = game.playerState.position;
-    expect(Math.abs(x)).toBeLessThan(2);
+    expect(Math.abs(x)).toBeLessThan(3);
     expect(z).toBeLessThan(edge - 15);
     expect(z).toBeGreaterThan(edge - 60);
     expect(y).toBeGreaterThan(SyntheticWorld.height(0, z));
     const pose = game.world.read(game.player, Pose);
-    expect(Math.cos(headingOf([pose.qx, pose.qy, pose.qz, pose.qw]))).toBeLessThan(-0.9);
+    expect(Math.cos(headingOf([pose.qx, pose.qy, pose.qz, pose.qw]))).toBeGreaterThan(0.9);
   }, 120_000);
 });

@@ -65,7 +65,7 @@ With `countdown`, the clock starts at that many seconds at the green light and c
 
 ### Falling off the map
 
-A car that falls off the edge of the map (or through the ground) goes back to its last gate, on any course, with "Off the map: back to the last gate". The clock keeps running, and a replay does it on the same tick. Outside a race, or after the finish, the car is put back on the nearest road, at least 20 m along it and facing away from the drop. It counts as fallen once it is 20 m below the nearest road, and below any ground there, and still falling at 12 m/s or more (`apps/game/src/rescue.ts`).
+A car that falls off the edge of the map (or through the ground) goes back to its last gate, on any course, with "Off the map: back to the last gate". The clock keeps running, and a replay does it on the same tick. Outside a race, or after the finish, the car goes back to where it came from: a spot on the road it drove, 20 m before it left it, in the same lane and facing the way it was going (on the nearest road if it never was on one, never against the traffic of a one-way road). It counts as fallen once it is 20 m below the nearest road, and below any ground there, and still falling at 12 m/s or more (`apps/game/src/rescue.ts`).
 
 ### The route
 

@@ -7,6 +7,7 @@
  *   obstacles the traffic stops for (`TrafficDirector.extraObstacles`).
  * - Only those within `drawRadius` are drawn; the crowd model also steps the far ones less
  *   often (its own level of detail).
+ * - They stay out of the loaded buildings, and stand on the ground under a bridge, not its deck.
  * - They are not in the physics: a car that reaches one goes through it (they step back or run
  *   first). Off in races for now (an attempt must replay exactly, and they would steer the
  *   race's traffic).
@@ -51,6 +52,7 @@ import {
   Pose,
   RaceService,
   SceneService,
+  TerrainService,
   TrafficService,
   VoiceService,
 } from '../components.ts';
@@ -145,11 +147,20 @@ interface FigureLook {
   paints: ReadonlyMap<Material, Material>[];
 }
 
+/** The highest step a pedestrian takes, metres. */
+const STEP_UP = 0.6;
+/** How fast its feet go up or down, m/s. */
+const CLIMB = 2.5;
+/** Ground further than this from its path's height is not its path's, metres. */
+const NEAR_PATH = 3;
+
 /** The crowd model and the entity of each pedestrian. */
 export class PedestrianDirector {
   readonly crowd: Crowd;
   readonly settings: PedestrianSettings;
   private readonly entities = new Map<number, Entity>();
+  /** The height each one last stood at. */
+  private readonly heights = new Map<number, number>();
   private look?: FigureLook;
   private readonly drawRadius: number;
 
@@ -160,6 +171,8 @@ export class PedestrianDirector {
       seed: settings.seed,
       density: settings.density,
       radius: settings.radius,
+      // New ones appear out of sight.
+      spawnMin: Math.max(90, this.drawRadius),
     });
     this.crowd.perception = new Perception(module, settings.seed);
   }
@@ -190,7 +203,7 @@ export class PedestrianDirector {
       alive.add(ped.id);
       let e = this.entities.get(ped.id);
       if (e === undefined) e = this.create(world, ped);
-      this.place(world, physics, scene, e, ped, player);
+      this.place(world, physics, scene, e, ped, player, dt);
     }
     for (const [id, e] of this.entities) if (!alive.has(id)) this.drop(world, scene, id, e);
   }
@@ -249,6 +262,22 @@ export class PedestrianDirector {
     if (figure) scene.delete(figure.item);
     world.destroy(e);
     this.entities.delete(id);
+    this.heights.delete(id);
+  }
+
+  /**
+   * The height a pedestrian stands at: the ground under it, no more than a step above where it
+   * stood (so never a bridge deck over it or a barrier beside it), climbed or gone down
+   * smoothly. Its path's own height where there is no such ground near it.
+   */
+  private standing(physics: Physics, ped: Pedestrian, p: { x: number; y: number; z: number }, dt: number): number {
+    const was = this.heights.get(ped.id);
+    const g = physics.ground_height_below(p.x, p.z, (was ?? p.y + STEP_UP) + STEP_UP);
+    const to = Number.isFinite(g) && Math.abs(g - p.y) < NEAR_PATH ? g : p.y + 0.15;
+    const most = CLIMB * dt;
+    const y = was === undefined ? to : was + Math.max(-most, Math.min(most, to - was));
+    this.heights.set(ped.id, y);
+    return y;
   }
 
   /** Writes a pedestrian's pose (keeping the last one to draw between), on the ground. */
@@ -259,17 +288,16 @@ export class PedestrianDirector {
     e: Entity,
     ped: Pedestrian,
     player: Vehicle | undefined,
+    dt: number,
   ): void {
     if (!world.has(e, Pose)) return;
     const p = this.crowd.position(ped);
-    const g = physics.ground_height(p.x, p.z);
-    // On the ground where the physics has it near the path's height (else the path's own, on a kerb).
-    const y = Number.isFinite(g) && Math.abs(g - p.y) < 2.5 ? g : p.y + 0.15;
     const yaw = Math.atan2(p.dx, p.dz);
     const [qy, qw] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
     const pose = world.store(Pose);
     const i = indexOf(e);
     const figure = world.get(e, Figure);
+    const y = this.standing(physics, ped, p, dt);
     if (figure?.fresh) {
       [pose.px[i], pose.py[i], pose.pz[i], pose.pqy[i], pose.pqw[i]] = [p.x, y, p.z, qy, qw];
       figure.fresh = false;
@@ -371,6 +399,7 @@ export class PedestrianSystem extends System {
       }
     }
     const physics = services.get(PhysicsService);
+    director.crowd.buildings = services.get(TerrainService).buildings;
     director.tick(world, physics, scene, dt, this.vehicles);
     // Each knock pushes back on the car that did it (if it is in the physics).
     // Each knock pushes back on the car that did it, and each bang on a car pushes it a little

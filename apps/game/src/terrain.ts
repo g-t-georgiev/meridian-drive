@@ -6,6 +6,7 @@
  * on the next update, so what you see is what you drive on.
  */
 import type { TileData } from '@meridian/world-import/browser';
+import { Buildings } from '@meridian/traffic';
 import { loadGltf, worldMatrices, type DrawItem, type Renderer } from '@meridian/render';
 import {
   buildTileContent,
@@ -76,6 +77,8 @@ export class TerrainStreamer {
    * nothing loads or unloads while a car stays on it and a run replays exactly.
    */
   anchors = new Float32Array(0);
+  /** The loaded tiles' building footprints (pedestrians stay out of them). */
+  readonly buildings = new Buildings();
   /** While set, the terrain system leaves this streamer alone (it's being set up). */
   paused = false;
 
@@ -175,6 +178,7 @@ export class TerrainStreamer {
     t?.contentItem?.model.destroy();
     this.tiles.delete(key);
     this.fitted.delete(key);
+    this.buildings.remove(key);
     this.fetching.delete(key);
   }
 
@@ -215,6 +219,10 @@ export class TerrainStreamer {
       let contentItem = old?.contentItem;
       if (!content) {
         content = buildTileContent(tile, this.source.roads);
+        this.buildings.add(
+          key,
+          tile.buildings.map((b) => b.outline),
+        );
         for (const c of content.colliders) this.physics.add_tile_mesh(tx, tz, c.vertices, c.indices, c.surface);
         this.physics.set_terrain_surfaces(tx, tz, SURFACE_RES, content.surfaces);
         if (content.glb) contentItem = await this.model(content.glb);

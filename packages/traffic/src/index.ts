@@ -1,3 +1,4 @@
+export * from './buildings.ts';
 export * from './crowd.ts';
 export * from './driver.ts';
 export * from './perception.ts';
