@@ -7,13 +7,15 @@ import {
   DECK_THICKNESS,
   Earthworks,
   HEIGHT_RES,
+  onDeck,
   RoadNetwork,
   roadWidth,
   TILE_SIZE,
   type RoadEdgeInfo,
 } from '@meridian/world-import/browser';
+import { buildTileContent } from '../src/tile-content.ts';
 import { buildRoads, ROAD_LIFT } from '../src/roads.ts';
-import { fitTile } from '../src/fit-tile.ts';
+import { clearAsphalt, fitTile } from '../src/fit-tile.ts';
 import {
   AREA_SURFACES,
   SURFACE_RES,
@@ -457,6 +459,82 @@ describe('road meshes', () => {
     expect(tile.buildings).toHaveLength(3);
   });
 
+  /** A street along z through a freeway's 7 m bank, where the map has a tunnel, with a ramp beside it. */
+  const underpass = (length = 60) => {
+    const [z0, z1] = [128 - length / 2, 128 + length / 2];
+    const across = (x0: number, x1: number, y: number, z: number): [number, number, number][] => [
+      [x0, y, z],
+      [x1, y, z],
+    ];
+    const street = { layer: 0, roadClass: 'residential' };
+    const net = new RoadNetwork([
+      edge('south', [[128, 10, 20] as [number, number, number], [128, 10, z0]], { ...street, to: 'S' }),
+      edge('tunnel', [[128, 10, z0] as [number, number, number], [128, 10, z1]], {
+        ...street,
+        tunnel: true,
+        layer: -1,
+        from: 'S',
+        to: 'N',
+      }),
+      edge('north', [[128, 10, z1] as [number, number, number], [128, 10, 236]], { ...street, from: 'N' }),
+      edge('freeway', across(0, 256, 14, 128), { graded: true, roadClass: 'motorway' }),
+      edge('ramp', across(0, 256, 10, 108), { roadClass: 'motorway', lanesBackward: 0 }),
+    ]);
+    net.solveClearance();
+    const tile = flatTile();
+    tile.heights = tile.heights.map((_, i) => (Math.abs(Math.floor(i / HEIGHT_RES) * 4 - 128) < 14 ? 13.9 : 10));
+    for (const e of net.all()) tile.roads.push({ edge: e.id, points: [e.points[0], e.points.at(-1)!] });
+    return { net, tile };
+  };
+
+  test('a short tunnel under a freeway is an open street, with the roads above it on decks', () => {
+    const { net, tile } = underpass();
+    const street = net.edge('tunnel')!;
+    expect(street.tunnel).toBe(false);
+    // Dug down under the freeway, which stays where it was; the ramp goes up over the street.
+    expect(net.heightAt('freeway', 128, 128, 0)).toBe(14);
+    expect(14 - DECK_THICKNESS - net.heightAt('tunnel', 128, 128, 0)).toBeGreaterThan(4.2);
+    expect(net.heightAt('ramp', 128, 108, 0) - net.heightAt('tunnel', 128, 108, 0)).toBeGreaterThan(
+      CLEARANCE + DECK_THICKNESS - 0.1,
+    );
+    expect(onDeck(net.edge('freeway')!.decks, 128)).toBe(true);
+    expect(onDeck(net.edge('freeway')!.decks, 40)).toBe(false);
+    // Its ends still meet the streets it joins, and the ground is under it all along.
+    expect(net.edge('south')!.points.at(-1)![1]).toBeCloseTo(street.points[0][1], 6);
+    expect(net.edge('north')!.points[0][1]).toBeCloseTo(street.points.at(-1)![1], 6);
+    const fit = fitTile(tile, net);
+    for (let z = 100; z <= 156; z += 2)
+      expect(tileHeightAt(fit.heights, 0, 0, 128, z)).toBeLessThan(net.heightAt('tunnel', 128, z, 0));
+    const zs = buildRoads(fit, net, fit.heights).asphalt.positions.filter((_, i, all) => {
+      const k = i - (i % 3);
+      return i % 3 === 2 && Math.abs(all[k] - 128) < 4 && all[k + 1] < 11;
+    });
+    for (let z = 100; z <= 156; z += 8) expect(zs.some((v) => Math.abs(v - z) <= 4)).toBe(true);
+    // Solving again changes nothing.
+    const before = JSON.stringify([...net.all()]);
+    net.solveClearance();
+    expect(JSON.stringify([...net.all()])).toBe(before);
+  });
+
+  test('a long tunnel stays closed', () => {
+    expect(underpass(200).net.edge('tunnel')!.tunnel).toBe(true);
+  });
+
+  test('ground that sticks up through the asphalt is lowered, except on the border of the tile', () => {
+    const tile = flatTile();
+    const asphalt = new MeshBuilder();
+    asphalt.quad([0, 10.1, 110], [60, 10.1, 110], [60, 10.1, 100], [0, 10.1, 100]);
+    // A ridge between two of the road's samples, and one at the border.
+    tile.heights[26 * HEIGHT_RES + 8] = 10.6;
+    tile.heights[26 * HEIGHT_RES] = 10.6;
+    const heights = clearAsphalt(tile, asphalt);
+    expect(tileHeightAt(heights, 0, 0, 32, 104)).toBeLessThan(10.1);
+    expect(heights[26 * HEIGHT_RES]).toBe(10.6);
+    expect(tileHeightAt(heights, 0, 0, 32, 140)).toBe(10);
+    expect(tile.heights[26 * HEIGHT_RES + 8]).toBe(10.6);
+    expect(buildTileContent(tile, new RoadNetwork([])).heights).toEqual(tile.heights);
+  });
+
   test('elevated roads get decks, barriers and pillars; tunnels are skipped', () => {
     const tile = flatTile();
     tile.roads.push({
@@ -540,7 +618,8 @@ describe('buildings', () => {
       ],
     });
     const b = buildBuildings(tile);
-    expect(b.walls.indices).toHaveLength(4 * 6);
+    // The collider has the roof too: on a hillside a car can drive onto it.
+    expect(b.solid.indices).toHaveLength(4 * 6 + 2 * 3);
     const mesh = b.byMaterial[materialFor('w1', 'house')];
     expect(mesh.indices).toHaveLength(4 * 6 + 2 * 3);
     const ys = mesh.positions.filter((_, i) => i % 3 === 1);

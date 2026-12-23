@@ -38,6 +38,14 @@
   - `traffic=off` gives empty roads. Another number gives different, but repeatable, traffic.
 - **More:** [traffic.md](../traffic.md).
 
+## Streets under the freeway
+
+- **What:** short tunnels under other roads are open streets, building roofs are solid, and the ground no longer sticks up through the asphalt ([hybrid-maps.md](../hybrid-maps.md#where-roads-meet)).
+- **Test:** <https://g-t-georgiev.github.io/meridian-drive/?at=470,-25> (Odin Street), then `?at=954,380` (Holly Drive) and `?at=1040,425` (Ivar Avenue). For the roofs, `?at=43,-337`, the low white building by the Hollywood Bowl car parks.
+- **Expected:**
+  - The street runs on under the freeway and its ramps, and traffic drives through both ways.
+  - The car stands on the white roof instead of sinking in.
+
 ## Race routes (#47)
 
 - **What:** gate kinds (checkpoint, sector, bonus, slalom, pair), a countdown, a route corridor with an off-route warning, and auto gates along a route ([race.md](../race.md)).

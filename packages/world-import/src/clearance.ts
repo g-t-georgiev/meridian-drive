@@ -13,6 +13,11 @@
  * up to it: the import puts a bridge's ends on the ground, and the road it leaves may have been
  * edited to run higher. A road on the ground that joins a raised road is lifted to it in the same
  * way, for as long as it runs beside it, then comes back down to the ground (`lifted`).
+ *
+ * A short tunnel under other roads is a street's way under a freeway. Elevation data has no
+ * bridges in it: the freeway's bank fills the street, and a ramp over it dips down to it.
+ * `openUnderpasses` makes such a tunnel an ordinary road in a cut, with the roads above it on
+ * decks: a ramp is raised over the street, and the street is dug down under a graded road.
  */
 import type { GraphFile } from './importer.ts';
 import { MAX_GRADE as CLASS_GRADE } from './overlay.ts';
@@ -50,6 +55,8 @@ export interface RoadEdgeInfo {
   decks?: [number, number][];
   /** Stretches of a road on the ground brought to the height of a graded or raised road it joins, [start, end] metres. */
   lifted?: [number, number][];
+  /** In a cut under other roads (an underpass, or a road dug down to one): never a deck itself. */
+  dug?: boolean;
   /** Banking per point, radians, positive raises the left edge (edited roads that set it). */
   bank?: number[];
   /** Speed limit, m/s (from the graph; traffic defaults it by class when missing). */
@@ -90,6 +97,16 @@ const LIFT = 0.8;
 const JOIN_GAP = 12;
 /** Points put in along a ramp that runs on the deck it leaves, metres apart. */
 const JOIN_STEP = 4;
+/** A tunnel under other roads up to this long is opened as an underpass, metres. */
+const MAX_UNDERPASS = 150;
+/** Headroom a street is dug down to under a graded road, metres (14 ft, the least on LA's streets). */
+const DUG_CLEARANCE = 4.3;
+/** Steepest way back up out of a dug street, whatever its class (Hollywood's hill streets are as steep). */
+const DUG_GRADE = 0.2;
+/** How far along the street from an underpass its end may still be up on the freeway's bank, metres. */
+const BANK_REACH = 30;
+/** Roads this close to a cut's roadway stand on decks there: its ground is lowered that far out, metres. */
+const CUT_REACH = 12;
 
 /** The box around a road's centreline: [x0, z0, x1, z1]. */
 function boxOf(e: RoadEdgeInfo): [number, number, number, number] {
@@ -121,6 +138,24 @@ function insertAt(e: RoadEdgeInfo, s: number): void {
   if (k <= 0 || Math.abs(e.stations[k] - s) < 0.5 || Math.abs(e.stations[k - 1] - s) < 0.5) return;
   e.points.splice(k, 0, pointAlong(e, s));
   e.stations.splice(k, 0, s);
+}
+
+/** Takes the humps out of a road: no point is higher than the lowest ones on both sides of it. */
+function levelHumps(e: RoadEdgeInfo): void {
+  const y = e.points.map((p) => p[1]);
+  e.points.forEach((p, k) => (p[1] = Math.max(Math.min(...y.slice(0, k + 1)), Math.min(...y.slice(k)))));
+}
+
+/** Own-height stretches closer than this are one: the road wouldn't be down on the ground between them, metres. */
+const SPAN_GAP = 24;
+
+/** Adds the stretch from `a` to `b` to some, joined with those it touches or nearly does. */
+function addSpan(spans: [number, number][], a: number, b: number): void {
+  const isApart = ([c, d]: [number, number]) => d < a - SPAN_GAP || c > b + SPAN_GAP;
+  const apart = spans.filter(isApart);
+  const met = spans.filter((span) => !isApart(span)).flat();
+  spans.splice(0, spans.length, ...apart, [Math.min(a, ...met), Math.max(b, ...met)]);
+  spans.sort((p, q) => p[0] - q[0]);
 }
 
 /** Where segments p0-p1 and q0-q1 cross in XZ: the parameters along each, or null. */
@@ -309,6 +344,143 @@ export class RoadNetwork {
     (e.lifted ??= []).push([Math.min(a, b), Math.max(a, b)]);
   }
 
+  /** Makes each short tunnel under other roads an open underpass (see the module comment). */
+  private openUnderpasses(): void {
+    const opened: { e: RoadEdgeInfo; over: RoadEdgeInfo[] }[] = [];
+    for (const e of this.edges.values()) {
+      if (!e.tunnel || e.graded || e.stations[e.stations.length - 1] > MAX_UNDERPASS) continue;
+      const over = this.around(e).filter((o) => o.layer > e.layer && this.overlap(e, o).length > 0);
+      if (over.length) opened.push({ e, over });
+    }
+    if (!opened.length) return;
+    for (const { e } of opened) {
+      e.tunnel = false;
+      e.lifted = [[0, e.stations[e.stations.length - 1]]];
+      e.dug = true;
+    }
+    this.near.clear();
+    const cuts = new Set(opened.map(({ e }) => e));
+    // An end up on the side of the freeway's bank comes down towards the street it meets.
+    for (const { e } of opened)
+      for (const end of ['from', 'to'] as const)
+        for (const o of this.joining(e, end)) {
+          if (isElevated(o) || o.graded || o.bank || o.tunnel || cuts.has(o)) continue;
+          const [y, total] = [endHeight(o, e[end]), o.stations[o.stations.length - 1]];
+          const start = o.from === e[end] ? 0 : total;
+          const grade = MAX_GRADE[o.roadClass] ?? DEFAULT_GRADE;
+          const below = o.points
+            .map((p, k) => ({ s: o.stations[k], top: p[1], d: Math.abs(o.stations[k] - start) }))
+            .filter(({ top, d }) => d > 0 && d <= BANK_REACH && y - top > grade * d);
+          for (const { s, top } of below) for (const dug of this.dig(o, s, top, grade)) cuts.add(dug);
+        }
+    // A graded road stays where it was put: the street goes down under it.
+    for (const { e, over } of opened)
+      for (const o of over.filter((r) => r.graded))
+        for (const { s, above } of this.overlap(e, o))
+          for (const dug of this.dig(e, s, above - DECK_THICKNESS - DUG_CLEARANCE)) cuts.add(dug);
+    for (const { e } of opened) levelHumps(e);
+    // Any other road on the ground goes up over the street.
+    for (const { e, over } of opened)
+      for (const o of over.filter((r) => !r.graded && !isElevated(r))) {
+        const total = o.stations[o.stations.length - 1];
+        for (let d = JOIN_STEP; d < total; d += JOIN_STEP) insertAt(o, d);
+        const before = o.points.map((p) => p[1]);
+        const crossings = this.overlap(e, o).map(({ s, onOther }) => {
+          const p = pointAlong(e, s);
+          return { s: onOther, need: p[1] + CLEARANCE + DECK_THICKNESS, lower: e.id, at: p };
+        });
+        const known = new Map(o.stations.map((s, k) => [s, before[k]]));
+        this.raise(o, crossings);
+        const raised = o.stations.filter((s, k) => Math.abs(o.points[k][1] - (known.get(s) ?? -Infinity)) > 0.01);
+        if (raised.length) addSpan((o.lifted ??= []), raised[0], raised[raised.length - 1]);
+      }
+    // Every road next to a cut keeps its own height there, on a deck.
+    for (const e of cuts)
+      for (const o of this.around(e)) {
+        if (cuts.has(o) || isElevated(o)) continue;
+        const span = this.besideCut(o, e);
+        if (!span) continue;
+        if (o.graded) addSpan((o.decks = (o.decks ?? []).map(([a, b]) => [a, b])), ...span);
+        // One that is on the ground and not over the cut stays on the ground.
+        else if (o.lifted && this.overlap(e, o).length) addSpan(o.lifted, ...span);
+      }
+  }
+
+  /** Every couple of metres of `e` that are on `o`'s roadway: the stations on both, and `o`'s height there. */
+  private overlap(e: RoadEdgeInfo, o: RoadEdgeInfo): { s: number; onOther: number; above: number }[] {
+    const out: { s: number; onOther: number; above: number }[] = [];
+    const total = e.stations[e.stations.length - 1];
+    if ([o.from, o.to].some((j) => j === e.from || j === e.to)) return out;
+    for (let s = 0; s <= total; s += 2) {
+      const p = pointAlong(e, s);
+      if (!this.onRoadway(o, p[0], p[2])) continue;
+      out.push({ s, onOther: this.stationAt(o.id, p[0], p[2]), above: this.heightAt(o.id, p[0], p[2], p[1]) });
+    }
+    return out;
+  }
+
+  /** The stretch of `o` whose roadway comes within `CUT_REACH` of the own-height stretches of `e`. */
+  private besideCut(o: RoadEdgeInfo, e: RoadEdgeInfo): [number, number] | undefined {
+    const reach = (roadWidth(o) + roadWidth(e)) / 2 + CUT_REACH;
+    const total = o.stations[o.stations.length - 1];
+    let span: [number, number] | undefined;
+    for (let s = 0; s <= total; s += 2) {
+      const p = pointAlong(o, s);
+      const hit = this.nearest(e, p[0], p[2]);
+      if (!hit) continue;
+      const at = e.stations[hit.k] + (e.stations[hit.k + 1] - e.stations[hit.k]) * hit.t;
+      if (!e.lifted?.some(([a, b]) => at >= a && at <= b)) continue;
+      const q = pointAlong(e, at);
+      if (Math.hypot(q[0] - p[0], q[2] - p[2]) < reach) span = [span?.[0] ?? s, Math.min(total, s + 2)];
+    }
+    return span;
+  }
+
+  /** How far a dug road is level at an end: across the junction's other roads, 0 where it just goes on. */
+  private levelAt(e: RoadEdgeInfo, end: 'from' | 'to'): number {
+    const roads = this.joining(e, end).filter((o) => !isElevated(o));
+    return roads.length < 2 ? 0 : Math.max(...roads.map(roadWidth)) / 2 + 1;
+  }
+
+  /**
+   * Brings a road on the ground down to `top` at station `s`, with the roads it joins, each as far
+   * as it takes to come back up at `grade`. Returns the roads that were dug.
+   */
+  private dig(road: RoadEdgeInfo, station: number, limit: number, grade = DUG_GRADE): Set<RoadEdgeInfo> {
+    const dug = new Set<RoadEdgeInfo>();
+    const queue = [{ e: road, s: station, top: limit }];
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const { e, s, top } = next;
+      if (this.heightAlong(e, s) < top - 0.01) continue;
+      const total = e.stations[e.stations.length - 1];
+      for (let d = JOIN_STEP; d < total; d += JOIN_STEP) insertAt(e, d);
+      insertAt(e, s);
+      // Level across a crossroads: a side street would meet a slope there with a ledge.
+      const [a, b] = [this.levelAt(e, 'from'), total - this.levelAt(e, 'to')];
+      const run = (at: number) => (a < b ? Math.min(b, Math.max(a, at)) : at);
+      for (const at of [a, b]) insertAt(e, at);
+      let span: [number, number] | undefined;
+      e.points.forEach((p, k) => {
+        const y = top + grade * Math.abs(run(e.stations[k]) - run(s));
+        if (p[1] <= y + 1e-6) return;
+        p[1] = y;
+        span = [span?.[0] ?? e.stations[k], e.stations[k]];
+      });
+      if (!span) continue;
+      dug.add(e);
+      e.dug = true;
+      addSpan((e.lifted ??= []), ...span);
+      for (const end of ['from', 'to'] as const) {
+        if (span[end === 'from' ? 0 : 1] !== (end === 'from' ? 0 : total)) continue;
+        const y = endHeight(e, e[end]);
+        for (const o of this.joining(e, end))
+          if (!isElevated(o) && !o.graded && !o.bank && !o.tunnel)
+            queue.push({ e: o, s: o.from === e[end] ? 0 : o.stations[o.stations.length - 1], top: y });
+      }
+    }
+    return dug;
+  }
+
   /**
    * Lifts one end of a bridge to `top`: level with the deck it leaves for as long as it runs
    * on it, then an even grade to its other end. Left alone when that would be too steep.
@@ -357,6 +529,7 @@ export class RoadNetwork {
   solveClearance(): void {
     this.clashes.length = 0;
     this.joinDecks();
+    this.openUnderpasses();
     const all = [...this.edges.values()];
     const lowerCandidates = all.filter((e) => !e.tunnel);
     for (const upper of all.filter(isElevated)) {
@@ -407,11 +580,10 @@ export class RoadNetwork {
     }
   }
 
-  private heightAlong(e: RoadEdgeInfo, s: number): number {
-    const k = Math.max(
-      1,
-      e.stations.findIndex((st) => st >= s),
-    );
+  /** A road's solved height at station `s` (its ends' beyond them). */
+  heightAlong(e: RoadEdgeInfo, s: number): number {
+    const found = e.stations.findIndex((st) => st >= s);
+    const k = found < 0 ? e.stations.length - 1 : Math.max(1, found);
     const [s0, s1] = [e.stations[k - 1], e.stations[k]];
     const t = s1 > s0 ? Math.min(1, Math.max(0, (s - s0) / (s1 - s0))) : 0;
     return e.points[k - 1][1] + (e.points[k][1] - e.points[k - 1][1]) * t;

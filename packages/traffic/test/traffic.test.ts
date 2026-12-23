@@ -105,6 +105,15 @@ describe.skipIf(!hasWasm)('traffic (the Rust model, through its view)', () => {
     mod = await loadPhysics({ wasm: readFileSync(wasmUrl) });
   });
 
+  test('a closed tunnel has no lanes: the road ends there', () => {
+    const roads = crossroads().map((e) => (e.id === 'e' ? { ...e, tunnel: true } : e));
+    const t = new Traffic(mod, roads, { seed: 1, density: 0 });
+    const ids = Array.from({ length: t.core.lane_count() }, (_, i) => t.lane(i).id);
+    expect(ids).toContain('w:f0');
+    expect(ids.some((id) => id.includes('e:'))).toBe(false);
+    t.free();
+  });
+
   test('lanes on the right of travel, connectors through the junction; the same seed plays out the same', () => {
     const t = new Traffic(mod, crossroads(), { seed: 1, density: 0 });
     const east = laneOf(t, 'w:f0');

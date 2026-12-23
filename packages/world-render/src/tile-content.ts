@@ -7,6 +7,7 @@ import { asphaltPngs, encodePng, writeGlb, type Material, type WriterPrimitive }
 import type { TileData } from '@meridian/world-import/browser';
 import { buildBuildings, BUILDING_MATERIAL_COUNT } from './buildings.ts';
 import type { RoadNetwork } from '@meridian/world-import/browser';
+import { clearAsphalt } from './fit-tile.ts';
 import { buildRoads } from './roads.ts';
 import { terrainColours, terrainSurfaces, TEXTURE_SIZE } from './terrain-texture.ts';
 import { TILE_SIZE } from '@meridian/world-import/browser';
@@ -41,6 +42,8 @@ export const BUILDING_MATERIALS: Material[] = [
 let asphaltCache: ReturnType<typeof asphaltPngs> | undefined;
 
 export interface TileContent {
+  /** The ground to draw and drive on: the tile's, kept under its roads' asphalt (`clearAsphalt`). */
+  heights: number[];
   /** The roads and buildings glTF, or undefined when the tile has neither. */
   glb?: Uint8Array;
   /** Static colliders (world-space vertices, triangle indices, surface id). */
@@ -69,7 +72,7 @@ export function buildTileContent(tile: TileData, network: RoadNetwork): TileCont
   const colliders: TileContent['colliders'] = [];
   if (!roads.asphalt.empty) colliders.push({ ...roads.asphalt.collider(), surface: SURFACE.asphalt });
   if (!roads.concrete.empty) colliders.push({ ...roads.concrete.collider(), surface: SURFACE.concrete });
-  if (!buildings.walls.empty) colliders.push({ ...buildings.walls.collider(), surface: SURFACE.concrete });
+  if (!buildings.solid.empty) colliders.push({ ...buildings.solid.collider(), surface: SURFACE.concrete });
 
   let glb: Uint8Array | undefined;
   if (prims.length) {
@@ -100,6 +103,7 @@ export function buildTileContent(tile: TileData, network: RoadNetwork): TileCont
     );
   }
   return {
+    heights: clearAsphalt(tile, roads.asphalt),
     glb,
     colliders,
     groundPng: encodePng(TEXTURE_SIZE, TEXTURE_SIZE, terrainColours(tile, heights)),

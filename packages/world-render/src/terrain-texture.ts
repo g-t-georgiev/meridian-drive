@@ -23,7 +23,8 @@ export const AREA_COLOURS: Record<string, Rgb> = {
   grass: [0.33, 0.42, 0.22],
   sports: [0.3, 0.45, 0.24],
   forest: [0.19, 0.27, 0.15],
-  parking: [0.2, 0.2, 0.21],
+  // Worn asphalt, a little lighter than the lanes that run through it.
+  parking: [0.095, 0.095, 0.1],
   plaza: [0.55, 0.53, 0.5],
   water: [0.16, 0.26, 0.33],
   // Land covers painted with the hybrid-map overlay (packages/world-import/src/overlay.ts).

@@ -51,6 +51,19 @@ export interface RoadMeshes {
   concrete: MeshBuilder;
 }
 
+/** A line with points put in so that none are more than `MAX_STEP` apart. */
+function resample(points: readonly V3[]): V3[] {
+  return points.flatMap((b, k) => {
+    if (k === 0) return [b];
+    const a = points[k - 1];
+    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / MAX_STEP - 1e-6));
+    return Array.from({ length: steps }, (_, i): V3 => {
+      const t = (i + 1) / steps;
+      return t === 1 ? b : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    });
+  });
+}
+
 /**
  * A road piece resampled every few metres along and every few metres across, with the
  * surface height at each of those points.
@@ -62,7 +75,7 @@ export interface RoadMeshes {
  * the roads around them).
  */
 export class RoadPath {
-  readonly centre: V3[] = [];
+  readonly centre: V3[];
   /** Unit vector to the left of travel, per point (XZ). */
   readonly left: [number, number][] = [];
   readonly halfWidth: number;
@@ -87,17 +100,7 @@ export class RoadPath {
     this.halfWidth = halfWidth;
     const n = Math.max(1, Math.ceil((2 * halfWidth) / MAX_COLUMN));
     for (let c = 0; c <= n; c++) this.columns.push(halfWidth - (c * 2 * halfWidth) / n);
-    for (let k = 0; k < points.length; k++) {
-      if (k > 0) {
-        const [a, b] = [points[k - 1], points[k]];
-        const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / MAX_STEP));
-        for (let i = 1; i < steps; i++) {
-          const t = i / steps;
-          this.centre.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
-        }
-      }
-      this.centre.push(points[k]);
-    }
+    this.centre = resample(points);
     const c = this.centre;
     for (let k = 0; k < c.length; k++) {
       const a = c[Math.max(0, k - 1)];
@@ -275,7 +278,7 @@ function deckWeight(network: RoadNetwork, e: RoadEdgeInfo, x: number, z: number)
 }
 
 /** 1 along the lifted stretches of a road on the ground, down to 0 `LIFT_BLEND` metres past them. */
-function liftWeight(e: RoadEdgeInfo, s: number): number {
+export function liftWeight(e: Pick<RoadEdgeInfo, 'lifted'>, s: number): number {
   const past = Math.min(...e.lifted!.map(([a, b]) => Math.max(a - s, s - b, 0)));
   return Math.max(0, 1 - past / LIFT_BLEND);
 }
@@ -327,7 +330,9 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
   for (const piece of tile.roads) {
     const e = network.edge(piece.edge);
     if (!e || e.tunnel || piece.points.length < 2) continue;
-    const points = piece.points.map((p): V3 => [p[0], network.heightAt(e.id, p[0], p[2], p[1]), p[2]]);
+    // The solved heights every few metres, not only at the map's own points: the solver adds
+    // points where a road's grade changes.
+    const points = resample(piece.points).map((p): V3 => [p[0], network.heightAt(e.id, p[0], p[2], p[1]), p[2]]);
     const elevated = isElevated(e);
     const deck = ownHeights(network, e);
     const bank = e.bank ? (x: number, z: number) => network.bankAt(e.id, x, z) : undefined;
@@ -359,7 +364,7 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
       };
       structure(m, path, ground, isDeck, open, inWay);
     } else if (elevated && !e.graded) structure(m, path, ground, undefined, open, inWay);
-    else if (e.lifted) {
+    else if (e.lifted && !e.dug) {
       // A deck where it is well off the ground.
       const isDeck = (k: number) => {
         const c = path.at(k, 0);

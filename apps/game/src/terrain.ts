@@ -213,12 +213,13 @@ export class TerrainStreamer {
       // Fitted once: a tile comes back when its resolution changes.
       const tile = this.fitted.get(key) ?? fitTile(raw, this.source.roads);
       this.fitted.set(key, tile);
-      const { heights, res } = lodHeights(tile.heights, coarse);
-      this.physics.add_terrain_tile(tx, tz, heights, res, coarse, TERRAIN_SURFACE);
       let content = old?.content;
       let contentItem = old?.contentItem;
-      if (!content) {
-        content = buildTileContent(tile, this.source.roads);
+      const fresh = !content;
+      content ??= buildTileContent(tile, this.source.roads);
+      const { heights, res } = lodHeights(content.heights, coarse);
+      this.physics.add_terrain_tile(tx, tz, heights, res, coarse, TERRAIN_SURFACE);
+      if (fresh) {
         this.buildings.add(
           key,
           tile.buildings.map((b) => b.outline),

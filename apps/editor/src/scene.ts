@@ -161,7 +161,7 @@ export class WorldScene implements LodSource {
         const edited = editTile(data.tile, this.edits.preview, this.edits.edited, this.edits.network);
         const tile = fitTile(edited, this.edits.network);
         const content = buildTileContent(tile, this.edits.network);
-        const { heights, res } = lodHeights(tile.heights, false);
+        const { heights, res } = lodHeights(content.heights, false);
         glbs.push(terrainGlb(tile.tx, tile.tz, heights, res, content.groundPng));
         if (content.glb) glbs.push(content.glb);
       } else {

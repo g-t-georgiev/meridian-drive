@@ -2,7 +2,8 @@
  * Buildings as extruded footprints: walls from just below the ground to the roof, and a
  * flat roof triangulated by ear clipping. A handful of plain materials by building kind,
  * picked per building from its stable id, so the same building always looks the same.
- * The walls also become the tile's building colliders.
+ * Walls and roofs also become the tile's building colliders: on a hillside the ground can reach a
+ * roof, and a car that drives onto it must not drop in.
  */
 import type { TileData } from '@meridian/world-import/browser';
 import { MeshBuilder, type V3 } from './mesh-builder.ts';
@@ -96,13 +97,13 @@ export function triangulate(outline: [number, number][]): number[] {
 export interface BuildingMeshes {
   /** One mesh per building material. */
   byMaterial: MeshBuilder[];
-  /** Every wall, for the collider. */
-  walls: MeshBuilder;
+  /** Every wall and roof, for the collider. */
+  solid: MeshBuilder;
 }
 
 export function buildBuildings(tile: TileData): BuildingMeshes {
   const byMaterial = Array.from({ length: BUILDING_MATERIAL_COUNT }, () => new MeshBuilder());
-  const walls = new MeshBuilder();
+  const solid = new MeshBuilder();
   for (const b of tile.buildings) {
     if (b.outline.length < 3 || !(b.height > 0)) continue;
     let outline = b.outline.map((p): [number, number] => [p[0], p[1]]);
@@ -123,12 +124,14 @@ export function buildBuildings(tile: TileData): BuildingMeshes {
       ];
       const width = Math.hypot(q[0] - p[0], q[1] - p[1]);
       mesh.quad(...quad, [0, 0, width / 3, (y1 - y0) / 3]);
-      walls.quad(...quad);
+      solid.quad(...quad);
     }
-    const base = mesh.vertexCount;
-    for (const p of outline) mesh.vertex([p[0], y1, p[1]], [0, 1, 0], p[0] / 3, p[1] / 3);
     const tris = triangulate(outline);
-    for (let t = 0; t < tris.length; t += 3) mesh.triangle(base + tris[t], base + tris[t + 1], base + tris[t + 2]);
+    for (const m of [mesh, solid]) {
+      const base = m.vertexCount;
+      for (const p of outline) m.vertex([p[0], y1, p[1]], [0, 1, 0], p[0] / 3, p[1] / 3);
+      for (let t = 0; t < tris.length; t += 3) m.triangle(base + tris[t], base + tris[t + 1], base + tris[t + 2]);
+    }
   }
-  return { byMaterial, walls };
+  return { byMaterial, solid };
 }

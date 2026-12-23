@@ -90,6 +90,8 @@ The client fits the roads together when it loads the map, on top of the build's 
 - **Decks carry on.** A bridge that meets another raised road stays at its height up to the junction. Only an end that meets a road on the ground comes down to it.
 - **Ramps.** A bridge that leaves a higher deck starts at the deck's height. A road on the ground that joins a raised or cut road is brought to its height while it runs beside it, then returns to its own at its class's grade.
 - **Overlaps.** Where two roads run on each other within 1.6 m of height, they share the higher surface, and no barrier stands on another road's lanes. No pillar stands in a road under a deck.
+- **Underpasses.** A tunnel of up to 150 m under other roads is opened as a street in a cut. The elevation data has no bridges in it, so a freeway's bank fills the street and a ramp dips down to it. Ramps are raised over the street. A road with an edited profile stays where it is, and the street is dug down to 4.3 m of headroom under it, with the streets it joins, at up to 20 %. The roads above stand on decks there. Any other tunnel stays closed, and traffic treats its ends as dead ends.
+- **Ground under asphalt.** Where the ground would stick up through a road's surface, it is lowered.
 - **Ground and buildings.** Ground above a road in a cut is lowered. A building that stands in a street is drawn in by up to 40 %, or left out when that isn't enough. Service roads and tracks may run through buildings.
 
 ## Road runs
