@@ -149,8 +149,9 @@ describe.skipIf(!hasWasm)('traffic (the Rust model, through its view)', () => {
     expect(car.dodge).toBeLessThan(-1);
     expect(car.dodge).toBeGreaterThanOrEqual(-DODGE);
     expect(honks).toBe(1);
-    // East is +x; its right is +z (south).
-    expect(t.position(car).z - 1.75).toBeCloseTo(-car.dodge, 5);
+    // East is +x; its right is +z (south). Its centre follows its front axle over.
+    expect(t.position(car).z - 1.75).toBeGreaterThan(0.8);
+    expect(t.position(car).z - 1.75).toBeLessThanOrEqual(-car.dodge + 1e-5);
     t.remove(car);
     expect(t.cars).toHaveLength(0);
     t.free();

@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vite-plus/test';
 import { loadPhysics, type PhysicsModule } from '@meridian/physics';
+import { DODGE } from '@meridian/traffic';
 import { CarBody, PedestrianId, Pose, TrafficCarId } from '../src/components.ts';
 import { Game } from '../src/game.ts';
 import type { DriverControls, DriverInput } from '../src/input.ts';
@@ -64,7 +65,8 @@ describe.skipIf(!hasWasm)('traffic in the game', () => {
     expect(game.world.query([TrafficCarId]).size).toBe(traffic.cars.length);
     expect(physicalSeen).toBeGreaterThan(100);
     expect(traffic.cars.filter((c) => c.physical).length).toBeLessThanOrEqual(settings.physical);
-    expect(worstOffset).toBeLessThan(1.5);
+    // They move over for the player's car by up to DODGE, and may swing a little past it.
+    expect(worstOffset).toBeLessThan(DODGE + 0.3);
     // Kinematic cars sit on the road at ride height (where the ground around them is loaded).
     for (const car of traffic.cars.filter((c) => !c.physical)) {
       const p = game.world.read(game.traffic!.entityOf(car)!, Pose);
