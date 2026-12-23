@@ -187,10 +187,12 @@ export class Game implements RaceHost {
     if (options.quality) this.terrain.far = options.quality.terrainFar;
     this.carLodScale = options.quality?.carLodScale ?? 1;
     this.liveReflections = options.quality?.liveReflections ?? false;
-    this.camera.ground = (x, z) => {
-      const h = this.physics.ground_height(x, z);
+    // `this.physics` is read at each call: a race replaces it.
+    this.camera.ground = (x, z, below) => {
+      const h = this.physics.ground_height_below(x, z, below);
       return Number.isNaN(h) ? -Infinity : h;
     };
+    this.camera.clear = (from, to, radius) => this.physics.clear_fraction(...from, ...to, radius);
     this.services
       .provide(PhysicsService, this.physics)
       .provide(ControlsService, options.controls)

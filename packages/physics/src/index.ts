@@ -62,6 +62,8 @@ export interface Physics {
   ground_height(x: number, z: number): number;
   /** The highest static surface under (x, z) no higher than `below` (under a bridge, the ground), NaN where there is none. */
   ground_height_below(x: number, z: number, below: number): number;
+  /** How far (0 to 1) a ball gets from the first point to the second before static geometry (not cars) stops it. */
+  clear_fraction(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, radius: number): number;
   spawn_car(specJson: string, x: number, y: number, z: number, yaw: number): number;
   remove_car(car: number): void;
   /** Sets the car moving at `speed` m/s along its heading, its wheels rolling with it (no skid). */

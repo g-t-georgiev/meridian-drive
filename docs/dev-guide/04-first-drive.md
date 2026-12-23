@@ -17,6 +17,11 @@
 - **Test:** in <https://g-t-georgiev.github.io/meridian-drive/?at=1400,927>, drive east along Hollywood Boulevard until the ground ends.
 - **Expected:** after a short fall you stand on the boulevard again, in the lane you drove and facing the way you were going, 20 m before the place you left the road. The road ends about 250 m before the map does there. AI cars don't drive off: they leave at the end of a road that leads nowhere. In a race you go back to your last gate, with "Off the map: back to the last gate" ([race.md](../race.md#falling-off-the-map)).
 
+**Added since:** the camera keeps the car in view under and beside things.
+
+- **Test:** in <https://g-t-georgiev.github.io/meridian-drive/?at=188,-816>, stop under the bridge and turn around. Then back the car against a wall.
+- **Expected:** the camera stays under the bridge with the car. When a wall, pillar or hillside is between them, it moves in front of it at once and eases back out as you drive away. Right against a wall it rises and looks over the roof. Other cars don't move it.
+
 **Limits:**
 
 - Single player only.
