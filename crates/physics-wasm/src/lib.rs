@@ -136,6 +136,11 @@ impl Physics {
         self.sim.ground_height(x, z).map_or(f32::NAN, |g| g.0)
     }
 
+    /// The highest static surface at (x, z) no higher than `below`; NaN if there is none.
+    pub fn ground_height_below(&self, x: f32, z: f32, below: f32) -> f32 {
+        self.sim.ground_height_below(x, z, below).unwrap_or(f32::NAN)
+    }
+
     /// Spawns a car from its JSON spec; returns its id.
     pub fn spawn_car(&mut self, spec_json: &str, x: f32, y: f32, z: f32, yaw: f32) -> Result<u32, JsError> {
         let spec = CarSpec::from_json(spec_json).map_err(|e| JsError::new(&e))?;

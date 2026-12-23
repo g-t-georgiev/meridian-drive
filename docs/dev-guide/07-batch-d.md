@@ -69,7 +69,7 @@ Use the lab: <https://g-t-georgiev.github.io/meridian-drive/?pedlab>.
 
 **Limits:**
 
-- Pedestrians aren't physics bodies: they don't block a car.
+- Pedestrians aren't physics bodies: they don't block a car. They do walk around a stopped car and stay out of buildings; to check, stop across a sidewalk and watch.
 - They're off in races.
 - Cars stop only for someone already on a crossing.
 - Voices are synthetic for now: CC0 clips need Georgi's approval of a list first.
