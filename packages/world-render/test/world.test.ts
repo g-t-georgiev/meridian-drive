@@ -605,6 +605,67 @@ describe('road meshes', () => {
     expect(Math.max(...xs)).toBeLessThan(128);
   });
 
+  /** The height of the asphalt at (x, z), the highest there; undefined where there is none. */
+  const surfaceAt = (m: MeshBuilder, x: number, z: number): number | undefined => {
+    let top: number | undefined;
+    for (let k = 0; k < m.indices.length; k += 3) {
+      const [a, b, c] = [0, 1, 2].map((n) => m.positions.slice(3 * m.indices[k + n], 3 * m.indices[k + n] + 3));
+      const den = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+      if (Math.abs(den) < 1e-9) continue;
+      const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / den;
+      const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / den;
+      if (Math.min(u, v, 1 - u - v) < -1e-6) continue;
+      top = Math.max(top ?? -Infinity, u * a[1] + v * b[1] + (1 - u - v) * c[1]);
+    }
+    return top;
+  };
+
+  test('a road goes on into the next tile without a gap or a step', () => {
+    // Slantwise over the border at x = 256, on ground that rises to the south.
+    const net = new RoadNetwork([
+      edge('r', [
+        [200, 0, 60],
+        [320, 0, 180],
+      ]),
+    ]);
+    const [west, east] = [0, 1].map((tx) => {
+      const tile = flatTile(tx);
+      tile.heights = tile.heights.map((_, k) => 10 + Math.floor(k / HEIGHT_RES) * 0.8);
+      return buildRoads(tile, net, tile.heights).asphalt;
+    });
+    const xs = (m: MeshBuilder) => m.positions.filter((_, i) => i % 3 === 0);
+    expect(Math.max(...xs(west))).toBeCloseTo(256);
+    expect(Math.min(...xs(east))).toBeCloseTo(256);
+    for (let z = 112; z <= 120; z += 0.5) {
+      const [a, b] = [surfaceAt(west, 256, z), surfaceAt(east, 256, z)];
+      expect(a).toBeCloseTo(10 + z * 0.2 + ROAD_LIFT, 3);
+      expect(b).toBeCloseTo(a!, 5);
+    }
+  });
+
+  test('two roads that go on into each other in a bend leave no gap on its outside', () => {
+    const [south, east]: [number, number, number][][] = [
+      [
+        [100, 10, 40],
+        [100, 10, 100],
+      ],
+      [
+        [100, 10, 100],
+        [160, 10, 100],
+      ],
+    ];
+    const tile = flatTile();
+    const joined = new RoadNetwork([edge('a', south, { to: 'j' }), edge('b', east, { from: 'j' })]);
+    const m = buildRoads(tile, joined, tile.heights).asphalt;
+    // The outside of the bend, just short of the roads' half width from the junction.
+    const out = Math.SQRT1_2 * 3.4;
+    expect(surfaceAt(m, 100 - out, 100 + out)).toBeCloseTo(10 + ROAD_LIFT);
+    for (let i = 1; i < m.normals.length; i += 3) expect(m.normals[i]).toBeGreaterThan(0.9);
+    // Roads that don't meet end square.
+    const apart = new RoadNetwork([edge('a', south), edge('b', east)]);
+    expect(surfaceAt(buildRoads(tile, apart, tile.heights).asphalt, 100 - out, 100 + out)).toBeUndefined();
+  });
+
   test('elevated roads get decks, barriers and pillars; tunnels are skipped', () => {
     const tile = flatTile();
     tile.roads.push({

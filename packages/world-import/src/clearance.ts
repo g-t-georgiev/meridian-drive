@@ -184,6 +184,8 @@ export class RoadNetwork {
   private readonly byJunction = new Map<string, RoadEdgeInfo[]>();
   /** Per road, the roads around it (`around`). */
   private readonly near = new Map<string, RoadEdgeInfo[]>();
+  /** Per road, the box around it (`box`). */
+  private readonly boxes = new Map<RoadEdgeInfo, ReturnType<typeof boxOf>>();
   readonly clashes: ClearanceClash[] = [];
 
   constructor(edges: Iterable<Omit<RoadEdgeInfo, 'stations'>>) {
@@ -249,14 +251,21 @@ export class RoadNetwork {
     );
   }
 
+  /** The box around a road's centreline: [x0, z0, x1, z1]. */
+  box(e: RoadEdgeInfo): readonly [number, number, number, number] {
+    let box = this.boxes.get(e);
+    if (!box) this.boxes.set(e, (box = boxOf(e)));
+    return box;
+  }
+
   /** The roads around `e`: those whose box comes within their widths of its own. */
   around(e: RoadEdgeInfo): readonly RoadEdgeInfo[] {
     let near = this.near.get(e.id);
     if (!near) {
-      const [box, reach] = [boxOf(e), roadWidth(e)];
+      const [box, reach] = [this.box(e), roadWidth(e)];
       near = [...this.edges.values()].filter((o) => {
         if (o === e || o.tunnel) return false;
-        const [b, r] = [boxOf(o), reach + roadWidth(o)];
+        const [b, r] = [this.box(o), reach + roadWidth(o)];
         return b[0] - r < box[2] && b[2] + r > box[0] && b[1] - r < box[3] && b[3] + r > box[1];
       });
       this.near.set(e.id, near);
@@ -266,7 +275,10 @@ export class RoadNetwork {
 
   /** Whether (x, z) is on road `o`'s roadway, or within `margin` of it: beside it, not past its ends. */
   onRoadway(o: RoadEdgeInfo, x: number, z: number, margin = 0): boolean {
-    return this.isBeside(o, [x, 0, z], roadWidth(o) / 2 + margin);
+    const reach = roadWidth(o) / 2 + margin;
+    const [x0, z0, x1, z1] = this.box(o);
+    if (x < x0 - reach || x > x1 + reach || z < z0 - reach || z > z1 + reach) return false;
+    return this.isBeside(o, [x, 0, z], reach);
   }
 
   /** Brings each bridge that starts or ends below the deck it joins up to it (see the module comment). */

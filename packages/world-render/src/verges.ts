@@ -33,7 +33,7 @@ const MAX_STEP = 1.5;
  */
 const SLOPES = [0, 0.05, 0.1, 0.15, 0.25, 0.35, 0.5, 0.75, 1];
 /** Widest verge, metres. */
-const MAX_WIDTH = 5;
+export const MAX_WIDTH = 5;
 /** The foot is looked for this far apart, metres. */
 const TRY_EVERY = 0.25;
 /** The verge's foot goes this far into the ground, metres. */
@@ -66,7 +66,10 @@ export function buildVerges(
       else mesh.strip([p.at, q.at], [f, g], 1, 1);
     }
   }
-  return mesh;
+  // The next tile has its own, over its own ground.
+  const own = new MeshBuilder();
+  own.addWithin(mesh, tile.tx, tile.tz);
+  return own;
 }
 
 /** Where a verge from the road's edge meets the ground, a little into it; undefined where there can be none. */
