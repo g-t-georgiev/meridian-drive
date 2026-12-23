@@ -92,6 +92,7 @@ The client fits the roads together when it loads the map, on top of the build's 
 - **Overlaps.** Where two roads run on each other within 1.6 m of height, they share the higher surface, and no barrier stands on another road's lanes. No pillar stands in a road under a deck.
 - **Underpasses.** A tunnel of up to 150 m under other roads is opened as a street in a cut. The elevation data has no bridges in it, so a freeway's bank fills the street and a ramp dips down to it. Ramps are raised over the street. A road with an edited profile stays where it is, and the street is dug down to 4.3 m of headroom under it, with the streets it joins, at up to 20 %. The roads above stand on decks there. Any other tunnel stays closed, and traffic treats its ends as dead ends.
 - **Ground under asphalt.** Where the ground would stick up through a road's surface, it is lowered.
+- **Verges.** Where the ground beside a road ends up lower than its edge (8 cm to 1.5 m), a strip of ground slopes from the edge out to it, at most 5 m wide, level where a bank rises beside the road. It is drawn with the ground and solid (dirt), so a car that left the road can drive back onto it.
 - **Ground and buildings.** Ground above a road in a cut is lowered. A building that stands in a street is drawn in by up to 40 %, or left out when that isn't enough. Service roads and tracks may run through buildings. A mapped building listed under 2 m gets one storey (3 m), because such heights are survey mistakes; one added in the editor keeps its height.
 
 ## Road runs

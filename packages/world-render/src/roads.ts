@@ -10,6 +10,7 @@
  */
 import type { TileData } from '@meridian/world-import/browser';
 import { MeshBuilder, tileHeightAt, type V3 } from './mesh-builder.ts';
+import type { RoadSide } from './verges.ts';
 import {
   DECK_THICKNESS,
   isElevated,
@@ -49,6 +50,8 @@ export interface RoadMeshes {
   white: MeshBuilder;
   yellow: MeshBuilder;
   concrete: MeshBuilder;
+  /** The sides of the roads that lie on the ground, for their verges. */
+  sides: RoadSide[];
 }
 
 /** A line with points put in so that none are more than `MAX_STEP` apart. */
@@ -325,6 +328,7 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
     white: new MeshBuilder(),
     yellow: new MeshBuilder(),
     concrete: new MeshBuilder(),
+    sides: [],
   };
   const ground = (x: number, z: number) => tileHeightAt(heights, tile.tx, tile.tz, x, z);
   for (const piece of tile.roads) {
@@ -351,27 +355,37 @@ export function buildRoads(tile: TileData, network: RoadNetwork, heights: ArrayL
       m.asphalt.strip(left, right, (cols[c] - cols[c + 1]) / 3, 3);
     }
     markings(m, path, e);
+    let isDeck: ((k: number) => boolean) | undefined;
     if (e.graded && e.decks?.length) {
       // Pad the spans a little so the barrier reaches the abutment.
       const pad = 1;
       const decks = e.decks;
-      const isDeck = (k: number) => {
+      isDeck = (k) => {
         const c = path.at(k, 0);
         return onDeck(
           decks.map(([a, b]) => [a - pad, b + pad] as [number, number]),
           network.stationAt(e.id, c[0], c[2]),
         );
       };
-      structure(m, path, ground, isDeck, open, inWay);
-    } else if (elevated && !e.graded) structure(m, path, ground, undefined, open, inWay);
+    } else if (elevated && !e.graded) isDeck = () => true;
     else if (e.lifted && !e.dug) {
       // A deck where it is well off the ground.
-      const isDeck = (k: number) => {
+      isDeck = (k) => {
         const c = path.at(k, 0);
         return c[1] - ground(c[0], c[2]) > LIFTED_DECK;
       };
-      structure(m, path, ground, isDeck, open, inWay);
     }
+    if (isDeck) structure(m, path, ground, isDeck, open, inWay);
+    for (const side of [1, -1] as const)
+      m.sides.push({
+        road: e,
+        side,
+        points: path.centre.map((_, k) => {
+          const at = path.at(k, side * path.halfWidth);
+          if (isDeck?.(k) || open(at)) return undefined;
+          return { at, out: [path.left[k][0] * side, path.left[k][1] * side] };
+        }),
+      });
   }
   return m;
 }
