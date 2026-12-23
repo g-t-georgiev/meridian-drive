@@ -10,6 +10,7 @@ import { Buildings } from '@meridian/traffic';
 import { loadGltf, worldMatrices, type DrawItem, type Renderer } from '@meridian/render';
 import {
   buildTileContent,
+  fitTile,
   lodHeights,
   SURFACE,
   SURFACE_RES,
@@ -66,6 +67,8 @@ export class TerrainStreamer {
   private readonly fetching = new Map<string, Promise<TileData | null>>();
   /** Fetched tiles waiting to go into physics and the renderer. */
   private readonly ready: { tx: number; tz: number; coarse: boolean; tile: TileData | null }[] = [];
+  /** The loaded tiles, fitted to the roads. */
+  private readonly fitted = new Map<string, TileData>();
   private readonly missing = new Set<string>();
   private pendingCount = 0;
   private disposed = false;
@@ -174,6 +177,7 @@ export class TerrainStreamer {
     t?.item.model.destroy();
     t?.contentItem?.model.destroy();
     this.tiles.delete(key);
+    this.fitted.delete(key);
     this.buildings.remove(key);
     this.fetching.delete(key);
   }
@@ -186,6 +190,7 @@ export class TerrainStreamer {
       t.contentItem?.model.destroy();
     }
     this.tiles.clear();
+    this.fitted.clear();
     this.ready.length = 0;
   }
 
@@ -197,14 +202,17 @@ export class TerrainStreamer {
     let applied = 0;
     while (this.ready.length && !this.disposed) {
       this.ready.sort((a, b) => a.tz - b.tz || a.tx - b.tx || Number(a.coarse) - Number(b.coarse));
-      const { tx, tz, coarse, tile } = this.ready.shift()!;
+      const { tx, tz, coarse, tile: raw } = this.ready.shift()!;
       const key = `${tx}_${tz}`;
-      if (!tile) {
+      if (!raw) {
         this.missing.add(key);
         continue;
       }
       const old = this.tiles.get(key);
       if (old?.coarse === coarse) continue;
+      // Fitted once: a tile comes back when its resolution changes.
+      const tile = this.fitted.get(key) ?? fitTile(raw, this.source.roads);
+      this.fitted.set(key, tile);
       const { heights, res } = lodHeights(tile.heights, coarse);
       this.physics.add_terrain_tile(tx, tz, heights, res, coarse, TERRAIN_SURFACE);
       let content = old?.content;

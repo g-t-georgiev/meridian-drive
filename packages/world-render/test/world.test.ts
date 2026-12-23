@@ -13,6 +13,7 @@ import {
   type RoadEdgeInfo,
 } from '@meridian/world-import/browser';
 import { buildRoads, ROAD_LIFT } from '../src/roads.ts';
+import { fitTile } from '../src/fit-tile.ts';
 import {
   AREA_SURFACES,
   SURFACE_RES,
@@ -133,6 +134,113 @@ describe('road network clearance', () => {
     ]);
     net.solveClearance();
     expect(net.heightAt('bridge', 200, 50, 0)).toBe(10);
+  });
+
+  /** A freeway on two decks at 20 m along x, meeting at x = 100, and a ramp that leaves it there. */
+  const freeway = () => {
+    const bridge = { bridge: true, layer: 1, roadClass: 'motorway', lanesForward: 3, lanesBackward: 0 };
+    return [
+      edge(
+        'in',
+        [
+          [20, 20, 100],
+          [100, 20, 100],
+        ],
+        { ...bridge, to: 'j' },
+      ),
+      edge(
+        'on',
+        [
+          [100, 20, 100],
+          [250, 20, 100],
+        ],
+        { ...bridge, from: 'j' },
+      ),
+      // The import put both its ends on the ground, at 10 m.
+      edge(
+        'ramp',
+        [
+          [100, 10, 100],
+          [150, 10, 107],
+          [200, 10, 140],
+          [250, 10, 240],
+        ],
+        { ...bridge, lanesForward: 1, from: 'j' },
+      ),
+    ];
+  };
+
+  test('a ramp is brought up to the deck it leaves, and runs level with it until clear of it', () => {
+    const net = new RoadNetwork(freeway());
+    net.solveClearance();
+    const e = net.edge('ramp')!;
+    expect(e.points[0][1]).toBe(20);
+    expect(net.heightAt('ramp', 125, 103.5, 0)).toBeCloseTo(20, 3);
+    expect(e.points.at(-1)![1]).toBe(10);
+    for (let k = 1; k < e.points.length; k++) {
+      const grade = Math.abs(e.points[k][1] - e.points[k - 1][1]) / (e.stations[k] - e.stations[k - 1]);
+      expect(grade).toBeLessThan(0.08);
+    }
+    // Solving again changes nothing.
+    const before = structuredClone(e.points);
+    net.solveClearance();
+    expect(e.points).toEqual(before);
+  });
+
+  test('a deck that meets another deck stays up, with no barrier across the ramp', () => {
+    const net = new RoadNetwork(freeway());
+    net.solveClearance();
+    const tile = flatTile();
+    for (const e of net.all()) tile.roads.push({ edge: e.id, points: e.points });
+    const m = buildRoads(tile, net, tile.heights);
+    const p = m.asphalt.positions;
+    // At the junction every road is at deck height; the freeway's far end still comes down.
+    for (let i = 0; i < p.length; i += 3)
+      if (Math.abs(p[i] - 100) < 0.1) expect(p[i + 1]).toBeCloseTo(20 + ROAD_LIFT, 3);
+    // Nothing stands on the ramp's lane as it crosses the freeway's edge.
+    const c = m.concrete.positions;
+    for (let x = 105; x <= 190; x += 1) {
+      const e = net.edge('ramp')!;
+      const k = e.points.findIndex((q) => q[0] >= x);
+      const [a, b] = [e.points[k - 1], e.points[k]];
+      const t = (x - a[0]) / (b[0] - a[0]);
+      const [y, z] = [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+      for (let i = 0; i < c.length; i += 3) {
+        const on = Math.hypot(c[i] - x, c[i + 2] - z) < 1.2 && c[i + 1] > y + 0.3 && c[i + 1] < y + 2;
+        expect(on, `barrier at ${c[i]}, ${c[i + 2]}`).toBe(false);
+      }
+    }
+    // Both roads still have barriers elsewhere.
+    expect(m.concrete.empty).toBe(false);
+  });
+
+  test('a road on the ground is brought to the raised road it joins, and back down', () => {
+    const net = new RoadNetwork([
+      edge(
+        'raised',
+        [
+          [0, 13, 100],
+          [200, 13, 100],
+        ],
+        { graded: true, from: 'j' },
+      ),
+      edge(
+        'slip',
+        [
+          [0, 10, 100],
+          [60, 10, 104],
+          [240, 10, 220],
+        ],
+        { from: 'j' },
+      ),
+    ]);
+    net.solveClearance();
+    const e = net.edge('slip')!;
+    expect(e.points[0][1]).toBeCloseTo(13);
+    expect(net.heightAt('slip', 30, 102, 0)).toBeCloseTo(13, 1);
+    expect(e.points.at(-1)![1]).toBe(10);
+    expect(e.lifted).toHaveLength(1);
+    expect(net.edge('raised')!.lifted).toBeUndefined();
   });
 
   test('road width counts lanes and a motorway shoulder', () => {
@@ -285,6 +393,68 @@ describe('road meshes', () => {
     expect(atEnd).toBeCloseTo(10 + ROAD_LIFT, 6);
     expect(mid).toBeCloseTo(18 + ROAD_LIFT, 6);
     expect(net.stationAt('deck', 120, 100)).toBeCloseTo(100, 6);
+  });
+
+  test('a road that runs on another shares its height, with no step between them', () => {
+    const tile = flatTile();
+    const pts = (y: number, z: number): [number, number, number][] => [
+      [20, y, z],
+      [220, y, z],
+    ];
+    // Two graded carriageways 6 m apart, half a metre different in height, each 14 m wide.
+    const net = new RoadNetwork([
+      edge('low', pts(10, 100), { graded: true, lanesForward: 2, lanesBackward: 2 }),
+      edge('high', pts(10.5, 106), { graded: true, lanesForward: 2, lanesBackward: 2 }),
+    ]);
+    const overlap = (roadWidth(net.edge('low')!) + roadWidth(net.edge('high')!)) / 2 - 6;
+    expect(overlap).toBeGreaterThan(0);
+    for (const id of ['low', 'high']) tile.roads.push({ edge: id, points: net.edge(id)!.points });
+    const p = buildRoads(tile, net, tile.heights).asphalt.positions;
+    // Where both cover the ground, every point is at the higher one's height.
+    const [from, to] = [106 - roadWidth(net.edge('high')!) / 2, 100 + roadWidth(net.edge('low')!) / 2];
+    let seen = 0;
+    for (let i = 0; i < p.length; i += 3)
+      if (p[i + 2] > from + 0.01 && p[i + 2] < to - 0.01 && p[i] > 21 && p[i] < 219) {
+        expect(p[i + 1]).toBeCloseTo(10.5 + ROAD_LIFT, 3);
+        seen++;
+      }
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  test('the ground and the buildings of a tile make way for its roads', () => {
+    const tile = flatTile();
+    const pts: [number, number, number][] = [
+      [20, 8, 100],
+      [220, 8, 100],
+    ];
+    const net = new RoadNetwork([edge('cut', pts, { graded: true })]);
+    const half = roadWidth(net.edge('cut')!) / 2;
+    const house = (id: string, x: number, z: number, r: number) => ({
+      id,
+      kind: 'house',
+      base: 10,
+      height: 5,
+      outline: [
+        [x - r, z - r],
+        [x + r, z - r],
+        [x + r, z + r],
+        [x - r, z + r],
+      ] as [number, number][],
+    });
+    tile.buildings.push(
+      house('clear', 60, 130, 5),
+      house('corner', 100, 100 + half + 4.5, 5),
+      house('across', 160, 100, 5),
+    );
+    const fit = fitTile(tile, net);
+    expect(tileHeightAt(fit.heights, 0, 0, 100, 100)).toBeLessThan(8);
+    expect(tileHeightAt(fit.heights, 0, 0, 100, 140)).toBe(10);
+    expect(fit.buildings.map((b) => b.id)).toEqual(['clear', 'corner']);
+    expect(fit.buildings[0]).toBe(tile.buildings[0]);
+    for (const [, z] of fit.buildings[1].outline) expect(z).toBeGreaterThan(100 + half - 0.2);
+    // The data itself is left alone.
+    expect(tile.heights[0]).toBe(10);
+    expect(tile.buildings).toHaveLength(3);
   });
 
   test('elevated roads get decks, barriers and pillars; tunnels are skipped', () => {

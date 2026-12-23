@@ -12,6 +12,7 @@ import { loadGltf, worldMatrices, type DrawItem, type Renderer } from '@meridian
 import { TILE_SIZE, type RoadNetwork } from '@meridian/world-import/browser';
 import {
   buildTileContent,
+  fitTile,
   lodHeights,
   nodeHeightAt,
   overviewGlb,
@@ -157,7 +158,8 @@ export class WorldScene implements LodSource {
       const version = this.edits.version;
       const glbs: Uint8Array[] = [];
       if (data.kind === 'tile') {
-        const tile = editTile(data.tile, this.edits.preview, this.edits.edited, this.edits.network);
+        const edited = editTile(data.tile, this.edits.preview, this.edits.edited, this.edits.network);
+        const tile = fitTile(edited, this.edits.network);
         const content = buildTileContent(tile, this.edits.network);
         const { heights, res } = lodHeights(tile.heights, false);
         glbs.push(terrainGlb(tile.tx, tile.tz, heights, res, content.groundPng));
