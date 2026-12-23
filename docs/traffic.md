@@ -24,6 +24,8 @@ It is in Rust for determinism across browsers. Its maths is IEEE arithmetic and 
 - **Conflicts.** Two connectors of a junction conflict when they come from different lanes and either cross or end in the same lane.
 - **Speeds.** Each point of a lane has the most it may be driven at: the road's speed limit (by class where OSM has none), and on a bend whatever keeps the sideways acceleration within 2.5 m/s².
 
+- **Tunnels.** A tunnel that isn't opened as an underpass ([hybrid-maps.md](hybrid-maps.md)) isn't built, so it has no lanes: its road ends there.
+
 Hollywood has 2,753 road lanes and 4,134 connectors through 901 junctions.
 
 ## Driving

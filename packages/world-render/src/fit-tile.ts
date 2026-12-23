@@ -18,11 +18,15 @@ import {
   type RoadNetwork,
   type TileData,
 } from '@meridian/world-import/browser';
+import { tileHeightAt, type MeshBuilder, type V3 } from './mesh-builder.ts';
+import { liftWeight } from './roads.ts';
 
 /** Ground is lowered this far past a road's edge: a cell of the heightfield, corner to corner. */
 const BESIDE = 6;
 /** The ground stays this far under the road's own height, metres. */
 const UNDER = 0.1;
+/** ... and under its height this far along it either way, so that it stays under where the grade changes, metres. */
+const ALONG = 3;
 /** A building may stand this far into a roadway's edge, metres. */
 const INTO = 0.1;
 /** Roads that may run through a building (a garage's way in, a yard). */
@@ -45,8 +49,12 @@ function fitGround(tile: TileData, network: RoadNetwork): number[] {
     if (e.tunnel || isElevated(e) || !(e.graded || e.lifted)) continue;
     const half = roadWidth(e) / 2;
     const reach = half + BESIDE;
-    // Roads that lie on the ground beside it keep the ground they lie on.
-    const draped = network.around(e).filter((o) => !isElevated(o) && !o.graded && !o.lifted);
+    // Roads that lie on the ground beside it keep the ground they lie on; past its ends, so does
+    // every road that goes on from there, up a hill say.
+    const others = network.around(e).filter((o) => !isElevated(o));
+    const draped = others.filter((o) => !o.graded && !o.lifted);
+    // Per height sample, the point of the road nearest to it.
+    const nearest = new Map<number, { d: number; s: number; past: boolean }>();
     for (let k = 0; k + 1 < e.points.length; k++) {
       const [a, b] = [e.points[k], e.points[k + 1]];
       const cells = (p: number, q: number, o: number): [number, number] => [
@@ -60,19 +68,86 @@ function fitGround(tile: TileData, network: RoadNetwork): number[] {
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
           const [x, z] = [x0 + i * step, z0 + j * step];
-          const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / len2));
+          const along = ((x - a[0]) * dx + (z - a[2]) * dz) / len2;
+          const t = Math.max(0, Math.min(1, along));
           const d = Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z);
-          if (d > reach) continue;
-          const s = e.stations[k] + (e.stations[k + 1] - e.stations[k]) * t;
-          if (e.graded ? onDeck(e.decks, s) : !onDeck(e.lifted, s)) continue;
-          const top = a[1] + (b[1] - a[1]) * t - UNDER;
           const at = j * HEIGHT_RES + i;
-          if (heights[at] <= top) continue;
-          if (d > half && draped.some((o) => network.onRoadway(o, x, z, 1))) continue;
-          heights[at] = top;
+          if (d > reach || d >= (nearest.get(at)?.d ?? Infinity)) continue;
+          const past = (k === 0 && along < 0) || (k + 2 === e.points.length && along > 1);
+          nearest.set(at, { d, s: e.stations[k] + (e.stations[k + 1] - e.stations[k]) * t, past });
         }
     }
+    for (const [at, { d, s, past }] of nearest) {
+      // Past a lifted stretch the road comes back to the ground over a few metres, and so does this.
+      const weight = e.graded ? (onDeck(e.decks, s) ? 0 : 1) : liftWeight(e, s);
+      if (weight === 0) continue;
+      const top = Math.min(...[s - ALONG, s, s + ALONG].map((v) => network.heightAlong(e, v))) - UNDER;
+      if (heights[at] <= top) continue;
+      const [x, z] = [x0 + (at % HEIGHT_RES) * step, z0 + Math.floor(at / HEIGHT_RES) * step];
+      if (d > half && draped.some((o) => network.onRoadway(o, x, z, 1))) continue;
+      if (past && others.some((o) => network.onRoadway(o, x, z, step))) continue;
+      heights[at] += (top - heights[at]) * weight;
+    }
   }
+  return heights;
+}
+
+/** The ground is brought this far under the asphalt, metres ... */
+const CLEAR = 0.03;
+/** ... where it stands less than this above it (more is another road's level, over this one), metres. */
+const POKE = 1.2;
+
+/**
+ * The tile's ground, lowered wherever it would stick up through the asphalt built on it: a road's
+ * surface and the ground bend at different points, so a ridge between two samples shows as a pale
+ * patch on the road. The tile's border keeps its heights, which the next tile shares.
+ */
+export function clearAsphalt(tile: TileData, asphalt: Pick<MeshBuilder, 'positions' | 'indices'>): number[] {
+  const step = TILE_SIZE / (HEIGHT_RES - 1);
+  const heights = [...tile.heights];
+  const [x0, z0] = [tile.tx * TILE_SIZE, tile.tz * TILE_SIZE];
+  const { positions, indices } = asphalt;
+  const corner = (k: number): V3 => {
+    const v = indices[k] * 3;
+    return [positions[v], positions[v + 1], positions[v + 2]];
+  };
+  /** Lowers the samples around a point until the ground there is under `y`. */
+  const clear = (x: number, y: number, z: number): void => {
+    const over = tileHeightAt(heights, tile.tx, tile.tz, x, z) - (y - CLEAR);
+    if (over <= 0 || over > POKE) return;
+    const [i, j] = [Math.floor((x - x0) / step), Math.floor((z - z0) / step)];
+    for (const [a, b] of [
+      [i, j],
+      [i + 1, j],
+      [i, j + 1],
+      [i + 1, j + 1],
+    ])
+      if (a > 0 && b > 0 && a < HEIGHT_RES - 1 && b < HEIGHT_RES - 1) heights[b * HEIGHT_RES + a] -= over;
+  };
+  /** The highest asphalt at each metre: where roads run on each other, that is the one driven on. */
+  const tops = new Float64Array(TILE_SIZE * TILE_SIZE).fill(-Infinity);
+  for (let k = 0; k < indices.length; k += 3) {
+    const [a, b, c] = [corner(k), corner(k + 1), corner(k + 2)];
+    const den = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    if (Math.abs(den) < 1e-6) continue;
+    const range = (axis: 0 | 2, from: number): [number, number] => [
+      Math.max(from, Math.ceil(Math.min(a[axis], b[axis], c[axis]))),
+      Math.min(from + TILE_SIZE - 1, Math.floor(Math.max(a[axis], b[axis], c[axis]))),
+    ];
+    const [xa, xb] = range(0, x0);
+    const [za, zb] = range(2, z0);
+    for (let x = xa; x <= xb; x++)
+      for (let z = za; z <= zb; z++) {
+        const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / den;
+        const v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / den;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        const at = (z - z0) * TILE_SIZE + x - x0;
+        tops[at] = Math.max(tops[at], u * a[1] + v * b[1] + (1 - u - v) * c[1]);
+      }
+  }
+  tops.forEach((y, at) => {
+    if (y > -Infinity) clear(x0 + (at % TILE_SIZE), y, z0 + Math.floor(at / TILE_SIZE));
+  });
   return heights;
 }
 

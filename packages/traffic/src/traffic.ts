@@ -156,17 +156,21 @@ export function roadEdgesJson(roads: RoadNetwork | readonly Edge[]): string {
   if (json === undefined) {
     const edges: Iterable<Edge> = 'all' in roads ? roads.all() : roads;
     json = JSON.stringify(
-      [...edges].map((e) => ({
-        id: e.id,
-        roadClass: e.roadClass,
-        lanesForward: e.lanesForward,
-        lanesBackward: e.lanesBackward,
-        laneWidth: e.laneWidth,
-        from: e.from,
-        to: e.to,
-        points: e.points,
-        speedLimit: e.speedLimit,
-      })),
+      // A closed tunnel isn't built: cars that drove into one would run into the hill, or come
+      // out of it from nowhere. Its road ends there instead.
+      [...edges]
+        .filter((e) => !e.tunnel)
+        .map((e) => ({
+          id: e.id,
+          roadClass: e.roadClass,
+          lanesForward: e.lanesForward,
+          lanesBackward: e.lanesBackward,
+          laneWidth: e.laneWidth,
+          from: e.from,
+          to: e.to,
+          points: e.points,
+          speedLimit: e.speedLimit,
+        })),
     );
     edgesJson.set(roads, json);
   }
