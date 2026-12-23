@@ -241,7 +241,10 @@ export class Traffic {
     }
   }
 
-  /** Where a physical car is now (its centre) and its speed: moves it along its lanes. */
+  /**
+   * Where a physical car is now (its centre) and its speed: moves it along its lanes. At the end
+   * of a road that leads nowhere the model drops it: it is gone from `cars` after the next step.
+   */
   sync(car: TrafficCar, x: number, z: number, speed: number): void {
     this.core.sync(car.id, x, z, speed);
     const f = this.core.car(car.id);

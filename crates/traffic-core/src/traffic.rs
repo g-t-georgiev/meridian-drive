@@ -251,7 +251,8 @@ impl Traffic {
         self.cars.iter().position(|c| c.id == id)
     }
 
-    /// Where a physical car is now (its centre) and its speed: moves it along its lanes.
+    /// Where a physical car is now (its centre) and its speed: moves it along its lanes. At the
+    /// end of a road that leads nowhere it leaves the traffic, as a kinematic car does.
     pub fn sync(&mut self, id: u32, x: f64, z: f64, speed: f64) {
         let Some(i) = self.index_of(id) else { return };
         self.cars[i].v = speed.max(0.0);
@@ -259,6 +260,10 @@ impl Traffic {
             let car = &self.cars[i];
             let lane = &self.graph.lanes[car.lane()];
             let (s, distance) = lane.project(x, z, (car.s - 8.0).max(0.0), lane.length.min(car.s + 25.0));
+            if s >= lane.length - 0.25 && lane.next.is_empty() {
+                self.remove(id);
+                return;
+            }
             if s < lane.length - 0.25 || car.path.len() < 2 {
                 let car = &mut self.cars[i];
                 (car.s, car.off_lane) = (s, distance);
