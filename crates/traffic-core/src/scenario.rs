@@ -69,8 +69,8 @@ pub fn reference_hash() -> String {
         let mut near: Vec<(f64, u32)> =
             t.cars.iter().map(|c| (libm::hypot(t.position_of(c).x - x, t.position_of(c).z - z), c.id)).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        for c in &mut t.cars {
-            c.physical = near.iter().take(2).any(|n| n.1 == c.id);
+        for (rank, &(_, id)) in near.iter().enumerate() {
+            t.set_physical(id, rank < 2);
         }
         let moves: Vec<(u32, f64, f64, f64)> = t
             .cars

@@ -87,8 +87,8 @@ export interface Physics {
 /**
  * Layout of `TrafficSim.cars` / `car`, per car: id, lane, station, speed, acceleration,
  * dodge, physical (0 / 1), distance off its lane, granted connector (-1: none), paint, pace,
- * length, seconds still, seconds waited, then its centre x, y, z (moved over by its dodge),
- * direction of travel dx, dz and the lane's grade there.
+ * length, seconds still, seconds waited, then its centre x, y, z, the direction it
+ * points in dx, dz and its grade.
  */
 export const TRAFFIC_CAR_FIELDS = 20;
 /** Layout of the obstacles passed to `TrafficSim.step`: x, z, heading, speed, length, person (0 / 1). */
@@ -102,6 +102,7 @@ export interface TrafficSim {
   car(id: number): Float64Array;
   honks(): Uint32Array;
   set_physical(id: number, physical: boolean): void;
+  release(id: number, x: number, z: number, dx: number, dz: number): void;
   sync(id: number, x: number, z: number, speed: number): void;
   point_ahead(id: number, ahead: number): Float64Array;
   place(lane: number, s: number, v: number, pace: number, paint: number): number;

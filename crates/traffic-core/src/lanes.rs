@@ -3,10 +3,12 @@
 //! - **Road lanes.** Every driven road gets a lane per lane it has, each way: forward lanes
 //!   run from the road's start junction to its end, backward lanes the other way, both on the
 //!   right of the road's divider (traffic drives on the right). A lane stops
-//!   `JUNCTION_SETBACK` short of each junction, so the turn through it has room.
+//!   `JUNCTION_SETBACK` short of each junction, so the turn through it has room, and further
+//!   where the map has a jog there (see `past_jog`), so traffic drives straight past it.
 //! - **Connectors.** Through each junction, every lane coming in is joined to every other road
 //!   going out (to the lane at the same position from the divider, or the outermost there
-//!   is), by a smooth curve. A dead end gets a U-turn. Each connector belongs to its junction.
+//!   is; straight on, where the numbers of lanes differ, the lanes that lie straight ahead),
+//!   by a smooth curve. A dead end gets a U-turn. Each connector belongs to its junction.
 //! - **Conflicts.** Two connectors of a junction from different lanes conflict when they cross
 //!   or end in the same lane; the junction lets only one of a conflicting pair through at a
 //!   time (see traffic.rs).
@@ -47,6 +49,13 @@ fn default_speed_kmh(class: &str) -> f64 {
 
 /// How far a road lane stops short of a junction, metres (at most a third of the road).
 pub const JUNCTION_SETBACK: f64 = 8.0;
+/// A corner this close to a junction may be a jog, metres.
+const JOG_REACH: f64 = 20.0;
+/// The least a road turns at a jog, and the most the road ahead may be off straight on, radians.
+const JOG_TURN: f64 = 0.2;
+const JOG_ALIGNED: f64 = 0.45;
+/// A way through a junction that turns less than this goes straight on, radians.
+const STRAIGHT_ON: f64 = 0.5;
 /// Sideways acceleration traffic takes a bend at, m/s².
 pub const BEND_ACCEL: f64 = 2.5;
 /// Points per connector curve.
@@ -254,7 +263,14 @@ impl LaneGraph {
         let mut incoming: Vec<Vec<usize>> = vec![Vec::new(); junctions.len()];
         let mut outgoing: Vec<Vec<usize>> = vec![Vec::new(); junctions.len()];
         let mut used = vec![false; junctions.len()];
-        for e in &edges {
+        // Per junction: each road's index and the direction it leaves in, past any jog.
+        let mut leaving: Vec<Vec<(usize, (f64, f64))>> = vec![Vec::new(); junctions.len()];
+        for (i, e) in edges.iter().enumerate() {
+            leaving[index[e.from.as_str()]].push((i, leaving_direction(&e.points)));
+            let back: Vec<V3> = e.points.iter().rev().copied().collect();
+            leaving[index[e.to.as_str()]].push((i, leaving_direction(&back)));
+        }
+        for (edge, e) in edges.iter().enumerate() {
             let centre = e.points.clone();
             let st = stations_of(&centre);
             let total = *st.last().unwrap();
@@ -268,10 +284,15 @@ impl LaneGraph {
             let w = e.lane_width;
             let divider = ((nf + nb) as f64 * w) / 2.0 - nb as f64 * w;
             let back = JUNCTION_SETBACK.min(total / 3.0);
-            let trimmed = slice(&centre, &st, back, total - back);
+            let (from, to) = (index[e.from.as_str()], index[e.to.as_str()]);
+            let others = |j: usize| leaving[j].iter().filter(|r| r.0 != edge).map(|r| r.1).collect::<Vec<_>>();
+            let reversed: Vec<V3> = centre.iter().rev().copied().collect();
+            let half = (nf + nb) as f64 * w / 2.0;
+            let start = back.max(past_jog(&centre, &others(from), half));
+            let end = back.max(past_jog(&reversed, &others(to), half));
+            let trimmed = slice(&centre, &st, start, total - end);
             let limit = e.speed_limit.unwrap_or(default_speed_kmh(&e.road_class) / 3.6);
             let rank = class_rank(&e.road_class);
-            let (from, to) = (index[e.from.as_str()], index[e.to.as_str()]);
             (used[from], used[to]) = (true, true);
             for k in 0..nf {
                 let pts = offset(&trimmed, divider - (k as f64 + 0.5) * w);
@@ -312,7 +333,9 @@ impl LaneGraph {
                 }
                 for (_, mut lanes) in targets {
                     lanes.sort_by_key(|&p| g.lanes[p].slot);
-                    let b = lanes[g.lanes[a].slot.min(lanes.len() - 1)];
+                    let from: Vec<usize> =
+                        incoming[j].iter().copied().filter(|&i| g.lanes[i].edge == g.lanes[a].edge).collect();
+                    let b = lanes[g.slot_across(a, &from, &lanes)];
                     let c = g.connect(j, a, b);
                     g.connectors[j].push(c);
                 }
@@ -334,6 +357,40 @@ impl LaneGraph {
         g
     }
 
+    /// Which of a road's lanes `to` (by slot) lane `a` goes on to, one of the lanes `from` of
+    /// its own road: the same slot, or the outermost there is. Straight on, a road with more or
+    /// fewer lanes may lie to one side: then all of `from` move over by the same number of slots,
+    /// to swerve the least.
+    fn slot_across(&self, a: usize, from: &[usize], to: &[usize]) -> usize {
+        let last = to.len() - 1;
+        let slot = |lane: usize, shift: i64| (self.lanes[lane].slot as i64 + shift).clamp(0, last as i64) as usize;
+        let (la, lb) = (&self.lanes[a], &self.lanes[to[slot(a, 0)]]);
+        let (ea, eb) = (la.point_at(la.length), lb.point_at(0.0));
+        if angle_between((ea.dx, ea.dz), (eb.dx, eb.dz)) > STRAIGHT_ON {
+            return slot(a, 0);
+        }
+        // How far sideways the lanes go, across the mean direction.
+        let (mx, mz) = (ea.dx + eb.dx, ea.dz + eb.dz);
+        let swerve = |shift: i64| -> f64 {
+            from.iter()
+                .map(|&i| {
+                    let (l, n) = (&self.lanes[i], &self.lanes[to[slot(i, shift)]]);
+                    let (p, q) = (l.points[l.points.len() - 1], n.points[0]);
+                    ((q[0] - p[0]) * mz - (q[2] - p[2]) * mx).abs()
+                })
+                .sum()
+        };
+        let spare = to.len() as i64 - from.len() as i64;
+        let mut best = (swerve(0), 0);
+        for shift in spare.min(0)..=spare.max(0) {
+            let s = swerve(shift);
+            if s < best.0 - 1e-6 {
+                best = (s, shift);
+            }
+        }
+        slot(a, best.1)
+    }
+
     /// A connector through junction `j` from the end of lane `a` to the start of lane `b`.
     fn connect(&mut self, j: usize, a: usize, b: usize) -> usize {
         let (la, lb) = (&self.lanes[a], &self.lanes[b]);
@@ -342,7 +399,10 @@ impl LaneGraph {
         let ea = la.point_at(la.length);
         let eb = lb.point_at(0.0);
         let chord = libm::hypot(p3[0] - p0[0], p3[2] - p0[2]);
-        let handle = (chord / 3.0).max(3.0);
+        // A U-turn swings out however close its two lanes are; anything else keeps to its chord,
+        // or a short one would loop.
+        let back = ea.dx * eb.dx + ea.dz * eb.dz < -0.5;
+        let handle = if back { (chord / 3.0).max(3.0) } else { chord / 3.0 };
         let p1 = [p0[0] + ea.dx * handle, p0[1], p0[2] + ea.dz * handle];
         let p2 = [p3[0] - eb.dx * handle, p3[1], p3[2] - eb.dz * handle];
         let pts: Vec<V3> = (0..=CONNECTOR_STEPS)
@@ -425,6 +485,48 @@ pub fn stations_of(points: &[V3]) -> Vec<f64> {
     out
 }
 
+/// The angle between two horizontal directions, radians (0 .. pi).
+fn angle_between(a: (f64, f64), b: (f64, f64)) -> f64 {
+    libm::atan2(a.0 * b.1 - a.1 * b.0, a.0 * b.0 + a.1 * b.1).abs()
+}
+
+fn segment(points: &[V3], k: usize) -> (f64, f64) {
+    (points[k + 1][0] - points[k][0], points[k + 1][2] - points[k][2])
+}
+
+/// The direction a road leaves its first point in, `JOG_REACH` along it (or in its middle).
+fn leaving_direction(points: &[V3]) -> (f64, f64) {
+    let st = stations_of(points);
+    let s = JOG_REACH.min(st[st.len() - 1] / 2.0);
+    let k = (0..points.len() - 2).find(|&k| st[k + 1] > s).unwrap_or(points.len() - 2);
+    segment(points, k)
+}
+
+/// How much of a road's start is a jog, metres (0: none). Where a road splits in two, or its
+/// halves meet, the map draws a short piece slanting from one centreline to the other. A road
+/// that turns within `JOG_REACH` of the junction, to line up with another road there (each in
+/// `others` leaves the junction), goes straight on in fact: lanes start after the turn.
+/// Only where the jog goes no further sideways than `half` the road's width, so that the way
+/// straight past it is on the road.
+fn past_jog(points: &[V3], others: &[(f64, f64)], half: f64) -> f64 {
+    let st = stations_of(points);
+    let most = JOG_REACH.min(st[st.len() - 1] / 3.0);
+    let mut jog = 0.0;
+    for (k, &s) in st.iter().enumerate().take(points.len() - 1).skip(1) {
+        if s > most {
+            break;
+        }
+        let (slant, on) = (segment(points, k - 1), segment(points, k));
+        let off = |d: (f64, f64)| others.iter().map(|&o| angle_between((-o.0, -o.1), d)).fold(f64::INFINITY, f64::min);
+        let turn = angle_between(slant, on);
+        let aside = s * libm::sin(turn);
+        if turn > JOG_TURN && aside <= half && off(on) < JOG_ALIGNED && off(on) < off(slant) {
+            jog = s;
+        }
+    }
+    jog
+}
+
 /// The part of a polyline between stations s0 and s1.
 fn slice(points: &[V3], st: &[f64], s0: f64, s1: f64) -> Vec<V3> {
     let at = |s: f64| -> V3 {
@@ -447,10 +549,11 @@ fn slice(points: &[V3], st: &[f64], s0: f64, s1: f64) -> Vec<V3> {
     out
 }
 
-/// A polyline moved `lateral` metres to the left of travel (negative: right).
+/// A polyline moved `lateral` metres to the left of travel (negative: right). On the inside of
+/// a corner tighter than that it would fold back on itself: the points that do are left out.
 fn offset(points: &[V3], lateral: f64) -> Vec<V3> {
     let n = points.len();
-    (0..n)
+    let moved: Vec<V3> = (0..n)
         .map(|k| {
             let (a, b, p) = (points[k.saturating_sub(1)], points[(k + 1).min(n - 1)], points[k]);
             let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
@@ -461,7 +564,24 @@ fn offset(points: &[V3], lateral: f64) -> Vec<V3> {
             // Left of travel along (dx, dz) is (dz, -dx) with x east and z south.
             [p[0] + (dz / len) * lateral, p[1], p[2] - (dx / len) * lateral]
         })
-        .collect()
+        .collect();
+    let mut out: Vec<V3> = vec![moved[0]];
+    for k in 1..n {
+        let (a, b, q) = (points[k - 1], points[k], moved[k]);
+        let onwards = |from: V3| (q[0] - from[0]) * (b[0] - a[0]) + (q[2] - from[2]) * (b[2] - a[2]) > 0.0;
+        if k + 1 < n {
+            if onwards(out[out.len() - 1]) {
+                out.push(q);
+            }
+            continue;
+        }
+        // Both ends stay: the lane is joined to others there.
+        while out.len() > 1 && !onwards(out[out.len() - 1]) {
+            out.pop();
+        }
+        out.push(q);
+    }
+    out
 }
 
 /// The most each point may be driven at: `limit`, and less on a bend.

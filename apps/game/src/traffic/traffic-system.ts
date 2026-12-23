@@ -329,7 +329,10 @@ export class TrafficDirector {
     const e = this.entities.get(car.id)!;
     physics.remove_car(world.store(CarBody).id[indexOf(e)]);
     world.remove(e, CarBody).remove(e, CarTelemetry).remove(e, CarInput);
-    car.physical = false;
+    const [pose, i] = [world.store(Pose), indexOf(e)];
+    const [qx, qy, qz, qw] = [pose.qx[i], pose.qy[i], pose.qz[i], pose.qw[i]];
+    // The way it points (+z turned by its rotation), without trigonometry: the same in every browser.
+    this.traffic.release(car, pose.x[i], pose.z[i], 2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy));
   }
 
   private drive(world: World, e: Entity, car: TrafficCar): void {

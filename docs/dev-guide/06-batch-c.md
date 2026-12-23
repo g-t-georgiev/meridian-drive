@@ -34,6 +34,7 @@
 - **Test:** <https://g-t-georgiev.github.io/meridian-drive/> drive around. Then <https://g-t-georgiev.github.io/meridian-drive/?traffic=off> and <https://g-t-georgiev.github.io/meridian-drive/?traffic=7>.
 - **Expected:**
   - Cars keep their lanes, follow each other, yield at junctions, and are spawned around you.
+  - Cars turn smoothly through bends and junctions. None snaps to a new direction, turns on the spot, or swerves and brakes where the road ahead only splits (watch the oncoming cars at the junction about 50 m ahead of the default start).
   - Cars near you are real physics cars that can be hit.
   - `traffic=off` gives empty roads. Another number gives different, but repeatable, traffic.
 - **More:** [traffic.md](../traffic.md).

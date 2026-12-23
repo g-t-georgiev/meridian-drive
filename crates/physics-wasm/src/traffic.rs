@@ -6,8 +6,8 @@ use wasm_bindgen::prelude::*;
 
 /// Floats per car in `TrafficSim::cars`: id, lane, station, speed, acceleration, dodge,
 /// physical (0 / 1), distance off its lane, granted connector (-1: none), paint, pace, length,
-/// seconds still, seconds waited, then its centre x, y, z (moved over by its dodge), its direction
-/// of travel dx, dz and the lane's grade there.
+/// seconds still, seconds waited, then its centre x, y, z, the direction it points in dx, dz and
+/// its grade.
 pub const TRAFFIC_CAR_FIELDS: usize = 20;
 /// Floats per obstacle passed to `TrafficSim::step`: x, z, heading, speed, length, person (0 / 1).
 pub const TRAFFIC_OBSTACLE_FIELDS: usize = 6;
@@ -72,9 +72,13 @@ impl TrafficSim {
 
     /// Whether a car is driven in the physics (near the player) rather than moved here.
     pub fn set_physical(&mut self, id: u32, physical: bool) {
-        if let Some(i) = self.traffic.index_of(id) {
-            self.traffic.cars[i].physical = physical;
-        }
+        self.traffic.set_physical(id, physical);
+    }
+
+    /// Takes a synced car back from the physics where it is: its centre and the direction
+    /// (dx, dz) it points in.
+    pub fn release(&mut self, id: u32, x: f64, z: f64, dx: f64, dz: f64) {
+        self.traffic.release(id, x, z, dx, dz);
     }
 
     /// Where a physical car is now (its centre) and its speed.
