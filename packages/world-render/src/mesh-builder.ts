@@ -46,10 +46,9 @@ export class MeshBuilder {
 
   /**
    * An upward-facing strip between two rails (left and right edges, same length), with
-   * U across (0 at the left) and V along (metres / `vScale`).
+   * U across (0 at the left) and V along (metres / `vScale`, from `along` metres on).
    */
-  strip(left: V3[], right: V3[], uAcross: number, vScale: number): void {
-    let along = 0;
+  strip(left: V3[], right: V3[], uAcross: number, vScale: number, along = 0): void {
     const base = this.vertexCount;
     for (let k = 0; k < left.length; k++) {
       if (k > 0) along += Math.hypot(left[k][0] - left[k - 1][0], left[k][2] - left[k - 1][2]);
@@ -61,6 +60,69 @@ export class MeshBuilder {
       const [l0, r0, l1, r1] = [base + 2 * k, base + 2 * k + 1, base + 2 * k + 2, base + 2 * k + 3];
       // Counter-clockwise seen from above, with the left rail on the path's left.
       this.indices.push(l0, r0, l1, r0, r1, l1);
+    }
+  }
+
+  /**
+   * Adds the part of another mesh that lies within tile (tx, tz), cut along the tile's border.
+   * `height` gives the height of each point the cut makes, from the one on the triangle there: a
+   * height that depends on (x, z) alone makes the next tile's part meet this one exactly.
+   */
+  addWithin(
+    mesh: MeshBuilder,
+    tx: number,
+    tz: number,
+    height: (x: number, y: number, z: number) => number = (_x, y) => y,
+  ): void {
+    /** Position, normal and UV of a vertex. */
+    type Vertex = number[];
+    const [x0, z0] = [tx * TILE_SIZE, tz * TILE_SIZE];
+    /** How far a vertex is within each side of the tile. */
+    const sides: ((v: Vertex) => number)[] = [
+      (v) => v[0] - x0,
+      (v) => x0 + TILE_SIZE - v[0],
+      (v) => v[2] - z0,
+      (v) => z0 + TILE_SIZE - v[2],
+    ];
+    const read = (i: number): Vertex => [
+      ...mesh.positions.slice(3 * i, 3 * i + 3),
+      ...mesh.normals.slice(3 * i, 3 * i + 3),
+      ...mesh.uvs.slice(2 * i, 2 * i + 2),
+    ];
+    const add = (v: Vertex) => this.vertex([v[0], v[1], v[2]], [v[3], v[4], v[5]], v[6], v[7]);
+    /** The vertices taken over whole, by their index in `mesh`. */
+    const taken = new Map<number, number>();
+    const take = (i: number, v: Vertex): number => {
+      let at = taken.get(i);
+      if (at === undefined) taken.set(i, (at = add(v)));
+      return at;
+    };
+    for (let k = 0; k < mesh.indices.length; k += 3) {
+      const corners = [0, 1, 2].map((c) => mesh.indices[k + c]);
+      const whole = corners.map(read);
+      if (sides.some((inside) => whole.every((v) => inside(v) <= 0))) continue;
+      if (whole.every((v) => sides.every((inside) => inside(v) >= 0))) {
+        const [a, b, c] = corners.map((i, n) => take(i, whole[n]));
+        this.triangle(a, b, c);
+        continue;
+      }
+      let polygon = whole;
+      for (const inside of sides)
+        polygon = polygon.flatMap((v, i) => {
+          const next = polygon[(i + 1) % polygon.length];
+          const [d, e] = [inside(v), inside(next)];
+          const kept = d >= 0 ? [v] : [];
+          if (d < 0 === e < 0 || d === 0 || e === 0) return kept;
+          // Always in the same order along the side, so that both tiles get the same point.
+          const [p, q, t] =
+            v[0] < next[0] || (v[0] === next[0] && v[2] < next[2]) ? [v, next, d / (d - e)] : [next, v, e / (e - d)];
+          const cut = p.map((x, n) => x + (q[n] - x) * t);
+          cut[1] = height(cut[0], cut[1], cut[2]);
+          return [...kept, cut];
+        });
+      if (polygon.length < 3) continue;
+      const at = polygon.map(add);
+      for (let i = 1; i + 1 < at.length; i++) this.triangle(at[0], at[i], at[i + 1]);
     }
   }
 

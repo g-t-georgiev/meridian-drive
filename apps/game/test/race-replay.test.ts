@@ -149,13 +149,13 @@ describe.skipIf(!hasWasm)('race replay (WASM)', () => {
 
   test('in traffic: a run that hits a traffic car replays to the same physics and traffic hashes', async () => {
     const physics = await loadPhysics({ wasm: readFileSync(wasmUrl) });
-    const course = parseCourse({ ...testCourse, traffic: 'normal', trafficSeed: 7 });
+    const course = parseCourse({ ...testCourse, traffic: 'normal', trafficSeed: 5 });
     const ram = new RamDriver();
     const { game } = await newGame(physics, ram, course);
     await game.race!.start();
     const ghost = await finish(game);
     expect(ram.hit, `closest ${ram.closest.toFixed(1)} m`).toBe(true);
-    expect(ghost.traffic).toEqual({ level: 'normal', seed: 7 });
+    expect(ghost.traffic).toEqual({ level: 'normal', seed: 5 });
     expect(ghost.trafficHash).toMatch(/^\d+:[0-9a-f]{8}$/);
 
     // The replay brings back the ghost's traffic, even with the course now saying none.

@@ -53,6 +53,12 @@
 - **Test:** <https://g-t-georgiev.github.io/meridian-drive/?at=200,-500>. Go left off the road and down the bank to the freeway, stop beside it, then drive on.
 - **Expected:** the car drives up onto the freeway. A car can still hang with its belly on the crest of a steep bank.
 
+## Road segments that meet
+
+- **What:** a road goes on over the border of a map tile, and from one segment to the next in a bend, without a cut across it or a missing corner ([hybrid-maps.md](../hybrid-maps.md#where-roads-meet)).
+- **Test:** <https://g-t-georgiev.github.io/meridian-drive/?at=672,-256>, then `?at=-208,-1024`. Both start by a border; drive along the road.
+- **Expected:** one unbroken surface, and no bump at the border.
+
 ## Race routes (#47)
 
 - **What:** gate kinds (checkpoint, sector, bonus, slalom, pair), a countdown, a route corridor with an off-route warning, and auto gates along a route ([race.md](../race.md)).
