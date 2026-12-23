@@ -145,9 +145,24 @@ export function clearAsphalt(tile: TileData, asphalt: Pick<MeshBuilder, 'positio
         tops[at] = Math.max(tops[at], u * a[1] + v * b[1] + (1 - u - v) * c[1]);
       }
   }
+  // Along the triangles' sides too: at a road's edge a bank can cut in by less than a metre.
+  const sides = (): void => {
+    for (let k = 0; k < indices.length; k++) {
+      const [a, b] = [corner(k), corner(k % 3 === 2 ? k - 2 : k + 1)];
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2])));
+      for (let i = 0; i <= n; i++) {
+        const [x, y, z] = [0, 1, 2].map((c) => a[c] + ((b[c] - a[c]) * i) / n);
+        const [i0, j0] = [Math.floor(x - x0), Math.floor(z - z0)];
+        if (i0 < 0 || j0 < 0 || i0 >= TILE_SIZE || j0 >= TILE_SIZE) continue;
+        // Under another road's surface it isn't seen.
+        if (tops[j0 * TILE_SIZE + i0] <= y + 0.1) clear(x, y, z);
+      }
+    }
+  };
   tops.forEach((y, at) => {
     if (y > -Infinity) clear(x0 + (at % TILE_SIZE), y, z0 + Math.floor(at / TILE_SIZE));
   });
+  sides();
   return heights;
 }
 
